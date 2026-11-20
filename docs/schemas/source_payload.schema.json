@@ -66,6 +66,7 @@
     },
     "method": {
       "enum": [
+        null,
         "native",
         "ocr",
         "visual"
@@ -84,6 +85,9 @@
         "string",
         "null"
       ]
+    },
+    "field_name": {
+      "type": ["string", "null"]
     },
     "checker_ok": {
       "type": [
