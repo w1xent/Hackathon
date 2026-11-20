@@ -1,0 +1,5 @@
+{
+  "checker": "nfkc",
+  "checker_note": "tools/check_submission.py комплекта RAG: pypdf или PyMuPDF, NFKC + пробелы + перенос через дефис; сканы — Tesseract (--ocr)",
+  "authors_style": "full"
+}

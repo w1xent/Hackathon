@@ -24,9 +24,9 @@ from pathlib import Path
 
 import pandas as pd
 
-from core.ground import REASONS, PdfDoc, ground, parse_locator
-from core.parse import find_labeled, load_parsed, ocr_pages_of
-from core.pdftext import Rect
+from core.batch import kind_of, pack_config, resolve_region
+from core.ground import REASONS, PdfDoc, ground
+from core.parse import load_parsed, ocr_pages_of
 
 NOT_FK = {"cited_publication_id"}  # по README это текст ссылки из статьи, а не ключ
 LIST_SEP = ";"
@@ -70,32 +70,28 @@ def sha256(p: Path) -> str:
     return h.hexdigest()
 
 
-def region_hint(parsed: dict | None, row: dict, kind: str) -> tuple[Rect | None, str | None, dict | None]:
-    """Область таблицы или рисунка по метке из эталона ('Table 3' на странице N).
-    Для локатора «Table 2, строка X» метка берётся и из самого фрагмента."""
-    if not parsed:
-        return None, None, None
-    page = int(float(row["source_page"]))
-    label = row.get("source_table") if kind == "table" else row.get("source_figure") if kind == "figure" else None
-    spec = parse_locator(row.get("source_fragment") or "")
-    labels = [x.strip() for x in (label or "").split(";") if x.strip()]
-    if spec and spec["table"] not in labels:
-        labels.append(spec["table"])
-    letter = "f" if kind == "figure" and not spec else "t"
-    for lab in labels:
-        b = find_labeled(parsed, page, lab, letter)
-        if b:
-            return Rect(page, *b["bbox"]), b["block_id"], b if letter == "t" else None
-    return None, None, None
+_CTX_COLS = ("_name", "_label", "_variant", "_model")
 
 
-def kind_of(row: dict) -> str:
-    # таблица важнее рисунка: если значение есть и в таблице, проверяем по тексту таблицы
-    if row.get("source_table"):
-        return "table"
-    if row.get("source_figure"):
-        return "figure"
-    return "text"
+def build_context_index(tables: dict[str, pd.DataFrame], keys: dict[str, str]) -> dict:
+    """(таблица, publication_id, id) -> подписи строки: поля *_name, *_label, *_variant, *_model."""
+    idx = {}
+    for name, df in tables.items():
+        cols = [c for c in df.columns if c.endswith(_CTX_COLS)]
+        for row in df.to_dict("records"):
+            idx[(name, row["publication_id"], row[keys[name]])] = [row[c] for c in cols if row[c]]
+    return idx
+
+
+def record_context(row: dict, key2table: dict[str, str], ctx_index: dict) -> list[str]:
+    """Контекст записи для выбора ячейки: её метрика + подписи связанных сущностей
+    (конфигурация, датасет, прибор, материал...). Не зависит от домена."""
+    out = [row[c] for c in row if c.endswith(_CTX_COLS) and row[c]]
+    for col, val in row.items():
+        target = fk_target(col, key2table) if val and col != "duplicate_of" else None
+        if target:
+            out += ctx_index.get((target, row["publication_id"], val), [])
+    return out
 
 
 def fk_target(col: str, key2table: dict[str, str]) -> str | None:
@@ -123,10 +119,10 @@ def main(argv=None) -> int:
     ap.add_argument("--out", type=Path, help="куда писать (по умолчанию data/gold/<domain>/<set>)")
     ap.add_argument("--no-ground", action="store_true", help="не привязывать цитаты к PDF")
     ap.add_argument("--checker", choices=["nfkc", "alnum"],
-                    help="профиль проверяющего скрипта комплекта (по умолчанию: rag -> nfkc, solar -> alnum)")
+                    help="профиль проверяющего скрипта комплекта (по умолчанию из domains/<domain>/pack.json)")
     args = ap.parse_args(argv)
 
-    checker = args.checker or {"solar": "alnum"}.get(args.domain, "nfkc")
+    checker = args.checker or pack_config(args.domain).get("checker", "nfkc")
     pdf_dir = args.pack / args.set
     gold_dir = args.pack / f"{args.set}_gold"
     out = args.out or Path("data/gold") / args.domain / args.set
@@ -212,6 +208,7 @@ def main(argv=None) -> int:
     grounded: dict[str, list[dict | None]] = {}
     if not args.no_ground:
         docs: dict[str, PdfDoc] = {}
+        ctx_index = build_context_index(tables, keys)
         parsed_cache: dict[str, dict | None] = {}
         memo: dict[tuple, dict] = {}
         for name, df in tables.items():
@@ -227,13 +224,14 @@ def main(argv=None) -> int:
                 kind = kind_of(row)
                 if pid not in parsed_cache:
                     parsed_cache[pid] = load_parsed(args.domain, args.set, pid)
-                hint, hint_id, tblock = region_hint(parsed_cache[pid], row, kind)
-                mk = (pid, page, frag, row.get("raw_value", ""), kind, hint_id)
+                hint, hint_id, tblock = resolve_region(parsed_cache[pid], row, kind)
+                ctx = record_context(row, key2table, ctx_index) if kind == "table" else []
+                mk = (pid, page, frag, row.get("raw_value", ""), kind, hint_id, tuple(ctx))
                 if mk not in memo:
                     if pid not in docs:
                         docs[pid] = PdfDoc(pdfs[pid], ocr_pages_of(parsed_cache[pid]), checker=checker)
                     g = ground(docs[pid], int(float(page)), frag, row.get("raw_value") or None, kind=kind,
-                               hint=hint, table=tblock).to_dict()
+                               hint=hint, table=tblock, context=ctx).to_dict()
                     g["region_block_id"] = hint_id
                     memo[mk] = g
                 g = memo[mk]
