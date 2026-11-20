@@ -1,5 +1,6 @@
 """Explicit comparison decisions; unknown context never counts as a match."""
 import math
+from decimal import Decimal, InvalidOperation
 import pint
 from core.contracts import missing
 from core.normalize import normalize_record, UNITS, unit_name
@@ -60,15 +61,15 @@ def compare_records(left: dict, right: dict, domain: str) -> dict:
                 reasons.append({"field": "light_intensity", "reason": "outside_comparison_protocol", "side": label})
         try:
             ac, bc = context(a), context(b)
-            area_a = UNITS.Quantity(ac["active_area"], unit_name(ac["area_unit"])).to("cm^2").magnitude
-            area_b = UNITS.Quantity(bc["active_area"], unit_name(bc["area_unit"])).to("cm^2").magnitude
+            area_a = UNITS.Quantity(Decimal(str(ac["active_area"])), unit_name(ac["area_unit"])).to("cm^2").magnitude
+            area_b = UNITS.Quantity(Decimal(str(bc["active_area"])), unit_name(bc["area_unit"])).to("cm^2").magnitude
             if not math.isfinite(area_a) or not math.isfinite(area_b):
                 reasons.append({"field": "active_area", "reason": "invalid_area"})
             elif area_a == area_b and area_a > 0:
                 reasons = [r for r in reasons if r["field"] not in {"active_area", "area_unit"}]
             elif area_a <= 0 or area_b <= 0:
                 reasons.append({"field": "active_area", "reason": "invalid_area"})
-        except (KeyError, TypeError, ValueError, pint.PintError) as exc:
+        except (KeyError, TypeError, ValueError, InvalidOperation, pint.PintError) as exc:
             # A malformed area never makes a comparison pass.
             if not any(r["field"] in {"active_area", "area_unit"} for r in reasons):
                 reasons.append({"field": "active_area", "reason": "invalid_area", "message": str(exc)})

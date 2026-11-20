@@ -1,11 +1,12 @@
 """Lossless normalization. Explicit evidence is required for numeric scales."""
 from copy import deepcopy
+from decimal import Decimal
 import math
 import pint
 from core.rules import metric_spec
 from core.contracts import adapt_record
 
-UNITS = pint.UnitRegistry()
+UNITS = pint.UnitRegistry(non_int_type=Decimal)
 UNITS.define("token = [token]")
 UNITS.define("word = [word]")
 UNITS.define("character = [character]")
@@ -78,7 +79,7 @@ def normalize_record(record: dict, domain: str) -> dict:
             return finish("invalid", "Размер чанка требует token, word или character; проценты без определения не переводятся в длину.")
         target_unit = source_unit
     try:
-        quantity = UNITS.Quantity(number, source_unit).to(target_unit)
+        quantity = UNITS.Quantity(Decimal(str(value)), source_unit).to(target_unit)
     except (pint.PintError, ValueError, TypeError, AssertionError):
         return finish("invalid", f"Несовместимые или неизвестные единицы: {source_unit} → {target_unit}.")
     if not math.isfinite(float(quantity.magnitude)):
