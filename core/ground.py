@@ -68,7 +68,11 @@ MIN_CONTEXT_HITS = 2  # сколько подписей контекста до�
 _CAPTION_ANCHOR = re.compile(r"^\s*(Table|TABLE|Fig\.?|Figure|FIGURE)\s*[A-Z]?\d+", re.I)
 SUPPLEMENTARY_RE = re.compile(r"^\s*(Supplementary|SI\b|Supporting)", re.I)
 
-Status = Literal["verified", "needs_review"]
+# verified     — число найдено в указанном месте, место однозначно, чекер засчитает цитату;
+# visual_only  — подтверждено только место (рисунок/подпись на странице), само значение
+#                прочитано с графика и автоматически не подтверждается;
+# needs_review — что-то не сходится, причины в reasons. Ни один статус не удаляет запись.
+Status = Literal["verified", "visual_only", "needs_review"]
 Mode = Literal["text", "table", "ocr", "visual", "none"]
 Kind = Literal["text", "table", "figure"]
 
@@ -87,6 +91,7 @@ REASONS = {
     "supplementary_reference": "ссылка на supplementary: в PDF статьи значения нет",
     "checker_text_only": "цитата есть в тексте чекера, координаты найдены поиском PyMuPDF",
     "checker_mismatch": "наш индекс нашёл цитату, а текст чекера — нет (не будет засчитана)",
+    "tesseract_mismatch": "на скане цитата есть в нашем OCR, но не в тексте Tesseract, которым проверяет чекер",
     "ambiguous_location": "фрагмент встречается на странице несколько раз",
     "value_not_in_fragment": "числа нет во фрагменте, найдено только на странице",
     "value_not_found": "числа нет ни во фрагменте, ни на странице",
@@ -130,6 +135,7 @@ class PdfDoc:
         if checker not in CHECKER_PROFILES:
             raise ValueError(f"checker: {checker} not in {CHECKER_PROFILES}")
         self.checker = checker
+        self._tess: dict[int, str | None] = {}
         self.path = Path(path)
         self.doc = pymupdf.open(self.path)
         self.ocr_pages = ocr_pages or {}
@@ -192,6 +198,20 @@ class PdfDoc:
             if f and 0 < page <= len(pages) and f in pages[page - 1]:
                 out.append(name)
         return out
+
+    def ocr_checker_ok(self, page: int, fragment: str) -> bool | None:
+        """Страница без текстового слоя: засчитает ли цитату чекер с --ocr (Tesseract).
+        None — Tesseract не установлен или профиль чекера сканы не проверяет."""
+        if self.checker != "nfkc":
+            return None
+        from . import tesseract
+        if not tesseract.available():
+            return None
+        if page not in self._tess:
+            t = tesseract.page_text(self.path, page)
+            self._tess[page] = norm_text(t) if t is not None else None
+        text = self._tess[page]
+        return None if text is None else norm_text(fragment) in text
 
     def search_rects(self, page: int, fragment: str) -> list[Rect]:
         """Запасной путь к координатам: поиск PyMuPDF по строкам фрагмента."""
@@ -313,11 +333,15 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
         res.reasons.append("wrong_page" if res.found_pages else "fragment_not_found")
         return res
 
-    checker_ok: bool | None = None  # для OCR-страниц чекер использует Tesseract: заранее неизвестно
+    checker_ok: bool | None = None
     if engine != "ocr":
         checker_ok = bool(doc.checker_engines(page, fragment))
         if not checker_ok:
             reasons.append("checker_mismatch")
+    else:  # скан: дополнительная проверка тем же Tesseract, что у чекера (если установлен)
+        checker_ok = doc.ocr_checker_ok(page, fragment)
+        if checker_ok is False:
+            reasons.append("tesseract_mismatch")
     total = len(matches)
     matches = _pick(pt, matches, hint, vf)
     best = matches[0]
@@ -384,7 +408,7 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
         mode = "text"
 
     return GroundResult(
-        status="needs_review" if reasons else "verified",
+        status=_status(reasons),
         mode=mode, reasons=reasons, page=page,
         rects=[r.as_dict() for r in rects],
         value_rects=[r.as_dict() for r in pt.rects(vids[:50])],
@@ -392,6 +416,14 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
         value_match=value_match, engine=engine, region=hint.as_dict() if hint else None,
         checker_ok=checker_ok, block_id=resolved_cell,
     )
+
+
+def _status(reasons: list[str]) -> Status:
+    if not reasons:
+        return "verified"
+    if reasons == ["figure_visual_only"]:  # место найдено, сомнений нет, кроме чтения с графика
+        return "visual_only"
+    return "needs_review"
 
 
 def _label_in(label: str, text: str) -> bool:

@@ -129,17 +129,20 @@ def main(argv=None) -> int:
     ap.add_argument("--no-suggest", action="store_true")
     args = ap.parse_args(argv)
     gr = Grounder(args.domain, args.set_name, checker=args.checker)
-    n = ok = 0
+    from collections import Counter
+
+    st: Counter = Counter()
     with args.inp.open(encoding="utf-8") as fi, args.out.open("w", encoding="utf-8") as fo:
         for line in fi:
             if not line.strip():
                 continue
             rec = gr.ground_record(json.loads(line), suggest=not args.no_suggest)
-            n += 1
-            ok += rec["_ground"].get("status") == "verified"
+            st[rec["_ground"].get("status")] += 1
             fo.write(json.dumps(rec, ensure_ascii=False) + "\n")
     gr.close()
-    print(f"записей {n}, verified {ok} ({ok / max(1, n):.1%}) -> {args.out}")
+    n = sum(st.values())
+    print(f"записей {n}: " + ", ".join(f"{k} {v} ({v / max(1, n):.1%})" for k, v in st.most_common())
+          + f" -> {args.out}")
     return 0
 
 

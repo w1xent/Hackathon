@@ -291,13 +291,15 @@ def build_report(args, tables, keys, articles, probs: pd.DataFrame, gs: pd.DataF
     if len(gs):
         L += ["", "## Привязка цитат эталона к PDF", "",
               "Строка считается привязанной, если фрагмент найден на заявленной странице и получены координаты. "
-              "`verified` — привязка однозначна и число есть во фрагменте (для графиков автоматически не ставится).", ""]
-        g = gs.assign(verified=gs.status == "verified")
+              "`verified` — число найдено в указанном месте, место однозначно, чекер засчитает цитату. "
+              "`visual_only` — найдено только место (рисунок), значение с графика автоматически не подтверждается.", ""]
+        g = gs.assign(verified=gs.status == "verified", visual=gs.status == "visual_only")
         t = g.groupby(["scan", "kind"]).agg(rows=("status", "size"), located=("located", "mean"),
-                                           verified=("verified", "mean")).reset_index()
-        L += ["| Скан | Источник | Строк | Найдено место | verified |", "|---|---|---|---|---|"]
+                                           verified=("verified", "mean"), visual=("visual", "mean")).reset_index()
+        L += ["| Скан | Источник | Строк | Найдено место | verified | visual_only |", "|---|---|---|---|---|---|"]
         for _, r in t.iterrows():
-            L.append(f"| {'да' if r.scan else 'нет'} | {r.kind} | {r.rows} | {_pct(r.located)} | {_pct(r.verified)} |")
+            L.append(f"| {'да' if r.scan else 'нет'} | {r.kind} | {r.rows} | {_pct(r.located)} | "
+                     f"{_pct(r.verified)} | {_pct(r.visual)} |")
         w = g[~g.scan].groupby("kind").agg(region=("region", "mean"))
         vw = g[~g.scan].groupby(["kind", "value_where"], dropna=False).size().unstack(fill_value=0)
         L += ["", "Найдена область таблицы или рисунка из разбора: " +

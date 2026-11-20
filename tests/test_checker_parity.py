@@ -63,3 +63,24 @@ def test_checker_accepts_gold(checker, rag_dev, rag_gold):
     rep = checker.validate(rag_gold, rag_dev, RAG / "submission_template" / "schema.json")
     assert rep["errors"] == []
     assert all("no text layer" in w for w in rep["warnings"] if "quote not found" in w)
+
+
+@pytest.mark.data
+def test_tesseract_checker_ok_matches_checker_on_scans(checker, rag_dev, rag_gold):
+    """Сканы: наш checker_ok через Tesseract совпадает с чекером --ocr (те же 300 dpi, eng, psm 3)."""
+    from core import tesseract
+    if not tesseract.available():
+        pytest.skip("Tesseract не установлен")
+    exe = tesseract.executable()
+    r = pd.read_csv(rag_gold / "results.csv", dtype=str, keep_default_na=False,
+                    usecols=["publication_id", "source_page", "source_fragment"]).drop_duplicates()
+    r = r[r.publication_id == "D021"].head(60)  # один скан, чтобы тест был быстрым
+    pages = [[checker.norm(t) for t in v] for v in checker.read_pages_with_ocr(rag_dev / "D021.pdf", exe)]
+    doc = PdfDoc(rag_dev / "D021.pdf")
+    bad = []
+    for pid, page, frag in r.itertuples(index=False):
+        n = int(page)
+        theirs = any(checker.norm(frag) in t for t in pages[n - 1])
+        if doc.ocr_checker_ok(n, frag) != theirs:
+            bad.append((page, frag[:40]))
+    assert not bad, bad[:10]

@@ -93,14 +93,15 @@ def suggest_fragment(doc: PdfDoc, page: int, raw_value: str, *, hint: Rect | Non
             frag = norm_text(" ".join(pt.words[i].text for i in win))
             if not vf.in_text(frag):
                 continue
-            checker_ok = pt.source == "ocr" or bool(doc.checker_engines(page, frag))
-            if not checker_ok:
+            # скан: Tesseract (если установлен) должен видеть цитату так же, как чекер с --ocr
+            checker_ok = doc.ocr_checker_ok(page, frag) if pt.source == "ocr" else bool(doc.checker_engines(page, frag))
+            if checker_ok is False:
                 continue
             matches = pt.find(frag, loose=False)
             unique = len(matches) == 1
             res = {**out, "fragment": frag, "rects": [r.as_dict() for r in pt.rects(win)],
                    "value_rects": [r.as_dict() for r in pt.rects([vid])],
-                   "checker_ok": None if pt.source == "ocr" else True, "unique": unique}
+                   "checker_ok": checker_ok, "unique": unique}
             if unique:
                 res["status"] = "ok"
                 return res
