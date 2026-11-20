@@ -39,6 +39,16 @@ def adapt_record(record: dict) -> dict:
                 ctx[key] = deepcopy(out[alias])
             elif alias in ctx:
                 ctx[key] = deepcopy(ctx[alias])
+    provenance = out.get("provenance") or {}
+    if "source" not in out and "sources" not in out and isinstance(provenance, dict) and provenance.get("source_page"):
+        source = {key: deepcopy(value) for key, value in provenance.items() if key != "context"}
+        for key in ("source_fragment", "source_table", "source_figure", "source_section"):
+            if not source.get(key) and out.get(key):
+                source[key] = deepcopy(out[key])
+        if source.get("grounding_status") == "verified":
+            source["original_grounding_status"] = "verified"
+            source["grounding_status"] = "confirmed"
+        out["source"] = source
     if "source" not in out and "sources" not in out and "source_page" in out:
         out["source"] = {key: deepcopy(out[key]) for key in (
             "source_page", "source_fragment", "source_section", "source_table", "source_figure",
@@ -48,7 +58,7 @@ def adapt_record(record: dict) -> dict:
 
 def missing(value):
     return value is None or value == ""
-=======
+
 """Types shared by the pipeline, domain adapters and the interface."""
 
 from collections.abc import Mapping

@@ -36,3 +36,17 @@ report = validate_records([record], "solar")     # недостающие вхо
 - [Синтетический отчёт оценки](docs/validation_score.json)
 
 Датасеты, PDF, виртуальное окружение и секреты в репозиторий не включаются.
+
+### Выход Extractor роли 3
+
+Для JSON с таблицами `Measurement` и `Result`:
+
+```bash
+python -m core.bundle records.json --output normalized.json
+python -m eval.score_normalization --records records.json --matched matched_records.json --output retest.json
+```
+
+`normalized.json` сохраняет исходные измерения и все упоминания результатов,
+добавляет логические протоколы, канонические результаты и кандидатов на повторы.
+Эталон используется только оценщиком, не нормализатором. Подробности и ограничения
+реального прогона D001 описаны в `docs/role4.md`.
