@@ -1,0 +1,121 @@
+# Контракт: PDF, блоки и привязка к источнику (роль 2)
+
+## Общие соглашения
+
+- **Страницы** нумеруются с 1, номер — это страница файла PDF, а не печатная нумерация журнала.
+- **Координаты** — PDF points, начало в **левом верхнем** углу страницы (как в PyMuPDF).
+  Прямоугольник: `{page, x0, y0, x1, y1}`. Размер страницы — в `pages[].width/height` разбора.
+- **Ключ статьи** — `(domain, publication_id)`, где `publication_id` — имя PDF без расширения.
+
+## Разбор: `data/parsed/<domain>/<set>/<publication_id>.json`
+
+```bash
+python -m core.parse data/packs/rag/dev --domain rag --set dev        # весь набор, с кэшем
+python -m core.parse data/packs/rag/dev --domain rag --set dev --only D002 --force
+```
+
+| Поле | Что внутри |
+|---|---|
+| `sha256`, `parser_version` | ключ кэша; при смене PDF или версии разбор повторяется |
+| `pages[]` | `page, width, height, has_text, ocr` |
+| `pages_without_text` | страницы без текстового слоя (на них включается OCR) |
+| `blocks[]` | блоки в порядке чтения (см. ниже) |
+| `ocr_pages` | OCR-строки с координатами для страниц без текста |
+
+Блок: `block_id, kind, page, bbox[x0,y0,x1,y1], text, text_pdf, source (pdf|ocr), regions[]`.
+
+- `text` — текст Docling (удобно для LLM), `text_pdf` — слова PyMuPDF внутри bbox.
+  **Дословные цитаты брать из `text_pdf`**: по нему проверяет скрипт организаторов.
+- Таблица (`t`): `label` («Table 3»), `caption_ids`, `n_rows`, `n_cols`, `markdown`,
+  `flags` (`table_partial`, `cell_without_bbox`, `no_header`, `table_empty`), `cells[]`.
+- Ячейка: `cell_id, row, col, row_span, col_span, header, row_header, text, text_pdf, bbox`.
+- Подпись (`c`): `label`, `caption_of` — к какой таблице/рисунку относится.
+
+### Идентификаторы
+
+`p{страница}_{тип}{номер}`: номер — порядок чтения внутри страницы и типа.
+Типы: `x` текст, `h` заголовок, `c` подпись, `t` таблица, `f` рисунок, `m` формула, `n` колонтитул, `o` прочее.
+Ячейка: `p6_t1_r3c2` (строка и столбец с 0). Повторный разбор того же PDF той же версией даёт те же ID
+(тест `tests/test_parse.py::test_reparse_keeps_block_ids`).
+
+Поиск: `core.parse.find_block(parsed, "p6_t1_r4c1")`, `core.parse.find_labeled(parsed, 6, "Table 1", "t")`.
+
+## Привязка: `core.ground.ground()`
+
+```python
+from core.ground import PdfDoc, ground
+from core.parse import load_parsed, ocr_pages_of, find_block
+from core.pdftext import Rect
+
+parsed = load_parsed("rag", "dev", "D001")
+doc = PdfDoc("data/packs/rag/dev/D001.pdf", ocr_pages_of(parsed))
+cell = find_block(parsed, "p6_t1_r4c1")
+res = ground(doc, page=6, fragment="Table 1:", raw_value=".204", kind="table",
+             hint=Rect(6, *cell["bbox"]))
+res.to_dict()
+```
+
+Вход от роли 3: `page`, `fragment` (дословно), `raw_value` (как напечатано), `kind` (`text|table|figure`),
+`hint` — bbox блока или ячейки из `source_block_ids` (сильно уменьшает неоднозначность).
+
+Выход:
+
+| Поле | Значение |
+|---|---|
+| `status` | `verified` или `needs_review` (запись никогда не удаляется) |
+| `mode` | `text`, `table`, `ocr`, `visual` (график/скан — нужна визуальная проверка), `none` |
+| `reasons[]` | причины `needs_review`, список в `core.ground.REASONS` |
+| `rects[]` | подсветка фрагмента, по прямоугольнику на строку |
+| `value_rects[]` | подсветка самого числа |
+| `value_where` | `fragment`, `block` (в ячейке/таблице из `hint`), `page` |
+| `value_match` | `literal` или `numeric` (`8.8` и напечатанное `8.80`) |
+| `found_pages` | при `wrong_page`: где фрагмент найден; заявленная страница не исправляется |
+| `region` | область блока из `hint` (для графика — рамка рисунка) |
+
+`verified` ставится, только если фрагмент найден на заявленной странице, место однозначно, координаты есть,
+число есть во фрагменте или в переданном блоке **и цитату найдёт `tools/check_submission.py`** (`checker_ok`).
+Значения с графиков автоматически не подтверждаются.
+
+Нормализация цитаты — буквальная копия `norm()` из проверяющего скрипта (NFKC, мягкий перенос, перенос через
+дефис на границе строк, пробелы). Совпадение проверяет `tests/test_checker_parity.py`: на всех страницах dev
+и на каждой цитате эталона наш `checker_ok` совпадает с решением чекера. На OCR-страницах `checker_ok = None`:
+чекер проверяет их через Tesseract (`--ocr`), а мы — через RapidOCR, поэтому результат заранее не гарантирован.
+
+### Два комплекта — два проверяющих скрипта
+
+`PdfDoc(path, ocr_pages, checker=...)` — профиль скрипта организаторов, по которому считается `checker_ok`:
+
+| Профиль | Комплект | Как скрипт ищет цитату |
+|---|---|---|
+| `nfkc` | RAG | pypdf **или** PyMuPDF; NFKC, пробелы, перенос через дефис |
+| `alnum` | Solar | **только pypdf**; нижний регистр, остаются только `a-z 0-9 . %`; цитаты, начинающиеся с `Table`/`Supplementary`, не проверяются |
+
+Поэтому в Solar цитату для `source_fragment` надёжнее брать так, чтобы она была и в тексте pypdf
+(наш `checker_ok=False` означает: скрипт её не найдёт, например «mA/cm 2» с отделённым индексом в D003).
+
+**Локатор таблицы (Solar).** Шаблон Solar разрешает вместо цитаты писать `Table 2, строка [24]`,
+`Table 3, столбец 40Ge` или `Table 2, столбец PCE(AVG), Spiro-OMeTAD` (`core.ground.parse_locator`).
+Если передан блок таблицы из разбора (`ground(..., table=find_labeled(parsed, page, "Table 2", "t"))`),
+строка и столбец ищутся по тексту ячеек Docling, число — в ячейке на их пересечении
+(`value_where = "cell"`, `block_id` = ID ячейки). Пустые ячейки под текстовой меткой наследуют её
+(Docling не всегда объединяет ячейку «Spiro-OMeTAD» на строки Forward/Reverse). Без блока таблицы —
+поиск по геометрии строки в области `hint` (`value_where = "row"`). `Supplementary …` → `supplementary_reference`.
+
+Поиск фрагмента: сначала буквально после нормализации, при неудаче — в мягкой форме (как у Solar-скрипта),
+чтобы найти место для подсветки; засчитает ли его скрипт, всё равно показывает `checker_ok`.
+
+### Для интерфейса (роль 5)
+
+`core.ground.to_viewer(rect)` → `{page, x, y, width, height}` для `streamlit-pdf-viewer`.
+Примеры: текст — D009 стр. 8 «+9.5 F1»; ячейка таблицы — D001 стр. 6 `p6_t1_r4c1` (.204);
+график — D003 стр. 6 «Figure 6:» (`mode=visual`, `region` = рамка рисунка); скан — D002.
+
+### Для замечаний (роль 4)
+
+Ссылка на источник: `{publication_id, page, block_id, rects}` из результата `ground`.
+
+## Эталон: `python -m eval.convert_gold --pack data/packs/rag --set dev --domain rag`
+
+Пишет в `data/gold/<domain>/<set>/`: по JSONL на таблицу (поля как в CSV, пустое → `null`,
+плюс `_key` и `_ground` — результат привязки), `articles.json` (страницы, sha256, сканы),
+`report.md` и `problems.csv` (строки, которые не сопоставились, с причиной).
