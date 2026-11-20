@@ -39,6 +39,25 @@ class FilterResult(_StrictModel):
         return self
 
 
+def resolve_review(parsed: Mapping[str, object], decision: FilterResult, *, in_scope: bool,
+                   reason: str, source_block_ids: list[str]) -> FilterResult:
+    """Apply an explicit, auditable human decision to an unresolved publication."""
+    if decision.decision_status != "needs_review":
+        raise ValueError("Only a needs_review decision may be resolved manually")
+    if (parsed.get("publication_id") != decision.publication_id
+            or parsed.get("domain", decision.domain) != decision.domain):
+        raise ValueError("Manual review must refer to the same publication")
+    known = {block.get("block_id") for block in parsed["blocks"]}
+    if not source_block_ids or any(block_id not in known for block_id in source_block_ids):
+        raise ValueError("Manual review requires existing block IDs from the publication")
+    return FilterResult(
+        domain=decision.domain, publication_id=decision.publication_id, in_scope=in_scope,
+        decision_status="included" if in_scope else "excluded", reason=reason,
+        matched_criteria=[*decision.matched_criteria, "manual_review"],
+        source_block_ids=list(dict.fromkeys(source_block_ids)),
+    )
+
+
 Patterns = Annotated[list[Identifier], Field(min_length=1)]
 
 
@@ -48,6 +67,7 @@ class _Criterion(_StrictModel):
     required: bool = False
     reason: Identifier
     patterns: Patterns
+    adjacent_methods: Annotated[list[Identifier], Field(min_length=2, max_length=2)] | None = None
     conflicts_with: list[Identifier] = Field(default_factory=list)
 
 
@@ -114,6 +134,7 @@ class PublicationFilter:
         self._config = config
         self._sections = {name: _compile(patterns) for name, patterns in config.sections.items()}
         self._criteria = [(c, _compile(c.patterns)) for c in config.criteria]
+        self._adjacent_methods = {c.id: _compile(c.adjacent_methods) for c in config.criteria if c.adjacent_methods}
         self._priority = {name: i for i, name in enumerate(config.preferred_sections)}
 
     def _section(self, value: str) -> str:
@@ -137,10 +158,19 @@ class PublicationFilter:
         candidates = self._candidates(blocks)
         hits = {}
         for criterion, patterns in self._criteria:
-            for _, block_id, texts in candidates:
+            for _, block_id, texts, _ in candidates:
                 if any(pattern.search(text) for text in texts for pattern in patterns):
-                    hits[criterion.id] = block_id
+                    hits[criterion.id] = (block_id,)
                     break
+            if criterion.id not in hits and criterion.id in self._adjacent_methods:
+                first, second = self._adjacent_methods[criterion.id]
+                for left, right in zip(candidates, candidates[1:]):
+                    if (left[3] == right[3] == "methods" and left[0][1] == right[0][1]
+                            and left[0][1] != float("inf")
+                            and any(first.search(text) for text in left[2])
+                            and any(second.search(text) for text in right[2])):
+                        hits[criterion.id] = (left[1], right[1])
+                        break
 
         negative = [c for c, _ in self._criteria if c.effect == "negative" and c.id in hits]
         missing = [c.id for c, _ in self._criteria if c.required and c.id not in hits]
@@ -164,7 +194,7 @@ class PublicationFilter:
             in_scope={"included": True, "excluded": False, "needs_review": None}[status],
             reason=reason,
             matched_criteria=list(hits),
-            source_block_ids=list(dict.fromkeys(hits.values())),
+            source_block_ids=list(dict.fromkeys(block_id for ids in hits.values() for block_id in ids)),
             decision_status=status,
         )
 
@@ -205,5 +235,5 @@ class PublicationFilter:
             page = block.get("page")
             page_order = page if type(page) is int and page > 0 else float("inf")
             priority = (self._priority.get(section, len(self._priority)), page_order)
-            candidates.append((priority, block_id, texts))
+            candidates.append((priority, block_id, texts, section))
         return sorted(candidates, key=lambda item: item[0])

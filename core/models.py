@@ -13,6 +13,7 @@ from pydantic import (
     Field,
     StringConstraints,
     ValidationError,
+    WithJsonSchema,
     create_model,
     model_validator,
 )
@@ -51,7 +52,12 @@ class Provenance(_StrictModel):
     raw_value: str | None = None
     raw_unit: str | None = None
     missing_reason: Literal["not_reported"] | None = None
-    grounding_status: Literal["verified", "needs_review"] | None = None
+    # visual_only is assigned by Grounder after generation. Keep the response
+    # schema seen by the model stable so existing paid caches remain reusable.
+    grounding_status: Annotated[
+        Literal["verified", "needs_review", "visual_only"],
+        WithJsonSchema({"enum": ["verified", "needs_review"], "type": "string"}),
+    ] | None = None
     result_origin: Literal["primary", "cited"] | None = None
 
 

@@ -1,0 +1,117 @@
+# Column order mirrors core/submission.py on the team integration branch.
+domain: rag
+publication_entity: Publication
+entities:
+  Publication:
+    csv_file: publications.csv
+    id_field: publication_id
+    fields:
+      publication_id: {type: id, required: true, nullable: false}
+      title: {type: string, required: false, nullable: true}
+      year: {type: integer, required: false, nullable: true}
+      DOI: {type: string, required: false, nullable: true}
+      authors: {type: string, required: false, nullable: true}
+      in_scope: {type: boolean, required: true, nullable: false}
+      exclusion_reason: {type: string, required: false, nullable: true}
+  Configuration:
+    csv_file: configurations.csv
+    id_field: config_id
+    fields:
+      publication_id: {type: id, required: true, nullable: false}
+      config_id: {type: id, required: true, nullable: false}
+      rag_variant: {type: string, required: false, nullable: true}
+      retrieval_method: {type: string, required: false, nullable: true}
+      retriever_model: {type: string, required: false, nullable: true}
+      embedding_model: {type: string, required: false, nullable: true}
+      embedding_version: {type: string, required: false, nullable: true}
+      chunking_method: {type: string, required: false, nullable: true}
+      chunk_size: {type: integer, required: false, nullable: true}
+      chunk_overlap: {type: integer, required: false, nullable: true}
+      chunk_unit: {type: string, required: false, nullable: true}
+      index_type: {type: string, required: false, nullable: true}
+      vector_store: {type: string, required: false, nullable: true}
+      top_k: {type: integer, required: false, nullable: true}
+      reranker_model: {type: string, required: false, nullable: true}
+      generator_model: {type: string, required: false, nullable: true}
+      generator_version: {type: string, required: false, nullable: true}
+      prompt_strategy: {type: string, required: false, nullable: true}
+      context_strategy: {type: string, required: false, nullable: true}
+      note: {type: string, required: false, nullable: true}
+  Dataset:
+    csv_file: datasets.csv
+    id_field: dataset_id
+    fields:
+      publication_id: {type: id, required: true, nullable: false}
+      dataset_id: {type: id, required: true, nullable: false}
+      dataset_name: {type: string, required: false, nullable: true}
+      dataset_version: {type: string, required: false, nullable: true}
+      language: {type: string, required: false, nullable: true}
+      data_split: {type: string, required: false, nullable: true}
+      scientific_domain: {type: string, required: false, nullable: true}
+      note: {type: string, required: false, nullable: true}
+  Task:
+    csv_file: tasks.csv
+    id_field: task_id
+    fields:
+      publication_id: {type: id, required: true, nullable: false}
+      task_id: {type: id, required: true, nullable: false}
+      task_type: {type: string, required: false, nullable: true}
+      note: {type: string, required: false, nullable: true}
+  Experiment:
+    csv_file: experiments.csv
+    id_field: experiment_id
+    fields:
+      publication_id: {type: id, required: true, nullable: false}
+      experiment_id: {type: id, required: true, nullable: false}
+      evaluation_protocol: {type: string, required: false, nullable: true}
+      baseline_name: {type: string, required: false, nullable: true}
+      hardware: {type: string, required: false, nullable: true}
+      latency_ms: {type: number, required: false, nullable: true}
+      tokens_per_query: {type: integer, required: false, nullable: true}
+      sample_size: {type: integer, required: false, nullable: true}
+      note: {type: string, required: false, nullable: true}
+  Result:
+    csv_file: results.csv
+    id_field: result_id
+    fields:
+      publication_id: {type: id, required: true, nullable: false}
+      result_id: {type: id, required: true, nullable: false}
+      experiment_id: {type: id, required: false, nullable: true, reference: {entity: Experiment}}
+      config_id: {type: id, required: false, nullable: true, reference: {entity: Configuration}}
+      dataset_id: {type: id, required: false, nullable: true, reference: {entity: Dataset}}
+      task_id: {type: id, required: false, nullable: true, reference: {entity: Task}}
+      metric_group: {type: string, required: false, nullable: true}
+      metric_name: {type: string, required: false, nullable: true}
+      metric_variant: {type: string, required: false, nullable: true}
+      metric_direction: {type: string, required: false, nullable: true}
+      metric_k: {type: integer, required: false, nullable: true}
+      metric_value: {type: number, required: false, nullable: true}
+      metric_unit: {type: string, required: false, nullable: true}
+      baseline_value: {type: number, required: false, nullable: true}
+      aggregation: {type: string, required: false, nullable: true}
+      sample_size: {type: integer, required: false, nullable: true}
+      raw_value: {type: string, required: false, nullable: true}
+      raw_unit: {type: string, required: false, nullable: true}
+      normalized_value: {type: number, required: false, nullable: true}
+      normalized_unit: {type: string, required: false, nullable: true}
+      result_origin: {type: string, required: false, nullable: true, enum: [primary, cited]}
+      cited_publication_id: {type: string, required: false, nullable: true}
+      source_page: {type: integer, required: false, nullable: true}
+      source_section: {type: string, required: false, nullable: true}
+      source_table: {type: string, required: false, nullable: true}
+      source_figure: {type: string, required: false, nullable: true}
+      source_fragment: {type: string, required: false, nullable: true}
+      extraction_status: {type: string, required: false, nullable: true, enum: [absent, extracted, present_not_extractable]}
+      duplicate_of: {type: id, required: false, nullable: true, reference: {entity: Result}}
+      note: {type: string, required: false, nullable: true}
+  Issue:
+    csv_file: issues.csv
+    id_field: issue_id
+    fields:
+      publication_id: {type: id, required: true, nullable: false}
+      issue_id: {type: id, required: true, nullable: false}
+      record_ids: {type: id, required: false, nullable: true, reference: {entity: Result, many: true, separator: ";"}}
+      check_name: {type: string, required: false, nullable: true}
+      description: {type: string, required: false, nullable: true}
+      source_page: {type: integer, required: false, nullable: true}
+      source_fragment: {type: string, required: false, nullable: true}

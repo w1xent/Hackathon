@@ -72,7 +72,7 @@ UNITS = {
     "W/m2": ("irradiance", "1"), "mW/cm2": ("irradiance", "10"),
     "fraction": ("ratio", "1"), "dimensionless": ("ratio", "1"), "1": ("ratio", "1"),
     "%": ("ratio", ".01"), "percent": ("ratio", ".01"),
-    "s": ("time", "1"), "min": ("time", "60"), "h": ("time", "3600"),
+    "ms": ("time", ".001"), "s": ("time", "1"), "min": ("time", "60"), "h": ("time", "3600"),
     "cm2": ("area", ".0001"), "mm2": ("area", ".000001"), "m2": ("area", "1"),
     "V/s": ("scan_rate", "1"), "mV/s": ("scan_rate", ".001"),
     "eV": ("energy", "1"), "meV": ("energy", ".001"),
@@ -651,6 +651,136 @@ def score_solar(predictions, gold, grounding=(), documents=(), *, closed_gold=Fa
             "measurement_groups": measure_groups(actual, expected)}
 
 
+RAG_LINKS = {
+    "config_id": ("Configuration", ("rag_variant", "retrieval_method", "retriever_model", "embedding_model",
+                                     "embedding_version", "chunking_method", "chunk_size", "chunk_overlap",
+                                     "chunk_unit", "index_type", "vector_store", "top_k", "reranker_model",
+                                     "generator_model", "generator_version", "prompt_strategy", "context_strategy")),
+    "dataset_id": ("Dataset", ("dataset_name", "dataset_version", "language", "data_split", "scientific_domain")),
+    "task_id": ("Task", ("task_type",)),
+    "experiment_id": ("Experiment", ("evaluation_protocol", "baseline_name", "hardware", "sample_size")),
+}
+RAG_FIELDS = ("metric_name", "metric_group", "metric_variant", "metric_direction", "metric_k", "aggregation",
+              "result_origin", "cited_publication_id", "source_page", "source_section", "source_table",
+              "source_figure", "extraction_status", "sample_size", "baseline_value")
+
+
+def rag_metric(value):
+    value = re.sub(r"@\s*\d+\s*$", "", clean(value))
+    key = token(value)
+    return {"f1score": "f1", "meanreciprocalrank": "mrr", "normalizeddiscountedcumulativegain": "ndcg",
+            "latencyms": "latency"}.get(key, key)
+
+
+def rag_fields(row):
+    values = {field: token(row.get(field)) for field in RAG_FIELDS}
+    values["metric_name"] = rag_metric(row.get("metric_name"))
+    cutoff = re.search(r"@\s*(\d+)\s*$", clean(row.get("metric_name")))
+    values["metric_k"] = number(row.get("metric_k")) if clean(row.get("metric_k")) else (
+        number(cutoff[1]) if cutoff else None
+    )
+    for field in ("source_page", "sample_size"):
+        values[field] = number(row.get(field))
+    values["baseline_value"] = quantity(row.get("baseline_value"), row.get("metric_unit") or row.get("raw_unit"))
+    for field in ("source_table", "source_figure"):
+        values[field] = locator(row.get(field))
+    return values
+
+
+def rag_link(index, row, field):
+    target = index.get((row["publication_id"], row.get(field)))
+    fields = RAG_LINKS[field][1]
+    return tuple(number(target.get(name)) if name in {"chunk_size", "chunk_overlap", "top_k", "sample_size"}
+                 else " ".join(clean(target.get(name)).casefold().split()) or None
+                 for name in fields) if target else ()
+
+
+def score_rag(predictions, gold, grounding=(), documents=(), *, closed_gold=False):
+    """RAG one-to-one scoring using experimental content, cutoff and source locators."""
+    actual, expected = SolarIndex(predictions), SolarIndex(gold)
+    pred, ref = actual.index("Result", "result_id"), expected.index("Result", "result_id")
+    ground = {(item.get("publication_id"), item["record_id"]): item.get("_ground", {}).get("status")
+              for item in grounding if item["entity"] == "Result"}
+    id_counts = Counter(row["result_id"] for row in pred.values())
+    left = {key: actual.index(entity, key) for key, (entity, _) in RAG_LINKS.items()}
+    right = {key: expected.index(entity, key) for key, (entity, _) in RAG_LINKS.items()}
+    pred_fields = {key: rag_fields(row) for key, row in pred.items()}
+    gold_fields = {key: rag_fields(row) for key, row in ref.items()}
+    edges, checks = {}, {}
+    for p, row in pred.items():
+        a = pred_fields[p]
+        for g, target in ref.items():
+            b = gold_fields[g]
+            if p[0] != g[0] or not a["metric_name"] or a["result_origin"] not in {"primary", "cited"} or any(a[x] != b[x] for x in
+                    ("metric_name", "result_origin", "metric_k")):
+                continue
+            if any(a[x] and b[x] and a[x] != b[x] for x in
+                   ("metric_variant", "metric_group", "aggregation", "cited_publication_id", "source_table", "source_figure")):
+                continue
+            relations, shared, conflicting = {}, 0, False
+            for field in RAG_LINKS:
+                x, y = rag_link(left[field], row, field), rag_link(right[field], target, field)
+                if row.get(field) or target.get(field):
+                    relations[field] = bool(x and x == y and any(x))
+                if any(i is not None and j is not None and i != j for i, j in zip(x, y)):
+                    conflicting = True
+                shared += relations.get(field, False)
+            if conflicting:
+                continue
+            same_locator = any(a[x] and a[x] == b[x] for x in ("source_table", "source_figure"))
+            same_citation = a["result_origin"] == "cited" and a["cited_publication_id"] and (
+                a["cited_publication_id"] == b["cited_publication_id"]
+            )
+            strong = same_citation or a["result_origin"] == "primary" and shared and (shared >= 2 or same_locator)
+            edges[p, g] = (3 + int(bool(same_locator)) if strong else 1)
+            checks[p, g] = relations
+    pairs = one_to_one(edges)
+    matched, unmatched, ambiguous = [], [], []
+    for p, row in sorted(pred.items()):
+        status = ground.get(p, ground.get((None, p[1])) if id_counts[p[1]] == 1 else None) or "not_checked"
+        item = {"prediction": row, "grounding": status}
+        if p not in pairs:
+            candidates = [g[1] for key, g in edges if key == p]
+            item.update(status="ambiguous" if candidates else "unmatched", candidate_gold_ids=sorted(candidates))
+            (ambiguous if candidates else unmatched).append(item)
+            continue
+        g = pairs[p]
+        target = ref[g]
+        a, b = pred_fields[p], gold_fields[g]
+        fields = {field: a[field] == b[field] for field in RAG_FIELDS
+                  if a[field] not in ("", None) or b[field] not in ("", None) or field == "metric_k"}
+        relation = checks[p, g]
+        if row.get("duplicate_of") or target.get("duplicate_of"):
+            parent = p[0], row.get("duplicate_of")
+            relation["duplicate_of"] = bool(row.get("duplicate_of") and target.get("duplicate_of")
+                                            and pairs.get(parent) == (g[0], target["duplicate_of"]))
+        x, y = result_quantity(row), result_quantity(target)
+        numeric = None if x is None and y is None else x == y and y is not None and y[0] != "unit:unknown"
+        strict = status == "verified" and all(fields.values()) and all(relation.values()) and numeric is not False
+        item.update(gold=target, status="strict_match" if strict else "partial_match",
+                    fields=fields, relations=relation, numeric=numeric, strict=strict,
+                    reason="aligned by RAG metric, cutoff and experimental context or citation")
+        matched.append(item)
+    used = set(pairs.values())
+    missing = [{"gold": row, "annotated_extractable": token(row.get("extraction_status")) not in
+                {"absent", "presentnotextractable"}} for g, row in ref.items() if g not in used]
+    counts = Counter(item["grounding"] for item in matched + unmatched + ambiguous)
+    metrics = {
+        "result_detection": {"predicted": len(pred), "gold": len(ref), "aligned": len(pairs),
+                             "unmatched_extractable_gold": sum(item["annotated_extractable"] for item in missing),
+                             **precision_recall_f1(0, len(pred), len(ref), determinate=False)},
+        "field_accuracy": {field: count_accuracy(item["fields"][field] for item in matched if field in item["fields"])
+                           for field in RAG_FIELDS},
+        "relation_accuracy": {field: count_accuracy(item["relations"][field] for item in matched
+                                                    if field in item["relations"]) for field in RAG_LINKS},
+        "numeric_accuracy": count_accuracy(item["numeric"] for item in matched if item["numeric"] is not None),
+        "provenance": dict(counts), "strict_matches": sum(item["strict"] for item in matched),
+        "statuses": dict(Counter(item["status"] for item in matched + unmatched + ambiguous)),
+    }
+    return {"metrics": metrics, "matched_records": matched, "unmatched_gold": missing,
+            "unmatched_predictions": unmatched, "ambiguous_matches": ambiguous}
+
+
 def read_json(path):
     return json.loads(path.read_bytes())
 
@@ -786,10 +916,10 @@ def save_report(output, result, audit, command):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--domain", choices=["solar"], default="solar")
+    parser.add_argument("--domain", choices=["solar", "rag"], default="solar")
     parser.add_argument("--gold-dir", type=Path, required=True)
-    parser.add_argument("--records", type=Path, required=True)
-    parser.add_argument("--grounding", type=Path)
+    parser.add_argument("--records", type=Path, required=True, nargs="+")
+    parser.add_argument("--grounding", type=Path, help="Separate grounding JSON for a single archive.")
     parser.add_argument("--parsed", type=Path, nargs="+", default=[])
     parser.add_argument("--publication", action="append", help="Include in the score even if no records were extracted.")
     parser.add_argument("--historical-context", type=Path)
@@ -800,14 +930,32 @@ def main():
                         help="Declare gold exhaustive to enable corpus precision/recall/F1 when there are no ambiguities.")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.domain == "rag" and (args.closed_gold or args.historical_context or args.archive_dir
+                                 or args.legacy_comparison or args.legacy_unlinked):
+        parser.error("Historical Solar audits and closed-gold scores are unavailable for RAG")
     if bool(args.historical_context) != bool(args.archive_dir):
         parser.error("--historical-context and --archive-dir must be supplied together")
     documents = [read_json(path) for path in args.parsed]
     if args.historical_context and len(documents) != 1:
         parser.error("Context audit requires one parsed publication")
-    archive = read_json(args.records)
-    raw_records = archive.get("records", archive)
-    publications = set(args.publication or []) or {row["publication_id"] for rows in raw_records.values() for row in rows}
+    raw_records = defaultdict(list)
+    grounding = []
+    archive_ids = set()
+    if args.grounding and len(args.records) != 1:
+        parser.error("Use embedded grounding when scoring multiple archives")
+    for path in args.records:
+        archive = read_json(path)
+        rows_by_entity = archive.get("records", archive)
+        ids = {row["publication_id"] for rows in rows_by_entity.values() for row in rows}
+        if archive.get("publication_id"):
+            ids.add(archive["publication_id"])
+        if archive_ids & ids:
+            parser.error(f"Repeated publication archive: {sorted(archive_ids & ids)}")
+        archive_ids.update(ids)
+        for entity, rows in rows_by_entity.items():
+            raw_records[entity].extend(rows)
+        grounding.extend(archive.get("grounding", []))
+    publications = set(args.publication or []) or archive_ids
     records = {entity: [row for row in rows if row["publication_id"] in publications]
                for entity, rows in raw_records.items()}
     schema = load_schema(args.domain)
@@ -815,9 +963,18 @@ def main():
     annotated = {row["publication_id"] for row in gold[schema.publication_entity]}
     if not publications or publications - annotated:
         parser.error(f"No official gold for the requested publications: {sorted(publications - annotated)}")
-    grounding = read_json(args.grounding) if args.grounding else []
-    scorer = {"solar": score_solar}[args.domain]
+    if args.grounding:
+        grounding = read_json(args.grounding)
+    scorer = {"solar": score_solar, "rag": score_rag}[args.domain]
     result = scorer(records, gold, grounding, documents, closed_gold=args.closed_gold)
+    if args.domain == "rag":
+        args.output.mkdir(parents=True, exist_ok=True)
+        for name, value in result.items():
+            (args.output / f"{name}.json").write_text(
+                json.dumps(value, ensure_ascii=False, default=str, indent=2) + "\n", encoding="utf-8",
+            )
+        print(json.dumps(result["metrics"], ensure_ascii=False))
+        return
     audit = {"entities": result["metrics"]["entities"], "measurement_groups": result["measurement_groups"]}
     if args.historical_context:
         audit["context"] = context_audit(documents[0], read_json(args.historical_context), args.archive_dir,

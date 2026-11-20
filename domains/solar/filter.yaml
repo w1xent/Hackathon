@@ -24,6 +24,8 @@ criteria:
     patterns:
       - '\bwe (?:fabricated|prepared|manufactured) (?:[\w-]+ ){0,7}(?:solar cells?|photovoltaic devices?|devices|modules)\b'
       - '\b(?:solar cells?|cells|devices|modules) (?:were|was) (?:successfully )?(?:fabricated|manufactured|assembled)\b'
+      - '\bsolar cells? (?:were|was) completed by (?:the )?deposition\b'
+      - '\b(?:j\s*[-–]?\s*v|current density\s*-\s*voltage) characteristics\b[^.!?;]{0,65}\b(?:were|was) measured\b[^.!?;]{0,45}\bsolar simulator\b'
       - '\b(?:device|solar cell) fabrication\b[^.!?;]{0,120}\b(?:were cleaned|were deposited|was deposited|is carried out|was carried out)\b'
       - '\b(?:j\s*-\s*v|current density\s*-\s*voltage)\b[^.!?;]{0,60}\b(?:were|was) measured\b'
       - '\bexperimental results show(?:ed)?(?: that)?\b[^.!?;]{0,90}\b(?:power conversion efficiency|efficiency of (?:the )?(?:cells|pscs|devices))\b'
@@ -34,6 +36,9 @@ criteria:
     patterns:
       - '\bsingle[- ]junction (?:thin[- ]film )?(?:solar cells?|devices?|modules?|architecture)\b'
       - '\b(?:planar )?(?:n\s*-\s*i\s*-\s*p|p\s*-\s*i\s*-\s*n)\b[- ]+(?:(?:planar|inverted)[- ]+)?(?:configuration|structure|architecture|solar cells?|devices?|pscs)\b'
+    adjacent_methods:
+      - '\bCdS\)? buffer layer\b[^.!?;]{0,120}\bCIGS thin films?\b'
+      - '\bsolar cells? (?:were|was) completed by (?:the )?deposition\b[^.!?;]{0,100}\bZnO\b'
   - id: calculation_only
     effect: negative
     conflicts_with: [fabricated_device]
