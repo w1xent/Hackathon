@@ -5,13 +5,13 @@ provenance:
   thresholds: 'ВИНИТИ+ЮФУ.pdf, стр. 6: PCE 3% отн.; FF и PCE в процентах'
 fields:
   Voc:
-    aliases: [voc, V_oc]
+    aliases: [voc, V_oc, open-circuit voltage, open circuit voltage]
     purpose: Напряжение холостого хода
     unit: V
     required_for: [solar.pce_consistency]
     comparison_context: [device_id, measurement_id, scan_direction, illumination]
   Jsc:
-    aliases: [jsc, J_sc]
+    aliases: [jsc, J_sc, short-circuit current density]
     purpose: Плотность тока короткого замыкания
     unit: mA/cm^2
     required_for: [solar.pce_consistency]
@@ -64,6 +64,41 @@ fields:
     unit: hour
     required_for: []
     comparison_context: [device_id, stability_protocol]
+  stabilized_PCE:
+    aliases: [Stabilized PCE]
+    purpose: Стабилизированная эффективность при MPP; отдельно от J-V PCE
+    unit: percent
+    scale: percent
+    bounds: [0, 100]
+    require_scale_evidence: true
+    required_for: []
+    comparison_context: [device_id, measurement_id]
+  J_MPP:
+    aliases: [MPP current density]
+    purpose: Плотность тока в рабочей точке MPP; не Jsc
+    unit: mA/cm^2
+    required_for: []
+    comparison_context: [device_id, measurement_id]
+  V_MPP:
+    aliases: [MPP bias voltage]
+    purpose: Напряжение в рабочей точке MPP; не Voc
+    unit: V
+    required_for: []
+    comparison_context: [device_id, measurement_id]
+  Jsc_EQE:
+    aliases: [EQE-integrated photocurrent density]
+    purpose: Интегральная плотность фототока из EQE; отдельно от J-V Jsc
+    unit: mA/cm^2
+    required_for: []
+    comparison_context: [device_id, measurement_id]
+  relative_PCE_improvement:
+    aliases: [Relative photovoltaic performance improvement, PCE relative increase over pristine]
+    purpose: Относительный прирост эффективности; не абсолютная PCE
+    unit: percent
+    scale: percent
+    require_scale_evidence: true
+    required_for: []
+    comparison_context: [device_id, measurement_id]
 checks:
   solar.pce_consistency:
     inputs: [Voc, Jsc, FF, Pin, PCE]

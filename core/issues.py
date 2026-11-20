@@ -14,7 +14,7 @@ def make_issue(domain, rule_id, records, message, *, status="violation", details
         if record.get("source"):
             candidates = [*candidates, record["source"]]
         for source in candidates:
-            if source.get("grounding_status") != "confirmed":
+            if source.get("grounding_status") not in {"verified", "confirmed"}:
                 continue
             page = source.get("source_page")
             if isinstance(page, bool) or not isinstance(page, int) or page < 1:

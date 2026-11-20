@@ -7,36 +7,42 @@ name = "viniti"
 version = "0.1.0"
 description = "Извлечение и проверка данных из научных PDF (кейс ВИНИТИ РАН)"
 requires-python = ">=3.11"
-# Проверенные версии разбора PDF и привязки — constraints.txt (Python 3.13.5, Windows 11).
 dependencies = [
-    # разбор PDF и привязка к источнику (роль 2)
     "pymupdf>=1.24",
     "pypdf>=6,<8",
     "docling>=2.150",
     "pandas>=2.2",
+    "rapidocr>=3.10",
     "rapidfuzz>=3.0",
-    "pydantic>=2.6",
-    "tabulate>=0.9",
-    # нормализация и валидация (роль 4)
+    "pydantic>=2.9,<3",
     "pint>=0.24,<0.27",
     "PyYAML>=6,<7",
+    "tabulate>=0.9",
+    "openai>=2,<3",
+    "python-dotenv>=1,<2",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8,<10"]
 test = ["pytest>=8,<10"]
 
+[project.scripts]
+viniti = "cli:main"
+
+[tool.setuptools]
+py-modules = ["cli"]
+
 [tool.setuptools.packages.find]
 include = ["core*", "domains*", "eval*"]
 
 [tool.setuptools.package-data]
-"domains.solar" = ["*.yaml", "*.json"]
-"domains.rag" = ["*.yaml", "*.json"]
+"domains.solar" = ["*.yaml", "*.json", "prompts/*.md"]
+"domains.rag" = ["*.yaml", "*.json", "prompts/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
 markers = [
-    "data: тест использует PDF и эталон из data/packs (пропускается, если их нет)",
+    "data: тест использует локальные PDF и эталон",
     "docling: тест запускает Docling (медленно)",
 ]

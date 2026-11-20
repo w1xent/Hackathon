@@ -39,6 +39,16 @@ def adapt_record(record: dict) -> dict:
                 ctx[key] = deepcopy(out[alias])
             elif alias in ctx:
                 ctx[key] = deepcopy(ctx[alias])
+    provenance = out.get("provenance") or {}
+    if "source" not in out and "sources" not in out and isinstance(provenance, dict) and provenance.get("source_page"):
+        source = {key: deepcopy(value) for key, value in provenance.items() if key != "context"}
+        for key in ("source_fragment", "source_table", "source_figure", "source_section"):
+            if not source.get(key) and out.get(key):
+                source[key] = deepcopy(out[key])
+        if source.get("grounding_status") == "verified":
+            source["original_grounding_status"] = "verified"
+            source["grounding_status"] = "confirmed"
+        out["source"] = source
     if "source" not in out and "sources" not in out and "source_page" in out:
         out["source"] = {key: deepcopy(out[key]) for key in (
             "source_page", "source_fragment", "source_section", "source_table", "source_figure",
@@ -48,7 +58,7 @@ def adapt_record(record: dict) -> dict:
 
 def missing(value):
     return value is None or value == ""
-=======
+
 """Types shared by the pipeline, domain adapters and the interface."""
 
 from collections.abc import Mapping
@@ -94,11 +104,12 @@ class Document:
     article: Article
     pages: tuple[Page, ...]
     blocks: tuple[Block, ...]
+    parsed: dict = field(default_factory=dict, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
 class Decision:
-    in_scope: bool
+    in_scope: bool | None
     reason: str | None = None
     bibliography: Fields = field(default_factory=dict)
     evidence_block_ids: tuple[str, ...] = ()
@@ -114,9 +125,13 @@ class Source:
     table: str | None = None
     figure: str | None = None
     method: Literal["native", "ocr", "visual"] | None = None
-    status: Literal["pending", "verified", "needs_review"] = "pending"
+    status: Literal["pending", "verified", "visual_only", "needs_review"] = "pending"
     field_name: str | None = None
     detail: str | None = None
+    checker_ok: bool | None = None
+    bbox_source: str | None = None
+    bbox_precision: str | None = None
+    reasons: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -138,6 +153,9 @@ class Issue:
     severity: Literal["info", "warning", "error"] = "warning"
     record_ids: tuple[str, ...] = ()
     sources: tuple[Source, ...] = ()
+    status: Literal["violation", "not_evaluable"] = "violation"
+    details: Mapping[str, object] = field(default_factory=dict)
+    rule_source: str | None = None
 
 
 @dataclass(frozen=True)

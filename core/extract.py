@@ -77,6 +77,7 @@ class ExtractionResult:
     links_valid: bool = False
     replayed_requests: dict[str, str] = field(default_factory=dict)
     parts: list[dict] = field(default_factory=list)
+    requests_used: int = 0
 
 
 def _json(value: object) -> str:
@@ -128,7 +129,7 @@ class _Document:
             for cell in block.get("cells", []):
                 self.sources[cell["cell_id"]] = {**cell, "page": block["page"], "parent": block_id}
 
-    def context(self, spec: PassSpec, budget: int) -> tuple[list[dict], set[str], int]:
+    def context(self, spec: PassSpec, budget: int, *, omitted_ids: list[str] | None = None) -> tuple[list[dict], set[str], int]:
         ranked = []
         for block_id, block in self.blocks.items():
             if block.get("kind") not in spec.kinds:
@@ -185,6 +186,8 @@ class _Document:
             cost = len(_json(payload).encode("utf-8")) + 1
             if cost > budget:
                 omitted += 1
+                if omitted_ids is not None:
+                    omitted_ids.append(block["block_id"])
                 continue
             chosen.append(payload)
             budget -= cost
@@ -242,6 +245,7 @@ class Extractor:
         pass_options: dict[str, GenerationOptions] | None = None,
         local_responses: dict[str, LocalResponse] | None = None,
         max_part_requests: int | None = None,
+        max_requests: int | None = None,
     ) -> ExtractionResult:
         publication_id = parsed["publication_id"]
         if (parsed.get("domain", self.domain) != self.domain or decision.domain != self.domain
@@ -256,6 +260,8 @@ class Extractor:
         document = _Document(parsed)
         if max_part_requests is not None and (max_part_requests < 0 or self.cache_dir is None):
             raise ValueError("Chunked extraction requires a nonnegative request limit and a cache directory.")
+        if max_requests is not None and (max_requests < 0 or self.cache_dir is None):
+            raise ValueError("A total request limit requires a nonnegative budget and a cache directory.")
         local_responses = local_responses or {}
         if local_responses.keys() - {spec.id for spec, _, _ in self.stages}:
             raise ValueError("Unknown stage in local responses.")
@@ -273,15 +279,26 @@ class Extractor:
             schema = response.model_json_schema()
             local = local_responses.get(spec.id)
             request = {"publication_id": publication_id, "prior": prior, "blocks": []}
-            if spec.part_input_bytes is not None and max_part_requests is not None and local is None:
+            remaining = None if max_requests is None else max_requests - result.requests_used
+            part_limit = max_part_requests
+            if remaining is not None:
+                part_limit = remaining if part_limit is None else min(remaining, part_limit)
+            if spec.part_input_bytes is not None and part_limit is not None and local is None:
                 self._extract_parts(parsed, document, spec, response, instructions, request, result,
-                                    llm, stage_options, max_part_requests)
+                                    llm, stage_options, part_limit)
+                if stop_on_llm_error and result.passes[spec.id] != "completed":
+                    break
                 continue
             # Conservative UTF-8 byte budget. Leave room for the shared LLM wrapper.
             overhead = len((instructions + _json(schema) + _json(request)).encode("utf-8")) + 1024
-            blocks, allowed_ids, omitted = document.context(spec, self.config.max_input_bytes - overhead)
+            omitted_ids = []
+            blocks, allowed_ids, omitted = document.context(
+                spec, self.config.max_input_bytes - overhead, omitted_ids=omitted_ids,
+            )
             if omitted:
-                result.diagnostics.append(Diagnostic(spec.id, "context_limit", f"Omitted {omitted} whole blocks."))
+                result.diagnostics.append(Diagnostic(
+                    spec.id, "context_limit", f"Omitted {omitted} whole blocks: {', '.join(omitted_ids)}.",
+                ))
             if not blocks and local is None:
                 result.passes[spec.id] = "skipped"
                 result.diagnostics.append(Diagnostic(spec.id, "no_context", "No suitable blocks fit the budget."))
@@ -301,6 +318,10 @@ class Extractor:
             path = self.cache_dir / f"{key}.json" if self.cache_dir is not None else None
             answer = None if local or spec.id in (retry_passes or ()) else _read_cache(path, response)
             cached = answer is not None
+            if not cached and local is None and remaining == 0:
+                result.passes[spec.id] = "pending"
+                result.diagnostics.append(Diagnostic(spec.id, "request_budget", "No cached answer within request budget."))
+                break
             if not cached:
                 try:
                     if local:
@@ -308,6 +329,7 @@ class Extractor:
                         allowed_ids = local.source_block_ids
                         result.replayed_requests[spec.id] = local.request_key
                     else:
+                        result.requests_used += 1
                         answer = llm.generate(system_prompt=instructions, user_prompt=_json(request),
                                               response_model=response, options=stage_options)
                 except LLMError as exc:
@@ -373,18 +395,53 @@ class Extractor:
         groups, oversized = [], []
         current, cost = [], 0
         for block in candidates:
-            size = len(_json(block).encode("utf-8")) + 1
-            if size > budget:
+            if len(_json(block).encode("utf-8")) + 1 <= budget:
+                fragments = [block]
+            elif block.get("cells"):
+                fragments, omitted_rows = self._split_table(block, budget)
+                oversized.extend(f"{block['block_id']} (row {row})" for row in omitted_rows)
+            else:
                 oversized.append(block["block_id"])
                 continue
-            if cost + size > budget:
-                groups.append(current)
-                current, cost = [], 0
-            current.append(block)
-            cost += size
+            for fragment in fragments:
+                size = len(_json(fragment).encode("utf-8")) + 1
+                if current and cost + size > budget:
+                    groups.append(current)
+                    current, cost = [], 0
+                current.append(fragment)
+                cost += size
         if current:
             groups.append(current)
         return groups, oversized
+
+    @staticmethod
+    def _split_table(block, budget):
+        """Fit an oversized table by whole rows while retaining source cell IDs."""
+        template = {key: value for key, value in block.items()
+                    if key not in {"text", "text_pdf", "markdown", "cells"}}
+        rows = {}
+        for cell in block["cells"]:
+            rows.setdefault(cell["row"], []).append(cell)
+        first, *body = sorted(rows)
+        fragments, omitted = [], []
+        pending = []
+        for row in body or [first]:
+            inherited = [cell for previous in rows if first < previous < row for cell in rows[previous]
+                         if previous + cell.get("row_span", 1) > row]
+            cells = rows[first] + inherited + (rows[row] if row != first else [])
+            candidate = {**template, "cells": cells}
+            if len(_json(candidate).encode("utf-8")) + 1 > budget:
+                omitted.append(row)
+                continue
+            combined = {cell["cell_id"]: cell for cell in pending + cells}
+            if len(_json({**template, "cells": list(combined.values())}).encode("utf-8")) + 1 > budget:
+                fragments.append({**template, "cells": pending})
+                pending = cells
+            else:
+                pending = list(combined.values())
+        if pending:
+            fragments.append({**template, "cells": pending})
+        return fragments, omitted
 
     def _extract_parts(self, parsed, document, spec, response, instructions, request, result,
                        llm, options, limit):
@@ -412,6 +469,7 @@ class Extractor:
         id_field = self.models.schema.entities[entity].id_field
         accepted = {}
         blocked = False
+        first_part = len(result.parts)
         for number, blocks in enumerate(groups, 1):
             payload = {**request, "blocks": blocks}
             allowed = set()
@@ -428,7 +486,8 @@ class Extractor:
                 "replayed_requests": result.replayed_requests,
             })
             entry = {
-                "part": number, "key": key, "block_ids": [block["block_id"] for block in blocks],
+                "stage": spec.id, "part": number, "key": key, "block_ids": [block["block_id"] for block in blocks],
+                "cell_ids": [cell["cell_id"] for block in blocks for cell in block.get("cells", [])],
                 "context_bytes": len(_json(blocks).encode("utf-8")),
                 "input_bytes": len((instructions + _json(payload) + json.dumps(schema, ensure_ascii=False)).encode("utf-8")),
                 "max_output_tokens": llm.generation_options(options).max_tokens,
@@ -469,6 +528,7 @@ class Extractor:
                     continue
                 limit -= 1
                 entry["requests"] = 1
+                result.requests_used += 1
                 start = perf_counter()
 
                 def save_response(raw, usage):
@@ -523,8 +583,8 @@ class Extractor:
                 accepted.setdefault(stable, self.models.validate_record(entity, data))
 
         result.records[entity] = list(accepted.values())
-        completed = len(result.parts) == len(groups) and all(
-            item["status"] in {"cached", "completed"} for item in result.parts
+        completed = all(
+            item["status"] in {"cached", "completed"} for item in result.parts[first_part:]
         )
         result.passes[spec.id] = "completed" if completed and not oversized else "partial"
         if not completed:
@@ -688,6 +748,12 @@ class Extractor:
     @staticmethod
     def _ground_table(grounder, request, parser_sources):
         """Use role 2's context matcher before asking for a quote from a cell."""
+        if figure := request.get("source_figure"):
+            result = grounder.ground_record({**request, "source_fragment": figure}, suggest=False)
+            source = result["_ground"]
+            if source.get("status") == "verified" and source.get("checker_ok") is True:
+                source["fragment"] = figure
+            return result
         ids = request["source_block_ids"]
         if any(parser_sources[source].get("parent") for source in ids):
             return grounder.ground_record(request)
@@ -727,7 +793,7 @@ class Extractor:
         try:
             for (entity, record_id), row in keyed.items():
                 evidence = row.provenance
-                if evidence is None or evidence.raw_value is None:
+                if evidence is None or (evidence.raw_value is None and not evidence.source_figure):
                     continue
                 context = self._ground_context(entity, row, keyed)
                 invalid = evidence.grounding_status == "needs_review"
@@ -759,7 +825,7 @@ class Extractor:
                 }
                 if ground["status"] != "verified":
                     reason = ", ".join(ground.get("reasons", [])) or "PDF verification failed."
-                    result.diagnostics.append(Diagnostic("ground", "needs_review", reason, record_id))
+                    result.diagnostics.append(Diagnostic("ground", ground["status"], reason, record_id))
         finally:
             pdf.close()
             grounder.close()

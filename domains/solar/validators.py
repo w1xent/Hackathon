@@ -25,8 +25,8 @@ def check_pce(records: list[dict]) -> dict | None:
     return None
 
 
-def check_champion_mean(champion, mean):
+def check_champion_mean(champion, mean, related_records=None):
     if champion["normalized"]["value"] < mean["normalized"]["value"]:
-        return make_issue("solar", "solar.champion_mean", [champion, mean],
+        return make_issue("solar", "solar.champion_mean", related_records if related_records is not None else [champion, mean],
                           "PCE champion ниже mean в одной партии при одинаковых условиях.")
     return None
