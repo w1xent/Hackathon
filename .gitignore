@@ -1,0 +1,7 @@
+/Временная папка(не коммитить ее)/
+/data/
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+.env
