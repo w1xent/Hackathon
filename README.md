@@ -1,40 +1,64 @@
-кейс от ЮФУ ВИНИТИ РАН
+# ВИНИТИ — обработка научных PDF
 
+CLI разбирает PDF с Docling, отбирает статьи, извлекает записи по схеме домена, проверяет источники и правила, сохраняет результаты в SQLite и выгружает семь CSV по шаблону организаторов. Штатное извлечение настроено для Solar. Комплект RAG доступен для воспроизведения эталона и проверки экспорта. Для штатного извлечения RAG нужны собственные схема, фильтр и промпты.
 
-## Роль 4: нормализация, правила и оценка
+## Установка
 
-Реализация подготовлена в `role4-validation` поверх исходного коммита `d5db331`,
-в котором был только README. Это модуль роли 4, не весь PDF/LLM-пайплайн команды.
-
-Python 3.11+:
+Используйте Python 3.13 для конфигурации из `constraints.txt`. Среду и локальные пакеты участников держите отдельно от исходников.
 
 ```bash
-python3 -m venv .venv
+python3.13 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e '.[test]'
-python -m pytest -q
-python -m eval.score_validation --output docs/validation_score.json
-python -m core.passports solar --output docs/fields_solar.md
-python -m core.passports rag --output docs/fields_rag.md
+python -m pip install -e '.[dev]'
+python cli.py --help
+python -m pytest -ra
 ```
 
-```python
-from core.normalize import normalize_record
-from core.validate import validate_records
-from core.compare import compare_records
+В PowerShell окружение активируется командой `.venv\Scripts\Activate.ps1`. Для набора версий, проверенного ролью 2 на Windows, добавьте `-c constraints.txt` к установке. Модели Docling и RapidOCR загружаются при первом разборе. Установка Tesseract, применение кэша и требования к офлайн-прогону описаны в [настройке PDF](docs/setup_pdf.md).
 
-record = {
-    "publication_id": "D001", "result_id": "r1", "metric_name": "FF",
-    "metric_value": 0.78, "metric_unit": "fraction",
-}
-normalized = normalize_record(record, "solar")  # FF = 78%, raw остаётся 0.78
-report = validate_records([record], "solar")     # недостающие входы → not_evaluable
+Тесты с настоящими PDF и чекерами ожидают каталоги `data/packs/solar` и `data/packs/rag`. Для локальных пакетов в `datasets/` можно создать ссылки или распаковать комплекты по этим путям. Тесты, которым нужны готовые блоки Docling, ожидают кэш в `data/parsed`. Причины пропусков выводит `pytest -ra`.
+
+## Данные и пробный прогон
+
+Укажите корни пакетов участников. Каталоги `dev`, `dev_gold`, `test`, `submission_template` и `tools` лежат внутри каждого пакета.
+
+```bash
+SOLAR_PACK="data/packs/solar"
+RAG_PACK="data/packs/rag"
+
+python cli.py run solar "$SOLAR_PACK/dev" --replay-dev-gold --pdf D001 --db data/replay.sqlite
+python cli.py export solar "$SOLAR_PACK/dev" data/out/solar-replay --pdf D001 \
+  --db data/replay.sqlite --template "$SOLAR_PACK/submission_template"
+python "$SOLAR_PACK/tools/check_submission.py" data/out/solar-replay "$SOLAR_PACK/dev"
 ```
 
-- [Контракты, интеграция, ограничения и происхождение правил](docs/role4.md)
-- [Паспорт Solar](docs/fields_solar.md), [паспорт RAG](docs/fields_rag.md)
-- [Синтетический отчёт оценки](docs/validation_score.json)
+Для воспроизведения RAG-скана выберите `rag`, `"$RAG_PACK/dev"` и `--pdf D002 --ocr-language eng`. Ключ `--replay-dev-gold` читает открытую разметку. Этот режим предназначен для проверки ядра и формата CSV.
 
+## Штатный прогон Solar и приёмка
+
+Включайте KIE после подтверждения организаторами, что материалы можно отправлять внешнему провайдеру. Настройте ключ, модель и маршрут по [инструкции KIE](docs/kie_api_setup.md). Команда запуска обрабатывает все PDF каталога, если `--pdf` не указан.
+
+```bash
+python cli.py run solar "$SOLAR_PACK/test" --provider kie \
+  --db data/solar-test.sqlite --report data/solar-test.jsonl
+python cli.py status solar "$SOLAR_PACK/test" --db data/solar-test.sqlite
+python cli.py export solar "$SOLAR_PACK/test" data/out/solar-test \
+  --db data/solar-test.sqlite --template "$SOLAR_PACK/submission_template"
+python "$SOLAR_PACK/tools/check_submission.py" data/out/solar-test "$SOLAR_PACK/test"
+```
+
+Для первой проверки выполните те же команды на `dev` с `--pdf D002` и отдельной БД и папкой CSV. Штатный адаптер читает PDF и доменные настройки. Сверку чисел, связей и цитат с `dev_gold` выполняйте после извлечения.
+
+Итоговый набор Solar должен содержать строку каждой из 90 статей в `publications.csv`, включая исключённые. Остальные таблицы должны ссылаться на сущности из той же публикации. В отчёте запуска проверьте, что все статьи имеют статус `ok`. Код 1 официального чекера означает ошибку. Предупреждения Solar сверяйте с исходным PDF даже при коде 0. Для RAG код 2 означает предупреждения или необходимость сверить источники. Сканы RAG проверяйте с установленным Tesseract через `--ocr --ocr-language eng`. Статус итоговой сдачи RAG уточняется у организаторов.
+
+- `failed` означает ошибку этапа. После исправления повторите запуск с `--failed-only`. Возобновление использует кэш совпадающих запросов.
+- `needs_review` означает, что фильтр не смог решить, включать ли статью. Проверьте причину в `status` или JSONL, уточните критерии и повторите выбранный PDF. Итоговая выгрузка требует успешного результата для каждой выбранной статьи.
+- `--max-part-requests N` включает разбиение результатов на части и ограничивает новые запросы на части для каждого PDF. Отдельные запросы предыдущих этапов в этот лимит не входят. Для итогового прогона зафиксируйте конфигурацию и используйте одинаковый лимит при повторе.
+- Папка экспорта предназначена для семи CSV одного домена. При обновлении конвейер сначала записывает весь новый комплект, затем заменяет каталог. При ошибке переименования восстанавливается прежний комплект, если путь свободен. Если процесс прервался между переименованиями, предыдущий комплект доступен в соседнем каталоге `.<имя>-previous-*`.
+- В `issues.csv` попадают нарушения. Статус `not_evaluable` и причины недоступности правила доступны в SQLite.
+- SQLite различает одинаковые имена PDF в разных каталогах. При открытии старой БД структура мигрирует автоматически. Для карточек и замечаний передавайте `pdf_dir`, если в БД несколько корпусов.
+
+Контракты модулей описаны в [PDF и источники](docs/pdf_contract.md) и [нормализация и проверки](docs/role4.md).
 Датасеты, PDF, виртуальное окружение и секреты в репозиторий не включаются.
 
 ### Выход Extractor роли 3

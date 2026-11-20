@@ -3,7 +3,8 @@
 import csv
 import json
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from shutil import rmtree
+from tempfile import TemporaryDirectory, mkdtemp
 
 from core.store import Store
 from core.submission import HEADERS, key_column
@@ -56,7 +57,7 @@ def _row(table, key, value):
 
 def export_csv(store: Store, domain: str, pdf_dir: Path, pdfs: list[Path], output: Path):
     """Export selected publications only if each has a complete current result."""
-    expected = {path.stem: str(path) for path in pdfs}
+    expected = {path.stem: str(path.resolve()) for path in pdfs}
     if not expected:
         raise ValueError("Cannot export an empty selection")
     headers = HEADERS[domain]
@@ -94,16 +95,38 @@ def export_csv(store: Store, domain: str, pdf_dir: Path, pdfs: list[Path], outpu
                         else:
                             key = key_column(domain, table)
                             rows = (_row(table, key, value)
-                                    for value in store.export_rows(domain, pid, table))
+                                    for value in store.export_rows(domain, pid, table, pdf_dir=pdf_dir)
+                                    if table != "issues" or value["status"] == "violation")
                         for row in rows:
                             row = {**row, "publication_id": pid}
                             writer.writerow([_csv_value(row.get(column)) for column in columns])
                             count += 1
                 counts[table] = count
-        if output.exists():
-            for table in headers:
-                filename = f"{table}.csv"
-                (staging / filename).replace(output / filename)
-        else:
-            staging.rename(output)
+        _publish(staging, output, headers)
     return counts
+
+
+def _publish(staging: Path, output: Path, headers):
+    if not output.exists():
+        staging.rename(output)
+        return
+    allowed = {f"{table}.csv" for table in headers}
+    if not output.is_dir() or any(
+        path.name not in allowed or not path.is_file() or path.is_symlink() for path in output.iterdir()
+    ):
+        raise ValueError(f"Use a dedicated CSV output directory: {output}")
+    backup_root = Path(mkdtemp(dir=output.parent, prefix=f".{output.name}-previous-"))
+    backup = backup_root / output.name
+    try:
+        output.rename(backup)
+        try:
+            staging.rename(output)
+        except BaseException:
+            if not output.exists():
+                backup.rename(output)
+            raise
+    except BaseException:
+        if not backup.exists():
+            backup_root.rmdir()
+        raise
+    rmtree(backup_root)

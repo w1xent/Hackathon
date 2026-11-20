@@ -51,7 +51,7 @@ class Provenance(_StrictModel):
     raw_value: str | None = None
     raw_unit: str | None = None
     missing_reason: Literal["not_reported"] | None = None
-    grounding_status: Literal["verified", "needs_review"] | None = None
+    grounding_status: Literal["verified", "visual_only", "needs_review"] | None = None
     result_origin: Literal["primary", "cited"] | None = None
 
 
