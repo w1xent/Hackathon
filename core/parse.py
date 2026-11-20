@@ -341,9 +341,13 @@ def find_block(parsed: dict, block_id: str) -> dict | None:
 def find_labeled(parsed: dict, page: int, label: str, letter: str) -> dict | None:
     """Таблица или рисунок на странице по метке из подписи ('Table 3', 'Figure 2')."""
     def norm(s):
-        s = re.sub(r"[\s:.]+", "", (s or "").lower())
-        return s.replace("tab", "table", 1) if s.startswith("tab") and not s.startswith("table") else \
+        """«Fig. 3E», «FIGURE 5C (inset)», «Table B3» -> «figure3», «figure5», «tableb3»:
+        буква панели после номера отбрасывается, буква перед номером (B3, S1) сохраняется."""
+        s = re.sub(r"[\s:.]+", "", unspace_caps(s or "").lower())
+        s = s.replace("tab", "table", 1) if s.startswith("tab") and not s.startswith("table") else \
             s.replace("fig", "figure", 1) if s.startswith("fig") and not s.startswith("figure") else s
+        m = re.match(r"(table|figure|таблица|рисунок|рис)([a-z]?\d+|[ivxlc]+(?![a-z]))", s)
+        return m.group(1) + m.group(2) if m else s
 
     def label_of(text):
         m = _LABEL_RE.match(unspace_caps(text))
