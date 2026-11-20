@@ -48,7 +48,7 @@ def adapt_record(record: dict) -> dict:
 
 def missing(value):
     return value is None or value == ""
-=======
+
 """Types shared by the pipeline, domain adapters and the interface."""
 
 from collections.abc import Mapping
@@ -94,11 +94,12 @@ class Document:
     article: Article
     pages: tuple[Page, ...]
     blocks: tuple[Block, ...]
+    parsed: dict = field(default_factory=dict, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
 class Decision:
-    in_scope: bool
+    in_scope: bool | None
     reason: str | None = None
     bibliography: Fields = field(default_factory=dict)
     evidence_block_ids: tuple[str, ...] = ()
@@ -114,9 +115,13 @@ class Source:
     table: str | None = None
     figure: str | None = None
     method: Literal["native", "ocr", "visual"] | None = None
-    status: Literal["pending", "verified", "needs_review"] = "pending"
+    status: Literal["pending", "verified", "visual_only", "needs_review"] = "pending"
     field_name: str | None = None
     detail: str | None = None
+    checker_ok: bool | None = None
+    bbox_source: str | None = None
+    bbox_precision: str | None = None
+    reasons: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -138,6 +143,9 @@ class Issue:
     severity: Literal["info", "warning", "error"] = "warning"
     record_ids: tuple[str, ...] = ()
     sources: tuple[Source, ...] = ()
+    status: Literal["violation", "not_evaluable"] = "violation"
+    details: Mapping[str, object] = field(default_factory=dict)
+    rule_source: str | None = None
 
 
 @dataclass(frozen=True)

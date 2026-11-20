@@ -21,44 +21,51 @@ CREATE TABLE IF NOT EXISTS publications (
     decision_blocks TEXT NOT NULL,
     pipeline_version TEXT NOT NULL,
     mode TEXT NOT NULL,
-    PRIMARY KEY (domain, publication_id)
+    PRIMARY KEY (domain, pdf_dir, publication_id)
 );
 CREATE TABLE IF NOT EXISTS records (
     domain TEXT NOT NULL,
+    pdf_dir TEXT NOT NULL,
     publication_id TEXT NOT NULL,
     table_name TEXT NOT NULL,
     record_id TEXT NOT NULL,
     fields TEXT NOT NULL,
     field_status TEXT NOT NULL,
-    PRIMARY KEY (domain, publication_id, table_name, record_id),
-    FOREIGN KEY (domain, publication_id)
+    PRIMARY KEY (domain, pdf_dir, publication_id, table_name, record_id),
+    FOREIGN KEY (domain, pdf_dir, publication_id)
         REFERENCES publications ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS issues (
     domain TEXT NOT NULL,
+    pdf_dir TEXT NOT NULL,
     publication_id TEXT NOT NULL,
     issue_id TEXT NOT NULL,
     check_name TEXT NOT NULL,
     description TEXT NOT NULL,
     severity TEXT NOT NULL,
-    PRIMARY KEY (domain, publication_id, issue_id),
-    FOREIGN KEY (domain, publication_id)
+    status TEXT NOT NULL,
+    details TEXT NOT NULL,
+    rule_source TEXT,
+    PRIMARY KEY (domain, pdf_dir, publication_id, issue_id),
+    FOREIGN KEY (domain, pdf_dir, publication_id)
         REFERENCES publications ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS issue_records (
     domain TEXT NOT NULL,
+    pdf_dir TEXT NOT NULL,
     publication_id TEXT NOT NULL,
     issue_id TEXT NOT NULL,
     table_name TEXT NOT NULL DEFAULT 'results' CHECK (table_name = 'results'),
     record_id TEXT NOT NULL,
     position INTEGER NOT NULL,
-    PRIMARY KEY (domain, publication_id, issue_id, position),
-    FOREIGN KEY (domain, publication_id, issue_id) REFERENCES issues ON DELETE CASCADE,
-    FOREIGN KEY (domain, publication_id, table_name, record_id)
+    PRIMARY KEY (domain, pdf_dir, publication_id, issue_id, position),
+    FOREIGN KEY (domain, pdf_dir, publication_id, issue_id) REFERENCES issues ON DELETE CASCADE,
+    FOREIGN KEY (domain, pdf_dir, publication_id, table_name, record_id)
         REFERENCES records ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS sources (
     domain TEXT NOT NULL,
+    pdf_dir TEXT NOT NULL,
     publication_id TEXT NOT NULL,
     table_name TEXT,
     record_id TEXT,
@@ -68,25 +75,25 @@ CREATE TABLE IF NOT EXISTS sources (
     payload TEXT NOT NULL,
     CHECK ((table_name IS NOT NULL AND record_id IS NOT NULL AND issue_id IS NULL)
         OR (table_name IS NULL AND record_id IS NULL AND issue_id IS NOT NULL)),
-    FOREIGN KEY (domain, publication_id, table_name, record_id)
+    FOREIGN KEY (domain, pdf_dir, publication_id, table_name, record_id)
         REFERENCES records ON DELETE CASCADE,
-    FOREIGN KEY (domain, publication_id, issue_id) REFERENCES issues ON DELETE CASCADE
+    FOREIGN KEY (domain, pdf_dir, publication_id, issue_id) REFERENCES issues ON DELETE CASCADE
 );
 CREATE UNIQUE INDEX IF NOT EXISTS source_record
-    ON sources(domain, publication_id, table_name, record_id, position)
+    ON sources(domain, pdf_dir, publication_id, table_name, record_id, position)
     WHERE record_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS source_issue
-    ON sources(domain, publication_id, issue_id, position)
+    ON sources(domain, pdf_dir, publication_id, issue_id, position)
     WHERE issue_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS issues_by_record
-    ON issue_records(domain, publication_id, table_name, record_id);
-CREATE INDEX IF NOT EXISTS publications_by_corpus
-    ON publications(domain, pdf_dir, publication_id);
+    ON issue_records(domain, pdf_dir, publication_id, table_name, record_id);
+CREATE INDEX IF NOT EXISTS publications_by_id
+    ON publications(domain, publication_id);
 CREATE TABLE IF NOT EXISTS attempts (
     domain TEXT NOT NULL,
     pdf_dir TEXT NOT NULL,
     publication_id TEXT NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ('ok', 'failed')),
+    status TEXT NOT NULL CHECK (status IN ('ok', 'failed', 'needs_review')),
     stage TEXT NOT NULL,
     message TEXT,
     mode TEXT NOT NULL,
@@ -110,10 +117,47 @@ class Store:
             self._db.row_factory = sqlite3.Row
             self._db.execute("PRAGMA foreign_keys = ON")
             self._db.execute("PRAGMA journal_mode = WAL")
-            self._db.executescript(SCHEMA)
+            self._initialize()
         except BaseException:
             self.close()
             raise
+
+    def _initialize(self):
+        with self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            version = self._db.execute("PRAGMA user_version").fetchone()[0]
+            if version == 2:
+                return
+            if version != 0:
+                raise ValueError(f"Unsupported database schema version: {version}")
+            legacy = self._db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='publications'"
+            ).fetchone()
+            tables = ("publications", "records", "issues", "issue_records", "sources", "attempts")
+            if legacy:
+                for index in ("source_record", "source_issue", "issues_by_record", "publications_by_corpus"):
+                    self._db.execute(f"DROP INDEX IF EXISTS {index}")
+                for table in tables:
+                    self._db.execute(f"ALTER TABLE {table} RENAME TO legacy_{table}")
+            for statement in SCHEMA.strip().rstrip(";").split(";"):
+                self._db.execute(statement)
+            if legacy:
+                self._db.execute("INSERT INTO publications SELECT * FROM legacy_publications")
+                projections = {
+                    "records": "table_name, record_id, old.fields, field_status",
+                    "issues": "issue_id, check_name, description, severity, 'violation', '{}', NULL",
+                    "issue_records": "issue_id, table_name, record_id, position",
+                    "sources": "table_name, record_id, issue_id, position, page, payload",
+                }
+                for table, columns in projections.items():
+                    self._db.execute(
+                        f"INSERT INTO {table} SELECT domain, p.pdf_dir, publication_id, {columns} "
+                        f"FROM legacy_{table} old JOIN legacy_publications p USING (domain, publication_id)"
+                    )
+                self._db.execute("INSERT INTO attempts SELECT * FROM legacy_attempts")
+                for table in reversed(tables):
+                    self._db.execute(f"DROP TABLE legacy_{table}")
+            self._db.execute("PRAGMA user_version = 2")
 
     def __enter__(self):
         return self
@@ -133,7 +177,7 @@ class Store:
 
     def replace_article(self, result: ArticleResult, version: str, mode: str):
         article = result.document.article
-        key = (article.domain, article.publication_id)
+        key = (article.domain, str(article.path.parent.resolve()), article.publication_id)
         decision = result.decision
         publication = {
             **decision.bibliography,
@@ -142,30 +186,31 @@ class Store:
         }
         with self._db:
             self._db.execute(
-                "DELETE FROM publications WHERE domain = ? AND publication_id = ?", key
+                "DELETE FROM publications WHERE domain = ? AND pdf_dir = ? AND publication_id = ?", key
             )
             self._db.execute(
                 "INSERT INTO publications VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (*key, str(article.path.parent), str(article.path),
+                (key[0], key[2], key[1], str(article.path.resolve()),
                  _json([asdict(page) for page in result.document.pages]), _json(publication),
                  _json(decision.evidence_block_ids), version, mode),
             )
             for record in result.review.records:
                 record_key = (*key, record.table, record.record_id)
                 self._db.execute(
-                    "INSERT INTO records VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO records VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (*record_key, _json(dict(record.fields)), _json(dict(record.field_status))),
                 )
                 self._write_sources(key, record.sources, record.table, record.record_id)
             for issue in result.review.issues:
                 self._db.execute(
-                    "INSERT INTO issues VALUES (?, ?, ?, ?, ?, ?)",
-                    (*key, issue.issue_id, issue.check_name, issue.description, issue.severity),
+                    "INSERT INTO issues VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (*key, issue.issue_id, issue.check_name, issue.description, issue.severity,
+                     issue.status, _json(dict(issue.details)), issue.rule_source),
                 )
                 self._db.executemany(
                     """INSERT INTO issue_records
-                       (domain, publication_id, issue_id, record_id, position)
-                       VALUES (?, ?, ?, ?, ?)""",
+                       (domain, pdf_dir, publication_id, issue_id, record_id, position)
+                       VALUES (?, ?, ?, ?, ?, ?)""",
                     ((*key, issue.issue_id, record_id, position)
                      for position, record_id in enumerate(issue.record_ids)),
                 )
@@ -175,8 +220,8 @@ class Store:
     def _write_sources(self, key, sources, table=None, record_id=None, issue_id=None):
         self._db.executemany(
             """INSERT INTO sources
-               (domain, publication_id, table_name, record_id, issue_id, position, page, payload)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+               (domain, pdf_dir, publication_id, table_name, record_id, issue_id, position, page, payload)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             ((*key, table, record_id, issue_id, position, source.page, _json(asdict(source)))
              for position, source in enumerate(sources)),
         )
@@ -188,13 +233,13 @@ class Store:
                  status=excluded.status, stage=excluded.stage, message=excluded.message,
                  mode=excluded.mode, pipeline_version=excluded.pipeline_version,
                  finished_at=excluded.finished_at""",
-            (article.domain, str(article.path.parent), article.publication_id,
+            (article.domain, str(article.path.parent.resolve()), article.publication_id,
              status, stage, message, mode, version),
         )
 
-    def record_failure(self, article: Article, stage: str, message: str, version: str, mode: str):
+    def record_failure(self, article: Article, stage: str, message: str, version: str, mode: str, *, status="failed"):
         with self._db:
-            self._write_attempt(article, "failed", stage, message, version, mode)
+            self._write_attempt(article, status, stage, message, version, mode)
 
     def attempts(self, domain: str, pdf_dir: Path):
         return {
@@ -246,11 +291,11 @@ class Store:
         if material_class is not None:
             clauses.append("""
                 EXISTS (SELECT 1 FROM records m
-                        WHERE m.domain=r.domain AND m.publication_id=r.publication_id
+                        WHERE m.domain=r.domain AND m.pdf_dir=r.pdf_dir AND m.publication_id=r.publication_id
                           AND m.table_name='materials'
                           AND m.record_id=COALESCE(NULLIF(json_extract(r.fields, '$.material_id'), ''),
                               (SELECT json_extract(d.fields, '$.absorber_material_id') FROM records d
-                               WHERE d.domain=r.domain AND d.publication_id=r.publication_id
+                               WHERE d.domain=r.domain AND d.pdf_dir=r.pdf_dir AND d.publication_id=r.publication_id
                                  AND d.table_name='devices'
                                  AND d.record_id=json_extract(r.fields, '$.device_id')))
                           AND json_extract(m.fields, '$.material_class')=?)
@@ -259,15 +304,15 @@ class Store:
         if architecture is not None:
             clauses.append("""
                 EXISTS (SELECT 1 FROM records d
-                        WHERE d.domain=r.domain AND d.publication_id=r.publication_id
+                        WHERE d.domain=r.domain AND d.pdf_dir=r.pdf_dir AND d.publication_id=r.publication_id
                           AND d.table_name='devices'
                           AND d.record_id=json_extract(r.fields, '$.device_id')
                           AND json_extract(d.fields, '$.architecture')=?)
             """)
             params.append(architecture)
         issue_match = """
-            SELECT 1 FROM issue_records ir JOIN issues i USING (domain, publication_id, issue_id)
-            WHERE ir.domain=r.domain AND ir.publication_id=r.publication_id
+            SELECT 1 FROM issue_records ir JOIN issues i USING (domain, pdf_dir, publication_id, issue_id)
+            WHERE ir.domain=r.domain AND ir.pdf_dir=r.pdf_dir AND ir.publication_id=r.publication_id
               AND ir.table_name=r.table_name AND ir.record_id=r.record_id
         """
         if has_issues is not None:
@@ -282,7 +327,7 @@ class Store:
         where = " AND ".join(clauses)
         rows = self._db.execute(
             f"""SELECT r.publication_id, r.record_id, r.fields, r.field_status FROM records r
-                JOIN publications p USING (domain, publication_id) WHERE {where}
+                JOIN publications p USING (domain, pdf_dir, publication_id) WHERE {where}
                 ORDER BY r.publication_id, r.record_id LIMIT ? OFFSET ?""",
             (*params, limit, offset),
         )
@@ -292,14 +337,25 @@ class Store:
             for row in rows
         ]
 
-    def get_card(self, domain: str, publication_id: str, result_id: str):
+    def _publication_key(self, domain, publication_id, pdf_dir):
+        if pdf_dir is not None:
+            return domain, str(Path(pdf_dir).resolve()), publication_id
+        rows = self._db.execute(
+            "SELECT pdf_dir FROM publications WHERE domain=? AND publication_id=? LIMIT 2",
+            (domain, publication_id),
+        ).fetchall()
+        if len(rows) > 1:
+            raise ValueError(f"{domain}/{publication_id} exists in multiple corpora; specify pdf_dir")
+        return domain, rows[0]["pdf_dir"] if rows else None, publication_id
+
+    def get_card(self, domain: str, publication_id: str, result_id: str, *, pdf_dir=None):
         """Return a result, source boxes, linked entities and issues, or None."""
-        key = (domain, publication_id)
         with self.snapshot():
+            key = self._publication_key(domain, publication_id, pdf_dir)
             row = self._db.execute(
                 """SELECT r.fields, r.field_status, p.pdf_path, p.pages, p.fields AS publication_fields
-                   FROM records r JOIN publications p USING (domain, publication_id)
-                   WHERE r.domain=? AND r.publication_id=?
+                   FROM records r JOIN publications p USING (domain, pdf_dir, publication_id)
+                   WHERE r.domain=? AND r.pdf_dir=? AND r.publication_id=?
                      AND r.table_name='results' AND r.record_id=?""",
                 (*key, result_id),
             ).fetchone()
@@ -307,7 +363,7 @@ class Store:
                 return None
             fields = json.loads(row["fields"])
             source_rows = self._db.execute(
-                """SELECT payload FROM sources WHERE domain=? AND publication_id=?
+                """SELECT payload FROM sources WHERE domain=? AND pdf_dir=? AND publication_id=?
                    AND table_name='results' AND record_id=? ORDER BY position""",
                 (*key, result_id),
             )
@@ -317,7 +373,7 @@ class Store:
                 if fields.get(field) and field != "duplicate_of":
                     target = self._db.execute(
                         """SELECT fields FROM records
-                           WHERE domain=? AND publication_id=? AND table_name=? AND record_id=?""",
+                           WHERE domain=? AND pdf_dir=? AND publication_id=? AND table_name=? AND record_id=?""",
                         (*key, table, fields[field]),
                     ).fetchone()
                     if target:
@@ -331,26 +387,26 @@ class Store:
             "entities": entities, "issues": issues,
         }
 
-    def list_issues(self, domain: str, publication_id: str, *, check_name=None, severity=None):
+    def list_issues(self, domain: str, publication_id: str, *, check_name=None, severity=None, pdf_dir=None):
         """Read publication issues, including issues without result links."""
         with self.snapshot():
-            issues = self._issues_for_publication(domain, publication_id)
+            issues = self._issues_for_publication(*self._publication_key(domain, publication_id, pdf_dir))
         return [issue for issue in issues
                 if (check_name is None or issue["check_name"] == check_name)
                 and (severity is None or issue["severity"] == severity)]
 
-    def _issues_for_publication(self, domain, publication_id, record_id=None):
-        key = (domain, publication_id)
+    def _issues_for_publication(self, domain, pdf_dir, publication_id, record_id=None):
+        key = (domain, pdf_dir, publication_id)
         condition = ""
         params = key
         if record_id is not None:
             condition = """AND EXISTS (SELECT 1 FROM issue_records ir
-              WHERE ir.domain=i.domain AND ir.publication_id=i.publication_id
+              WHERE ir.domain=i.domain AND ir.pdf_dir=i.pdf_dir AND ir.publication_id=i.publication_id
                 AND ir.issue_id=i.issue_id AND ir.record_id=?)"""
             params = (*key, record_id)
         issue_rows = list(self._db.execute(
-            f"""SELECT issue_id, check_name, description, severity FROM issues i
-                WHERE domain=? AND publication_id=? {condition} ORDER BY issue_id""",
+            f"""SELECT issue_id, check_name, description, severity, status, details, rule_source FROM issues i
+                WHERE domain=? AND pdf_dir=? AND publication_id=? {condition} ORDER BY issue_id""",
             params,
         ))
         if not issue_rows:
@@ -359,33 +415,33 @@ class Store:
         sources = defaultdict(list)
         for row in self._db.execute(
             """SELECT issue_id, record_id FROM issue_records
-               WHERE domain=? AND publication_id=? ORDER BY issue_id, position""", key,
+               WHERE domain=? AND pdf_dir=? AND publication_id=? ORDER BY issue_id, position""", key,
         ):
             linked[row["issue_id"]].append(row["record_id"])
         for row in self._db.execute(
             """SELECT issue_id, payload FROM sources
-               WHERE domain=? AND publication_id=? AND issue_id IS NOT NULL
+               WHERE domain=? AND pdf_dir=? AND publication_id=? AND issue_id IS NOT NULL
                ORDER BY issue_id, position""", key,
         ):
             sources[row["issue_id"]].append(json.loads(row["payload"]))
         return [
-            {**dict(row), "record_ids": linked[row["issue_id"]], "sources": sources[row["issue_id"]]}
+            {**dict(row), "details": json.loads(row["details"]), "record_ids": linked[row["issue_id"]], "sources": sources[row["issue_id"]]}
             for row in issue_rows
         ]
 
-    def export_rows(self, domain, publication_id, table):
+    def export_rows(self, domain, publication_id, table, *, pdf_dir=None):
         """Read records of one publication for an export snapshot."""
-        key = (domain, publication_id)
+        key = self._publication_key(domain, publication_id, pdf_dir)
         if table == "issues":
             yield from self._issues_for_publication(*key)
             return
         source_sql = """SELECT s.payload FROM sources s
-                        WHERE s.domain=r.domain AND s.publication_id=r.publication_id
+                        WHERE s.domain=r.domain AND s.pdf_dir=r.pdf_dir AND s.publication_id=r.publication_id
                           AND s.table_name=r.table_name AND s.record_id=r.record_id
                           AND s.record_id IS NOT NULL AND s.position=0"""
         for row in self._db.execute(
             f"""SELECT record_id, fields, ({source_sql}) AS source
-                FROM records r WHERE domain=? AND publication_id=? AND table_name=?
+                FROM records r WHERE domain=? AND pdf_dir=? AND publication_id=? AND table_name=?
                 ORDER BY record_id""",
             (*key, table),
         ):

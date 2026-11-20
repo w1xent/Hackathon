@@ -23,7 +23,7 @@ def _read_pdf(article, *, ocr_language=None):
     try:
         import pymupdf
     except ImportError as exc:
-        raise RuntimeError("Install the dev-gold extra to read PDFs with PyMuPDF") from exc
+        raise RuntimeError("Install the project dependencies to read PDFs with PyMuPDF") from exc
     pages, blocks = [], []
     with pymupdf.open(article.path) as pdf:
         for number, page in enumerate(pdf, 1):

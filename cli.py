@@ -27,10 +27,13 @@ def _args(argv):
         command.add_argument("--pdf", action="append", default=[], metavar="ID",
                              help="select one publication ID or filename; repeat as needed")
     source = run.add_mutually_exclusive_group(required=True)
+    source.add_argument("--provider", choices=("kie",), help="run the built-in production pipeline")
     source.add_argument("--adapter", metavar="MODULE:FACTORY",
                         help="factory(domain, pdf_dir) returning Stages")
     source.add_argument("--replay-dev-gold", action="store_true",
                         help="replay reference annotations from dev_gold for an integration run")
+    run.add_argument("--cache-dir", type=Path, default=Path("data/cache/viniti"))
+    run.add_argument("--max-part-requests", type=int, help="maximum new result-part requests per PDF")
     run.add_argument("--ocr-language", help="Tesseract language for the dev_gold replay")
     run.add_argument("--failed-only", action="store_true", help="retry previously failed PDFs only")
     run.add_argument("--report", type=Path, help="write JSONL with one outcome per attempted PDF")
@@ -52,6 +55,8 @@ def _adapter(spec, domain, directory):
 
 
 def _run(args, directory, pdfs, store):
+    if args.max_part_requests is not None and (not args.provider or args.max_part_requests < 0):
+        raise ValueError("--max-part-requests requires --provider and a nonnegative limit")
     if args.replay_dev_gold:
         if directory.name != "dev":
             raise ValueError("dev_gold replay requires the participant dev/ directory")
@@ -61,7 +66,16 @@ def _run(args, directory, pdfs, store):
     else:
         if args.ocr_language:
             raise ValueError("--ocr-language applies to --replay-dev-gold")
-        stages = _adapter(args.adapter, args.domain, directory)
+        if args.provider:
+            from core.adapter import build
+            from core.llm import LLMError
+            try:
+                stages = build(args.domain, directory, provider=args.provider, cache_dir=args.cache_dir,
+                               max_part_requests=args.max_part_requests)
+            except LLMError as exc:
+                raise ValueError(f"{exc.code}: {exc}") from exc
+        else:
+            stages = _adapter(args.adapter, args.domain, directory)
         mode = "pipeline"
     if args.failed_only:
         attempts = store.attempts(args.domain, directory)
@@ -75,7 +89,7 @@ def _run(args, directory, pdfs, store):
         line = json.dumps(record, ensure_ascii=False)
         print(line, flush=True)
         outcomes.append(line)
-        failed |= outcome.status == "failed"
+        failed |= outcome.status != "ok"
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text("".join(f"{line}\n" for line in outcomes), encoding="utf-8")
