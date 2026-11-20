@@ -8,6 +8,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Iterable, Literal
 
+import pymupdf
+
 from .textnorm import loose_key, nfkc, norm_text
 
 Source = Literal["pdf", "ocr"]
@@ -69,10 +71,21 @@ class PageText:
 
     # ------------------------------------------------------------ построение
     @classmethod
-    def from_pymupdf(cls, page) -> "PageText":
-        ws = [Word(x0, y0, x1, y1, t, (b, ln))
-              for x0, y0, x1, y1, t, b, ln, _ in page.get_text("words", sort=False)]
+    def from_pymupdf(cls, page, unclipped: bool = False) -> "PageText":
+        # unclipped: MuPDF по умолчанию отбрасывает символы, чей шрифтовой bbox «выходит» за
+        # страницу. Иногда так пропадают видимые слова, которые есть в pypdf (таблицы D004 и D021
+        # Solar), но иногда — и скрытые копии текста. Поэтому без отсечения — только запасной путь.
+        flags = pymupdf.TEXTFLAGS_WORDS & ~pymupdf.TEXT_MEDIABOX_CLIP if unclipped else pymupdf.TEXTFLAGS_WORDS
+        raw = page.get_text("words", sort=False, flags=flags)
+        if page.rotation:
+            # PyMuPDF отдаёт слова в системе неповёрнутой страницы, а Docling и просмотрщик —
+            # в системе отображаемой (повёрнутой). Приводим всё к отображаемой.
+            m = page.rotation_matrix
+            raw = [(*tuple(pymupdf.Rect(x0, y0, x1, y1) * m), t, b, ln, wn) for x0, y0, x1, y1, t, b, ln, wn in raw]
         r = page.rect
+        ws = [Word(min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1), t, (b, ln))
+              for x0, y0, x1, y1, t, b, ln, _ in raw
+              if -2 <= (x0 + x1) / 2 <= r.width + 2 and -2 <= (y0 + y1) / 2 <= r.height + 2]
         return cls(page.number + 1, r.width, r.height, ws, "pdf")
 
     @classmethod

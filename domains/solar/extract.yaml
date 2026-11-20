@@ -1,0 +1,51 @@
+# Whole blocks only. The UTF-8 budget also includes the prompt and schema.
+max_input_bytes: 32000
+grounding_checker: alnum
+prior_fields:
+  Publication: []
+  Material: [material_name_raw, formula_normalized, additives]
+  Device: [device_label, device_role, device_type, architecture, active_area, area_unit]
+  Layer: [layer_order, layer_function, layer_material, layer_thickness, thickness_unit]
+  Measurement: [measurement_type, scan_direction, spectrum, light_intensity, intensity_unit, scan_rate, temperature, stability_protocol, stress_conditions]
+grounding_context:
+  Result: [metric_name, aggregation]
+  Device: [device_label, device_role, architecture]
+  Measurement: [measurement_type, scan_direction, spectrum, stress_conditions, stability_protocol]
+  Material: [material_name_raw, formula_normalized]
+forbidden_links:
+  Result: [result_origin, cited, [device_id, measurement_id]]
+passes:
+  - id: publication_materials
+    prompt: publication_materials.md
+    entities: [Publication, Material]
+    sections: ['abstract', 'material|method|experimental', 'introduction']
+    terms: ['\bdoi\b', 'perovskite|absorber|bandgap|cigs|cdte|kesterite|sb2se3|thin.film', 'abstract', 'dopant|doped|concentration|sample']
+    priority_table_terms: ['\b(?:sample|composition|concentration|stoichiometry)\b']
+    table_boost: 12
+    kinds: [title, section_header, text, paragraph, caption, table, list_item]
+  - id: devices_layers
+    prompt: devices_layers.md
+    entities: [Device, Layer]
+    sections: ['method|experimental|fabrication|preparation|device']
+    terms: ['[np]\s*-\s*i\s*-\s*[np]|substrate|superstrate', 'fabricat|deposit|spin.coat|anneal', 'layer|electrode|contact|architecture', 'dopant|concentration|photovoltaic parameters|power conversion efficiency|sample']
+    priority_table_terms: ['\b(?:sample|composition|concentration|device architecture|device stack)\b']
+    table_boost: 12
+    kinds: [text, paragraph, caption, table, picture, list_item]
+  - id: measurements
+    prompt: measurements.md
+    entities: [Measurement]
+    sections: ['method|experimental|characteriz|measurement|result']
+    terms: ['j\s*[-–]\s*v|eqe|mpp|isos', 'simulator|am\s*1\.5|illuminat|scan|humidity|stability|characteriz']
+    kinds: [text, paragraph, caption, table, picture, list_item]
+    table_boost: 8
+  - id: results
+    prompt: results.md
+    entities: [Result]
+    part_input_bytes: 18500
+    part_prior_entities: [Material, Device, Measurement]
+    table_boost: 12
+    sections: ['result|discussion|abstract|conclusion']
+    terms: ['pce|power conversion efficiency|fill factor|voltage|current density',
+            'champion|mean|median|average|reverse|forward|eqe|stability|mpp',
+            'supplementary|table']
+    kinds: [text, paragraph, caption, table, picture, list_item]

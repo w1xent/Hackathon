@@ -89,16 +89,132 @@ def extract(pdf: Path, parsed: dict | None = None, pages: int = 2) -> dict:
         if hs:
             out["title"], out["title_source"] = hs[0], "docling"
 
-    # год: максимальный год на первой странице (колонтитул площадки, копирайт);
-    # ссылки на литературу дают более ранние годы. Эвристика, источник помечаем.
     first = doc[0].get_text() if doc.page_count else ""
     if not first.strip() and parsed:
         first = "\n".join(b["text"] for b in parsed["blocks"] if b["page"] == 1)
-    years = [int(y) for y in re.findall(r"\b(199\d|20[0-3]\d)\b", first) if int(y) <= MAX_YEAR]
-    if years:
-        out["year"], out["year_source"] = max(years), "page1_max"
+    out["year"], out["year_source"] = publication_year(first, xmp, out["doi"])
+    out["authors_list"], out["authors_source"] = authors(doc, xmp, meta, out["title"], parsed)
+    out["authors"] = format_authors(out["authors_list"], "full")
     doc.close()
     return out
+
+
+# ------------------------------------------------------------------ авторы
+
+_AFFIL = re.compile(r"universit|department|institut|school|college|laborator|@|abstract|received|"
+                    r"corresponding|e-mail|email|faculty|center|centre|academy|ltd|inc\.|corp", re.I)
+_NAME = re.compile(r"^[A-ZÀ-ÖØ-ÞĀ-ſ][\w'’\-.]*(?:\s+[A-ZÀ-ÖØ-ÞĀ-ſa-z][\w'’\-.]*){0,4}$")
+
+
+def _split_names(s: str) -> list[str]:
+    s = nfkc(s).translate({0x2010: "-", 0x2011: "-", 0x2012: "-", 0x2013: "-", 0x00A0: " "})
+    s = re.sub(r"\(ORCID[^)]*\)", "", s)
+    s = re.sub(r"[\d*†‡§¶∗⋆✉#]+|\b[a-h](?=[,\s]|$)(?<=\w)", " ", s)  # сноски и номера аффилиаций
+    parts = re.split(r"\s*(?:;|,|\band\b|&)\s*", s)
+    out = []
+    for p in parts:
+        p = re.sub(r"\s+", " ", p).strip(" ,.;")
+        if p and _NAME.match(p) and 1 <= len(p.split()) <= 5 and not _AFFIL.search(p):
+            out.append(p)
+    return out
+
+
+def authors(doc, xmp: str, meta: dict, title: str | None, parsed: dict | None) -> tuple[list[str], str | None]:
+    """Полные имена авторов в порядке статьи и источник: xmp > metadata > page1."""
+    cre = re.search(r"<dc:creator>(.*?)</dc:creator>", xmp or "", re.S)
+    if cre:
+        names = [n for li in re.findall(r"<rdf:li[^>]*>([^<]+)</rdf:li>", cre.group(1)) for n in _split_names(li)]
+        if len(names) >= 2:
+            return names, "xmp"
+    names = _split_names(meta.get("author") or "")
+    if len(names) >= 2:
+        return names, "metadata"
+    page1 = _authors_from_page1(doc, title, parsed)
+    if page1:
+        return page1, "page1"
+    return names, ("metadata" if names else None)
+
+
+def _authors_from_page1(doc, title: str | None, parsed: dict | None) -> list[str]:
+    """Строки сразу под названием до аффилиаций/аннотации, разбитые на имена."""
+    if not doc.page_count:
+        return []
+    lines = []
+    for b in doc[0].get_text("dict")["blocks"]:
+        for ln in b.get("lines", []):
+            t = "".join(s["text"] for s in ln["spans"]).strip()
+            if t:
+                lines.append((ln["bbox"][1], t))
+    if not lines and parsed:  # скан: строки OCR-блоков первой страницы
+        lines = [(b["bbox"][1], b["text"]) for b in parsed["blocks"] if b["page"] == 1]
+    lines.sort()
+    tkey = re.sub(r"\W+", "", (title or "").lower())
+    start = 0
+    if tkey:  # после последней строки названия
+        for i, (_, t) in enumerate(lines[:40]):
+            k = re.sub(r"\W+", "", t.lower())
+            if len(k) > 8 and k in tkey:
+                start = i + 1
+    names: list[str] = []
+    for _, t in lines[start:start + 8]:
+        if _AFFIL.search(t):
+            break
+        found = _split_names(t)
+        if len(found) >= 1 and len(found) >= len(re.split(r",|\band\b", t)) / 2:
+            names += found
+        elif names:
+            break
+    return names if len(names) >= 1 else []
+
+
+def format_authors(names: list[str], style: str = "full") -> str:
+    """full: «Yufeng Li; Zaijing Li» (как RAG). surname_initials: «Qiao H.W.; Chen M.» (как Solar)."""
+    if style == "surname_initials":
+        out = []
+        for n in names:
+            parts = n.replace(".", ". ").split()
+            if len(parts) < 2:
+                out.append(n)
+                continue
+            last = parts[-1]
+            init = "".join("-".join(x[0] + "." for x in p.split("-") if x) for p in parts[:-1])
+            out.append(f"{last} {init}")
+        return "; ".join(out)
+    return "; ".join(names)
+
+
+_Y = r"(199\d|20[0-3]\d)"
+_NOISE_LINE = re.compile(r"download|accessed|arxiv:|retrieved|printed on|licen[cs]e", re.I)
+
+
+def publication_year(first_page: str, xmp: str, doi: str | None) -> tuple[int | None, str | None]:
+    """Год публикации по убыванию надёжности источника. Каждый источник помечается."""
+    ok = lambda y: y is not None and 1990 <= int(y) <= MAX_YEAR
+    lines = [l for l in first_page.splitlines() if not _NOISE_LINE.search(l)]
+    text = "\n".join(lines)
+    # 1) явная дата публикации: «Published: January 6, 2025», «Published 23 March 2024»
+    m = re.search(rf"Published(?: online)?:?\s+(?:[\w.,]+\s+){{0,3}}{_Y}\b", text)
+    if m and ok(m.group(1)):
+        return int(m.group(1)), "published_line"
+    # 2) XMP prism:publicationDate / prism:coverDate
+    m = re.search(rf"<prism:(?:publicationDate|coverDate)[^>]*>[^<]*?{_Y}", xmp or "")
+    if m and ok(m.group(1)):
+        return int(m.group(1)), "xmp_publication_date"
+    # 3) строка цитирования «Journal 2022, 6, 2100909» / «Research 2024;7:Article»
+    m = re.search(rf"[A-Za-z.]\s+{_Y}\s*[,;]\s*\d+\s*[,;:(]", text)
+    if m and ok(m.group(1)):
+        return int(m.group(1)), "citation_line"
+    # 4) год в DOI: 10.18653/2026.findings-…, 10.1016/j.eswa.2026.…
+    m = re.search(rf"[/.]{_Y}\.", doi or "")
+    if m and ok(m.group(1)):
+        return int(m.group(1)), "doi"
+    # 5) номер arXiv yymm.nnnnn (дата версии на полях не годится)
+    m = re.search(r"arXiv:(\d{2})(\d{2})\.\d{4,5}", first_page)
+    if m and ok(2000 + int(m.group(1))):
+        return 2000 + int(m.group(1)), "arxiv_id"
+    # 6) максимальный год на первой странице без «шумных» строк (колонтитул площадки)
+    years = [int(y) for y in re.findall(rf"\b{_Y}\b", text) if ok(y)]
+    return (max(years), "page1_max") if years else (None, None)
 
 
 def crossref(doi: str, cache_dir: Path = Path("data/cache/crossref"), timeout: float = 10.0) -> dict | None:

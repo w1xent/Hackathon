@@ -63,6 +63,9 @@ def parse_locator(fragment: str) -> dict | None:
         elif last:
             spec[last] = f"{spec[last]}, {part}"
     return spec
+ADJACENT_WORDS = 4  # сколько слов после цитаты просматривать в поисках числа
+MIN_CONTEXT_HITS = 2  # сколько подписей контекста должно совпасть, чтобы выбрать ячейку
+_CAPTION_ANCHOR = re.compile(r"^\s*(Table|TABLE|Fig\.?|Figure|FIGURE)\s*[A-Z]?\d+", re.I)
 SUPPLEMENTARY_RE = re.compile(r"^\s*(Supplementary|SI\b|Supporting)", re.I)
 
 Status = Literal["verified", "needs_review"]
@@ -148,6 +151,14 @@ class PdfDoc:
         self._pages[page] = res
         return res
 
+    def page_text_unclipped(self, page: int) -> PageText | None:
+        """Запасной текст страницы без отсечения MuPDF по mediabox (см. PageText.from_pymupdf)."""
+        key = -page
+        if key not in self._pages:
+            pt = PageText.from_pymupdf(self.doc[page - 1], unclipped=True)
+            self._pages[key] = pt if pt.has_text else None
+        return self._pages[key]
+
     @cached_property
     def _pypdf_pages(self) -> list[str]:
         try:
@@ -188,7 +199,9 @@ class PdfDoc:
         rects: list[Rect] = []
         for line in filter(None, (norm_text(x) for x in fragment.splitlines())):
             for q in p.search_for(line)[:1]:
-                rects.append(Rect(page, q.x0, q.y0, q.x1, q.y1))
+                if p.rotation:  # в систему отображаемой страницы, как у PageText
+                    q = q * p.rotation_matrix
+                rects.append(Rect(page, min(q.x0, q.x1), min(q.y0, q.y1), max(q.x0, q.x1), max(q.y0, q.y1)))
         return rects
 
     def close(self) -> None:
@@ -244,9 +257,11 @@ class ValueFinder:
 
 def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, *,
            kind: Kind | None = None, hint: Rect | None = None, table: dict | None = None,
-           search_other_pages: bool = True) -> GroundResult:
+           context: list[str] | None = None, search_other_pages: bool = True) -> GroundResult:
     """Привязка одной записи. `hint` — область блока из разбора (таблица, ячейка,
     абзац): в ней выбираем вхождение фрагмента и ищем число, если его нет во фрагменте.
+    `context` — подписи, по которым выбирается ячейка, если число встречается в таблице
+    несколько раз: метрика, датасет, вариант системы, метка прибора и т. п.
     `table` — блок таблицы из разбора (с ячейками) для локаторов «Table N, строка X»."""
     reasons: list[str] = []
     is_figure = kind == "figure"
@@ -274,6 +289,11 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
         return GroundResult("needs_review", "table", ["table_not_found"], page, engine=engine)
 
     matches = pt.find(fragment)
+    if not matches and engine != "ocr":
+        # запасной путь: слова, которые MuPDF по умолчанию отсекает по mediabox
+        alt = doc.page_text_unclipped(page)
+        if alt is not None and (alt_matches := alt.find(fragment)):
+            pt, matches, engine = alt, alt_matches, "pymupdf_unclipped"
     if not matches:
         res = GroundResult("needs_review", "ocr" if engine == "ocr" else "none", [], page, engine=engine)
         if engine == "ocr":
@@ -300,14 +320,18 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
             reasons.append("checker_mismatch")
     total = len(matches)
     matches = _pick(pt, matches, hint, vf)
-    if len(matches) > 1:
-        reasons.append("ambiguous_location")
     best = matches[0]
+    # Дословный повтор длинной цитаты, в которой есть само число, не делает значение
+    # неоднозначным: подтверждение одинаково в любом месте. Короткий фрагмент («0.88») — делает.
+    long_with_value = len(norm_text(fragment)) >= 15 and vf and vf.in_text(pt.match_text(best))
+    if len(matches) > 1 and not long_with_value:
+        reasons.append("ambiguous_location")
     rects = pt.rects(best.word_ids)
 
     value_in_frag: bool | None = None
     value_where: str | None = None
     value_match: str | None = None
+    resolved_cell: str | None = None
     vids: list[int] = []
     if vf:
         value_match = vf.in_text(pt.match_text(best))
@@ -318,11 +342,28 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
         elif is_figure:
             reasons.append("figure_visual_only")
         else:
-            if hint is not None:
+            # «highest PCE of» + «17.06%»: число сразу за цитатой в том же блоке текста
+            if kind != "table" and not _CAPTION_ANCHOR.match(fragment):
+                last, blk = best.word_ids[-1], pt.words[best.word_ids[-1]].line[0]
+                after = [i for i in range(last + 1, min(last + 1 + ADJACENT_WORDS, len(pt.words)))
+                         if pt.words[i].line[0] == blk]
+                vids, how = vf.words(pt, after[:1]) if after else ([], None)
+                if not vids and after:
+                    vids, how = vf.words(pt, after)
+                if vids:
+                    vids, value_match, value_where = vids[:1], how, "adjacent"
+            if not vids and hint is not None:
                 vids, value_match = vf.words(pt, pt.words_in(hint))
                 value_where = "block" if vids else None
                 if len(vids) > 1 and len({pt.words[i].line for i in vids}) > 1:
-                    reasons.append("ambiguous_value")
+                    cell = _cell_by_context(table, vf, context) if table and context else None
+                    if cell is not None:
+                        ids, value_match = vf.words(pt, pt.words_in(Rect(page, *cell["bbox"]), pad=-1.0))
+                        vids = ids or vids[:1]
+                        value_where = "cell"
+                        resolved_cell = cell["cell_id"]
+                    else:
+                        reasons.append("ambiguous_value")
             if not vids:
                 vids, value_match = vf.words(pt)
                 value_where = "page" if vids else None
@@ -349,8 +390,49 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
         value_rects=[r.as_dict() for r in pt.rects(vids[:50])],
         candidates=total, value_in_fragment=value_in_frag, value_where=value_where,
         value_match=value_match, engine=engine, region=hint.as_dict() if hint else None,
-        checker_ok=checker_ok,
+        checker_ok=checker_ok, block_id=resolved_cell,
     )
+
+
+def _label_in(label: str, text: str) -> bool:
+    """Подпись встречается в тексте: короткие (EM, F1, B3) — как отдельный токен,
+    длинные — как подстрока мягкой формы."""
+    lab = loose_key(label)
+    if not lab:
+        return False
+    if len(lab) <= 4:
+        return lab in {loose_key(t) for t in re.split(r"[^\w.%@-]+", text)}
+    return lab in loose_key(text)
+
+
+def _cell_by_context(table: dict, vf: "ValueFinder", context: list[str]) -> dict | None:
+    """Ячейка с числом, у которой подписи строки и заголовки столбца лучше всего
+    совпадают с контекстом записи. None, если лучший кандидат не единственный."""
+    cells = [c for c in table.get("cells", []) if c.get("bbox")]
+    hits = [c for c in cells if not c["header"] and vf.in_text(_cell_text(c))]
+    if len(hits) < 2:
+        return hits[0] if hits else None
+    filled = _filled_row_labels(cells)
+    ctx = [c for c in context if c and loose_key(c)]
+
+    def describe(c: dict) -> str:
+        rows = range(c["row"], c["row"] + max(1, c["row_span"]))
+        cols = range(c["col"], c["col"] + max(1, c["col_span"]))
+        row_txt = [_cell_text(x) for r in rows for x in _covering(cells, "row", r)
+                   if not numeric_tokens(_cell_text(x)) or re.search(r"[A-Za-z]{2,}", _cell_text(x))]
+        row_txt += [t for r in rows for t in filled.get(r, {}).values()]
+        col_txt = [_cell_text(x) for k in cols for x in _covering(cells, "col", k)
+                   if x["header"] or x["row"] < c["row"] and re.search(r"[A-Za-z]{2,}", _cell_text(x))]
+        return " | ".join(row_txt + col_txt)
+
+    # ячейка с одним числом (а не склеенный Docling столбец значений)
+    hits = [c for c in hits if len(numeric_tokens(_cell_text(c))) <= 3] or hits
+    scored = sorted(((sum(_label_in(lab, describe(c)) for lab in ctx), c) for c in hits),
+                    key=lambda x: -x[0])
+    # нужны минимум две совпавшие подписи (обычно строка и столбец) и единственный лидер
+    if scored[0][0] < MIN_CONTEXT_HITS or (len(scored) > 1 and scored[1][0] == scored[0][0]):
+        return None
+    return scored[0][1]
 
 
 def _ground_locator(pt: PageText, page: int, row_label: str, vf: "ValueFinder",
@@ -434,17 +516,24 @@ def _label_hits(cells: list[dict], axis: str, label: str, n: int, header_only: b
     if not want:
         return []
     filled = _filled_row_labels(cells) if axis == "row" else {}
-    exact, contains = [], []
+    exact: list[tuple[int, int]] = []  # (индекс, столбец совпавшей ячейки)
+    contains = []
     for i in range(n):
         cov = [c for c in _covering(cells, axis, i) if c["header"] or not header_only or axis == "row"]
-        keys = [loose_key(_cell_text(c)) for c in sorted(cov, key=lambda c: (c["row"], c["col"]))]
+        cov = sorted(cov, key=lambda c: (c["row"], c["col"]))
+        pairs = [(c["col"], loose_key(_cell_text(c))) for c in cov]
         if axis == "row":  # метки, протянутые сверху (необъединённая «объединённая» ячейка)
-            keys = [loose_key(t) for _, t in sorted(filled.get(i, {}).items())] + keys
-        if want in keys:
-            exact.append(i)
-        elif want in "".join(keys):
+            pairs = [(k, loose_key(t)) for k, t in sorted(filled.get(i, {}).items())] + pairs
+        cols = [k for k, key in pairs if key == want]
+        if cols:
+            exact.append((i, min(cols)))
+        elif want in "".join(key for _, key in pairs):
             contains.append(i)
-    return exact or contains
+    if exact and axis == "row":
+        # метка строки живёт в левом столбце подписей: «B3» в первом столбце важнее «B3» в данных
+        left = min(k for _, k in exact)
+        return [i for i, k in exact if k == left]
+    return [i for i, _ in exact] or contains
 
 
 def _ground_grid(pt: PageText, page: int, spec: dict, vf: "ValueFinder", table: dict,
