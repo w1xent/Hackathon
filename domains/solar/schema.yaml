@@ -1,0 +1,126 @@
+# Solar submission tables in official CSV column order.
+domain: solar
+publication_entity: Publication
+entities:
+  Publication:
+    csv_file: publications.csv
+    id_field: publication_id
+    fields:
+      publication_id: {type: id, required: true, nullable: false}
+      title: {type: string, required: false, nullable: true}
+      year: {type: integer, required: false, nullable: true}
+      DOI: {type: string, required: false, nullable: true}
+      authors: {type: string, required: false, nullable: true}
+      in_scope: {type: boolean, required: true, nullable: false}
+      exclusion_reason: {type: string, required: false, nullable: true}
+  Material:
+    csv_file: materials.csv
+    id_field: material_id
+    fields:
+      publication_id: {type: id, required: true, nullable: false}
+      material_id: {type: id, required: true, nullable: false}
+      material_name_raw: {type: string, required: false, nullable: true}
+      formula_normalized: {type: string, required: false, nullable: true}
+      material_class: {type: string, required: false, nullable: true, enum: ["CIGS", "CdTe", "Sb2Se3", "kesterite", "other", "perovskite", "thin-film Si"]}
+      dimensionality: {type: string, required: false, nullable: true, enum: ["2D", "2D-3D", "3D"]}
+      additives: {type: string, required: false, nullable: true}
+      bandgap_value: {type: number, required: false, nullable: true}
+      bandgap_unit: {type: string, required: false, nullable: true}
+      bandgap_method: {type: string, required: false, nullable: true, enum: ["EQE", "PL", "Tauc", "cited"]}
+      note: {type: string, required: false, nullable: true}
+  Device:
+    csv_file: devices.csv
+    id_field: device_id
+    fields:
+      publication_id: {type: id, required: true, nullable: false}
+      device_id: {type: id, required: true, nullable: false}
+      absorber_material_id: {type: id, required: false, nullable: true, reference: {entity: Material}}
+      device_label: {type: string, required: false, nullable: true}
+      device_role: {type: string, required: false, nullable: true, enum: ["control", "record", "target"]}
+      device_type: {type: string, required: false, nullable: true, enum: ["cell", "minimodule", "module"]}
+      architecture: {type: string, required: false, nullable: true, enum: ["n-i-p", "p-i-n", "substrate", "superstrate"]}
+      substrate_type: {type: string, required: false, nullable: true, enum: ["flexible", "rigid"]}
+      active_area: {type: number, required: false, nullable: true}
+      area_unit: {type: string, required: false, nullable: true}
+      area_definition: {type: string, required: false, nullable: true, enum: ["aperture", "designated illumination", "total"]}
+      encapsulation: {type: string, required: false, nullable: true}
+      note: {type: string, required: false, nullable: true}
+  Layer:
+    csv_file: layers.csv
+    id_field: layer_id
+    fields:
+      publication_id: {type: id, required: true, nullable: false}
+      layer_id: {type: id, required: true, nullable: false}
+      device_id: {type: id, required: false, nullable: true, reference: {entity: Device}}
+      layer_order: {type: integer, required: false, nullable: true}
+      layer_function: {type: string, required: false, nullable: true, enum: ["ETL", "HTL", "absorber", "back_contact", "front_contact", "interlayer", "passivation", "recombination"]}
+      layer_material: {type: string, required: false, nullable: true}
+      layer_thickness: {type: string, required: false, nullable: true, description: "May contain a range as printed in the publication."}
+      thickness_unit: {type: string, required: false, nullable: true}
+      deposition_method: {type: string, required: false, nullable: true}
+      annealing_temperature: {type: string, required: false, nullable: true, description: "Temperature as reported, including the unit if present."}
+      annealing_time: {type: string, required: false, nullable: true}
+      atmosphere: {type: string, required: false, nullable: true}
+      note: {type: string, required: false, nullable: true}
+  Measurement:
+    csv_file: measurements.csv
+    id_field: measurement_id
+    fields:
+      publication_id: {type: id, required: true, nullable: false}
+      measurement_id: {type: id, required: true, nullable: false}
+      device_id: {type: id, required: false, nullable: true, reference: {entity: Device, many: true, separator: ";"}}
+      measurement_type: {type: string, required: false, nullable: true, enum: ["EQE", "J-V", "MPP tracking", "stability"]}
+      spectrum: {type: string, required: false, nullable: true}
+      light_intensity: {type: number, required: false, nullable: true}
+      intensity_unit: {type: string, required: false, nullable: true}
+      scan_direction: {type: string, required: false, nullable: true, enum: ["average", "forward", "reverse"], description: "Forward and reverse scans are separate measurements."}
+      scan_rate: {type: string, required: false, nullable: true}
+      mask_used: {type: boolean, required: false, nullable: true}
+      certified: {type: boolean, required: false, nullable: true}
+      certification_lab: {type: string, required: false, nullable: true}
+      temperature: {type: string, required: false, nullable: true, description: "Temperature as reported, including ranges or labels such as RT."}
+      stability_protocol: {type: string, required: false, nullable: true, enum: ["ISOS-D", "ISOS-L", "ISOS-T", "other"]}
+      stress_conditions: {type: string, required: false, nullable: true}
+      note: {type: string, required: false, nullable: true}
+  Result:
+    csv_file: results.csv
+    id_field: result_id
+    fields:
+      publication_id: {type: id, required: true, nullable: false}
+      result_id: {type: id, required: true, nullable: false}
+      device_id: {type: id, required: false, nullable: true, reference: {entity: Device}}
+      measurement_id: {type: id, required: false, nullable: true, reference: {entity: Measurement}}
+      material_id: {type: id, required: false, nullable: true, reference: {entity: Material}}
+      metric_name: {type: string, required: false, nullable: true, description: "Open vocabulary. Additional metrics outside the scored list are permitted."}
+      metric_value: {type: number, required: false, nullable: true}
+      metric_unit: {type: string, required: false, nullable: true}
+      aggregation: {type: string, required: false, nullable: true, enum: ["champion", "mean", "median"], description: "Leave empty if the publication does not identify an aggregation."}
+      spread_value: {type: number, required: false, nullable: true}
+      n_devices: {type: integer, required: false, nullable: true}
+      time_point: {type: number, required: false, nullable: true}
+      time_unit: {type: string, required: false, nullable: true}
+      raw_value: {type: string, required: false, nullable: true, description: "Value as printed in the publication."}
+      raw_unit: {type: string, required: false, nullable: true}
+      normalized_value: {type: number, required: false, nullable: true}
+      normalized_unit: {type: string, required: false, nullable: true}
+      result_origin: {type: string, required: false, nullable: true, enum: ["cited", "primary"], description: "For cited results, device_id and measurement_id are empty."}
+      cited_publication_id: {type: string, required: false, nullable: true}
+      source_page: {type: integer, required: false, nullable: true, description: "One-based PDF page number."}
+      source_section: {type: string, required: false, nullable: true}
+      source_table: {type: string, required: false, nullable: true}
+      source_figure: {type: string, required: false, nullable: true}
+      source_fragment: {type: string, required: false, nullable: true, description: "Verbatim evidence from the PDF."}
+      extraction_status: {type: string, required: false, nullable: true, enum: ["absent", "extracted", "present_not_extractable"]}
+      duplicate_of: {type: id, required: false, nullable: true, reference: {entity: Result}, description: "ID of the main result when the same value is reported again."}
+      note: {type: string, required: false, nullable: true}
+  Issue:
+    csv_file: issues.csv
+    id_field: issue_id
+    fields:
+      publication_id: {type: id, required: true, nullable: false}
+      issue_id: {type: id, required: true, nullable: false}
+      record_ids: {type: id, required: false, nullable: true, reference: {entity: Result, many: true, separator: ";"}}
+      check_name: {type: string, required: false, nullable: true}
+      description: {type: string, required: false, nullable: true}
+      source_page: {type: integer, required: false, nullable: true, description: "One-based PDF page number."}
+      source_fragment: {type: string, required: false, nullable: true, description: "Verbatim evidence from the PDF."}

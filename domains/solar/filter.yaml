@@ -1,0 +1,52 @@
+# Scope signs from the Solar case and the corpus-filter questions in the case
+# instruction. Patterns describe textual evidence, not publication identifiers.
+domain: solar
+sections:
+  abstract: ['\babstract\b']
+  methods: ['\b(?:methods?|methodology|experimental(?: section| procedure| details)?|device fabrication|solar cell fabrication|materials and methods)\b']
+  results: ['\b(?:results?|discussion|conclusions?)\b']
+  background: ['\b(?:introduction|literature review|background|related work)\b']
+  references: ['\b(?:references|bibliography|literature cited)\b']
+preferred_sections: [abstract, methods, results]
+ignored_sections: [background, references]
+criteria:
+  - id: thin_film_photovoltaics
+    effect: positive
+    required: true
+    reason: Найдены признаки тонкоплёночного фотоэлектрического прибора.
+    patterns:
+      - '\b(?:thin[- ]film|ultrathin|perovskite|kesterite|cigs|cdte|sb2se3|a-si:h)\b[^.!?;]{0,45}\b(?:solar cells?|photovoltaics?|solar modules?|pscs)\b'
+      - '\b(?:solar cells?|photovoltaic devices?|solar modules?)\b[^.!?;]{0,45}\b(?:thin[- ]films?|perovskite|kesterite|cigs|cdte|sb2se3|a-si:h)\b'
+  - id: fabricated_device
+    effect: positive
+    required: true
+    reason: Найдено описание изготовления или экспериментального измерения прибора.
+    patterns:
+      - '\bwe (?:fabricated|prepared|manufactured) (?:[\w-]+ ){0,7}(?:solar cells?|photovoltaic devices?|devices|modules)\b'
+      - '\b(?:solar cells?|cells|devices|modules) (?:were|was) (?:successfully )?(?:fabricated|manufactured|assembled)\b'
+      - '\b(?:device|solar cell) fabrication\b[^.!?;]{0,120}\b(?:were cleaned|were deposited|was deposited|is carried out|was carried out)\b'
+      - '\b(?:j\s*-\s*v|current density\s*-\s*voltage)\b[^.!?;]{0,60}\b(?:were|was) measured\b'
+      - '\bexperimental results show(?:ed)?(?: that)?\b[^.!?;]{0,90}\b(?:power conversion efficiency|efficiency of (?:the )?(?:cells|pscs|devices))\b'
+  - id: single_junction
+    effect: positive
+    required: true
+    reason: Найден признак однопереходной архитектуры.
+    patterns:
+      - '\bsingle[- ]junction (?:thin[- ]film )?(?:solar cells?|devices?|modules?|architecture)\b'
+      - '\b(?:planar )?(?:n\s*-\s*i\s*-\s*p|p\s*-\s*i\s*-\s*n)\b[- ]+(?:(?:planar|inverted)[- ]+)?(?:configuration|structure|architecture|solar cells?|devices?|pscs)\b'
+  - id: calculation_only
+    effect: negative
+    conflicts_with: [fabricated_device]
+    reason: Авторы описывают собственное расчётное исследование без подтверждённого изготовления прибора.
+    patterns:
+      - '\b(?:simulation[- ]only|purely (?:theoretical|computational)|exclusively (?:theoretical|computational)) (?:work|study|investigation|analysis)\b'
+      - '\b(?:no (?:solar cells?|devices|samples) were (?:fabricated|manufactured)|we did not fabricate (?:any )?(?:solar cells?|devices|samples))\b'
+      - '\bin theory,? we simulated\b[^.!?;]{0,90}\b(?:solar cells?|photovoltaic devices?)\b'
+      - '\bwe\s*(?:employ(?:ed)?|perform(?:ed)?|use[ds]?)\s*ab\s*initio\s*(?:namd|nonadiabatic\s*molecular\s*dynamics)\s*simulations?(?:\b|(?=to\s*calculate))'
+  - id: tandem_device
+    effect: negative
+    conflicts_with: [single_junction]
+    reason: Авторы сообщают об изготовлении тандемного или многопереходного прибора.
+    patterns:
+      - '\bwe (?:fabricated|manufactured|assembled) (?:[\w-]+ ){0,5}(?:tandem|multi[- ]junction) (?:solar cells?|devices?|modules?)\b'
+      - '\b(?:tandem|multi[- ]junction) (?:solar cells?|devices?|modules?) (?:were|was) (?:fabricated|manufactured|assembled)\b'
