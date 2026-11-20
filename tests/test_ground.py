@@ -79,10 +79,21 @@ def test_value_printed_with_trailing_zero(rag_dev):
     assert r.value_in_fragment and r.value_match == "numeric"
 
 
-def test_scan_without_ocr_needs_review(rag_dev):
+def test_scan_without_any_ocr_needs_review(rag_dev, monkeypatch):
+    """Скан без слов RapidOCR и без Tesseract: проверить нечем. (С Tesseract — см. test_review_fixes.)"""
+    from core import tesseract
+    monkeypatch.setattr(tesseract, "available", lambda: False)
     d = PdfDoc(rag_dev / "D002.pdf")
     r = ground(d, 3, "anything", "1")
     assert r.status == "needs_review" and r.reasons == ["no_text_layer"] and r.mode == "visual"
+
+
+def test_scan_unknown_fragment_with_tesseract_is_not_verified(rag_dev):
+    from core import tesseract
+    if not tesseract.available():
+        pytest.skip("Tesseract не установлен")
+    r = ground(PdfDoc(rag_dev / "D002.pdf"), 3, "this sentence is not on the page", "1")
+    assert r.status == "needs_review" and r.checker_ok is False and "ocr_unverified" in r.reasons
 
 
 def test_figure_value_is_visual(rag_dev):

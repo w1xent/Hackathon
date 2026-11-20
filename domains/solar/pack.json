@@ -1,0 +1,5 @@
+{
+  "checker": "alnum",
+  "checker_note": "tools/check_submission.py комплекта Solar: только pypdf, нижний регистр, символы a-z0-9.%; цитаты, начинающиеся с Table/Supplementary, не проверяет",
+  "authors_style": "surname_initials"
+}

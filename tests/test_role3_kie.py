@@ -152,3 +152,18 @@ class KieTests(unittest.TestCase):
             with self.subTest(body=body), self.assertRaises(LLMError) as e:
                 self.call()
             self.assertEqual(e.exception.code, code)
+
+    def test_incomplete_response_reports_output_limit(self):
+        import httpx
+
+        def respond(_request):
+            return httpx.Response(200, json={
+                "status": "incomplete",
+                "incomplete_details": {"reason": "max_output_tokens"},
+                "usage": {"output_tokens": 640, "output_tokens_details": {"reasoning_tokens": 80}},
+            })
+
+        self.mock_http(respond)
+        with self.assertRaises(LLMError) as error:
+            self.call()
+        self.assertEqual(error.exception.code, "output_limit")

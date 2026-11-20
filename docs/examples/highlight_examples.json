@@ -1,0 +1,460 @@
+[
+ {
+  "case": "text",
+  "title": "Число в абзаце",
+  "domain": "rag",
+  "set": "dev",
+  "pdf": "data/packs/rag/dev/D009.pdf",
+  "page": 8,
+  "page_size": {
+   "width": 595.28,
+   "height": 841.89
+  },
+  "record": {
+   "publication_id": "D009",
+   "source_page": 8,
+   "source_fragment": "+9.5 F1",
+   "raw_value": "9.5"
+  },
+  "fragment": "+9.5 F1",
+  "status": "verified",
+  "mode": "text",
+  "reasons": [],
+  "rects": [
+   {
+    "page": 8,
+    "x0": 485.94,
+    "y0": 640.23,
+    "x1": 526.33,
+    "y1": 653.38
+   }
+  ],
+  "value_rects": [
+   {
+    "page": 8,
+    "x0": 485.94,
+    "y0": 640.23,
+    "x1": 505.73,
+    "y1": 653.38
+   }
+  ],
+  "region": null,
+  "annotations": [
+   {
+    "page": 8,
+    "x": 485.94,
+    "y": 640.23,
+    "width": 40.39000000000004,
+    "height": 13.149999999999977,
+    "color": "#EF9F27"
+   },
+   {
+    "page": 8,
+    "x": 485.94,
+    "y": 640.23,
+    "width": 19.79000000000002,
+    "height": 13.149999999999977,
+    "color": "#E24B4A"
+   }
+  ]
+ },
+ {
+  "case": "table_cell",
+  "title": "Ячейка таблицы по ID ячейки (цитата подобрана автоматически)",
+  "domain": "rag",
+  "set": "dev",
+  "pdf": "data/packs/rag/dev/D001.pdf",
+  "page": 6,
+  "page_size": {
+   "width": 595.28,
+   "height": 841.89
+  },
+  "record": {
+   "publication_id": "D001",
+   "source_page": 6,
+   "source_fragment": "",
+   "raw_value": ".204",
+   "source_block_ids": "p6_t1_r4c1"
+  },
+  "fragment": "RA-CoT .204",
+  "status": "verified",
+  "mode": "text",
+  "reasons": [],
+  "rects": [
+   {
+    "page": 6,
+    "x0": 77.12,
+    "y0": 128.38,
+    "x1": 104.56,
+    "y1": 137.83
+   },
+   {
+    "page": 6,
+    "x0": 124.45,
+    "y0": 128.38,
+    "x1": 138.17,
+    "y1": 137.83
+   }
+  ],
+  "value_rects": [
+   {
+    "page": 6,
+    "x0": 124.45,
+    "y0": 128.38,
+    "x1": 138.17,
+    "y1": 137.83
+   }
+  ],
+  "region": {
+   "page": 6,
+   "x0": 120.06,
+   "y0": 127.26,
+   "x1": 141.02,
+   "y1": 136.61
+  },
+  "annotations": [
+   {
+    "page": 6,
+    "x": 77.12,
+    "y": 128.38,
+    "width": 27.439999999999998,
+    "height": 9.450000000000017,
+    "color": "#EF9F27"
+   },
+   {
+    "page": 6,
+    "x": 124.45,
+    "y": 128.38,
+    "width": 13.719999999999985,
+    "height": 9.450000000000017,
+    "color": "#EF9F27"
+   },
+   {
+    "page": 6,
+    "x": 124.45,
+    "y": 128.38,
+    "width": 13.719999999999985,
+    "height": 9.450000000000017,
+    "color": "#E24B4A"
+   },
+   {
+    "page": 6,
+    "x": 120.06,
+    "y": 127.26,
+    "width": 20.960000000000008,
+    "height": 9.350000000000009,
+    "color": "#378ADD"
+   }
+  ]
+ },
+ {
+  "case": "table_locator",
+  "title": "Локатор Solar «Table 2, строка …»",
+  "domain": "solar",
+  "set": "dev",
+  "pdf": "data/packs/solar/dev/D005.pdf",
+  "page": 6,
+  "page_size": {
+   "width": 600.0,
+   "height": 800.0
+  },
+  "record": {
+   "publication_id": "D005",
+   "source_page": 6,
+   "source_fragment": "Table 2, строка Spiro-OMeTAD Reverse",
+   "raw_value": "25.51",
+   "source_table": "Table 2"
+  },
+  "fragment": "Table 2, строка Spiro-OMeTAD Reverse",
+  "status": "verified",
+  "mode": "table",
+  "reasons": [],
+  "rects": [
+   {
+    "page": 6,
+    "x0": 225.42,
+    "y0": 465.08,
+    "x1": 244.46,
+    "y1": 473.19
+   }
+  ],
+  "value_rects": [
+   {
+    "page": 6,
+    "x0": 225.42,
+    "y0": 463.23,
+    "x1": 244.46,
+    "y1": 473.59
+   }
+  ],
+  "region": {
+   "page": 6,
+   "x0": 51.55,
+   "y0": 429.36,
+   "x1": 540.13,
+   "y1": 504.04
+  },
+  "annotations": [
+   {
+    "page": 6,
+    "x": 225.42,
+    "y": 465.08,
+    "width": 19.04000000000002,
+    "height": 8.110000000000014,
+    "color": "#EF9F27"
+   },
+   {
+    "page": 6,
+    "x": 225.42,
+    "y": 463.23,
+    "width": 19.04000000000002,
+    "height": 10.359999999999957,
+    "color": "#E24B4A"
+   },
+   {
+    "page": 6,
+    "x": 51.55,
+    "y": 429.36,
+    "width": 488.58,
+    "height": 74.68,
+    "color": "#378ADD"
+   }
+  ]
+ },
+ {
+  "case": "figure",
+  "title": "Значение с графика: только рамка рисунка, нужна визуальная проверка",
+  "domain": "rag",
+  "set": "dev",
+  "pdf": "data/packs/rag/dev/D003.pdf",
+  "page": 6,
+  "page_size": {
+   "width": 595.28,
+   "height": 841.89
+  },
+  "record": {
+   "publication_id": "D003",
+   "source_page": 6,
+   "source_fragment": "Figure 6:",
+   "raw_value": "≈59.9",
+   "source_figure": "Figure 6"
+  },
+  "fragment": "Figure 6:",
+  "status": "visual_only",
+  "mode": "visual",
+  "reasons": [
+   "figure_visual_only"
+  ],
+  "rects": [
+   {
+    "page": 6,
+    "x0": 70.86,
+    "y0": 479.76,
+    "x1": 106.94,
+    "y1": 491.77
+   }
+  ],
+  "value_rects": [],
+  "region": {
+   "page": 6,
+   "x0": 141.34,
+   "y0": 316.95,
+   "x1": 453.31,
+   "y1": 466.51
+  },
+  "annotations": [
+   {
+    "page": 6,
+    "x": 70.86,
+    "y": 479.76,
+    "width": 36.08,
+    "height": 12.009999999999991,
+    "color": "#EF9F27"
+   },
+   {
+    "page": 6,
+    "x": 141.34,
+    "y": 316.95,
+    "width": 311.97,
+    "height": 149.56,
+    "color": "#378ADD"
+   }
+  ]
+ },
+ {
+  "case": "scan_ocr",
+  "title": "Скан: координаты строк OCR",
+  "domain": "rag",
+  "set": "dev",
+  "pdf": "data/packs/rag/dev/D002.pdf",
+  "page": 8,
+  "page_size": {
+   "width": 612.0,
+   "height": 792.0
+  },
+  "record": {
+   "publication_id": "D002",
+   "source_page": 8,
+   "source_fragment": "",
+   "raw_value": "0.77",
+   "source_table": "Table II"
+  },
+  "fragment": "0.77",
+  "status": "verified",
+  "mode": "ocr",
+  "reasons": [],
+  "rects": [
+   {
+    "page": 8,
+    "x0": 205.59,
+    "y0": 132.93,
+    "x1": 223.52,
+    "y1": 143.31
+   }
+  ],
+  "value_rects": [
+   {
+    "page": 8,
+    "x0": 205.59,
+    "y0": 132.93,
+    "x1": 223.52,
+    "y1": 143.31
+   }
+  ],
+  "region": {
+   "page": 8,
+   "x0": 122.48,
+   "y0": 81.65,
+   "x1": 498.41,
+   "y1": 169.41
+  },
+  "annotations": [
+   {
+    "page": 8,
+    "x": 205.59,
+    "y": 132.93,
+    "width": 17.930000000000007,
+    "height": 10.379999999999995,
+    "color": "#EF9F27"
+   },
+   {
+    "page": 8,
+    "x": 205.59,
+    "y": 132.93,
+    "width": 17.930000000000007,
+    "height": 10.379999999999995,
+    "color": "#E24B4A"
+   },
+   {
+    "page": 8,
+    "x": 122.48,
+    "y": 81.65,
+    "width": 375.93,
+    "height": 87.75999999999999,
+    "color": "#378ADD"
+   }
+  ]
+ },
+ {
+  "case": "rotated_page",
+  "title": "Повёрнутая страница (альбомная таблица)",
+  "domain": "solar",
+  "set": "test",
+  "pdf": "data/packs/solar/test/P020.pdf",
+  "page": 9,
+  "page_size": {
+   "width": 841.89,
+   "height": 595.28
+  },
+  "record": {
+   "publication_id": "P020",
+   "source_page": 9,
+   "source_fragment": "",
+   "raw_value": "",
+   "source_block_ids": "p9_t1"
+  },
+  "fragment": "",
+  "status": "region_only",
+  "mode": "table",
+  "reasons": [],
+  "rects": [],
+  "value_rects": [],
+  "region": {
+   "page": 9,
+   "x0": 49.66,
+   "y0": 277.14,
+   "x1": 786.88,
+   "y1": 403.38
+  },
+  "annotations": [
+   {
+    "page": 9,
+    "x": 49.66,
+    "y": 277.14,
+    "width": 737.22,
+    "height": 126.24000000000001,
+    "color": "#378ADD"
+   }
+  ]
+ },
+ {
+  "case": "needs_review",
+  "title": "Неверное число: запись сохраняется с причиной",
+  "domain": "rag",
+  "set": "dev",
+  "pdf": "data/packs/rag/dev/D001.pdf",
+  "page": 6,
+  "page_size": {
+   "width": 595.28,
+   "height": 841.89
+  },
+  "record": {
+   "publication_id": "D001",
+   "source_page": 6,
+   "source_fragment": "RA-CoT .204",
+   "raw_value": ".999"
+  },
+  "fragment": "RA-CoT .204",
+  "status": "needs_review",
+  "mode": "text",
+  "reasons": [
+   "value_not_found"
+  ],
+  "rects": [
+   {
+    "page": 6,
+    "x0": 77.12,
+    "y0": 128.38,
+    "x1": 104.56,
+    "y1": 137.83
+   },
+   {
+    "page": 6,
+    "x0": 124.45,
+    "y0": 128.38,
+    "x1": 138.17,
+    "y1": 137.83
+   }
+  ],
+  "value_rects": [],
+  "region": null,
+  "annotations": [
+   {
+    "page": 6,
+    "x": 77.12,
+    "y": 128.38,
+    "width": 27.439999999999998,
+    "height": 9.450000000000017,
+    "color": "#EF9F27"
+   },
+   {
+    "page": 6,
+    "x": 124.45,
+    "y": 128.38,
+    "width": 13.719999999999985,
+    "height": 9.450000000000017,
+    "color": "#EF9F27"
+   }
+  ]
+ }
+]

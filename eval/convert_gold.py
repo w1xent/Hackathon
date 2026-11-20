@@ -24,9 +24,9 @@ from pathlib import Path
 
 import pandas as pd
 
-from core.ground import REASONS, PdfDoc, ground, parse_locator
-from core.parse import find_labeled, load_parsed, ocr_pages_of
-from core.pdftext import Rect
+from core.batch import kind_of, pack_config, resolve_region
+from core.ground import REASONS, PdfDoc, ground
+from core.parse import load_parsed, ocr_pages_of
 
 NOT_FK = {"cited_publication_id"}  # по README это текст ссылки из статьи, а не ключ
 LIST_SEP = ";"
@@ -70,32 +70,28 @@ def sha256(p: Path) -> str:
     return h.hexdigest()
 
 
-def region_hint(parsed: dict | None, row: dict, kind: str) -> tuple[Rect | None, str | None, dict | None]:
-    """Область таблицы или рисунка по метке из эталона ('Table 3' на странице N).
-    Для локатора «Table 2, строка X» метка берётся и из самого фрагмента."""
-    if not parsed:
-        return None, None, None
-    page = int(float(row["source_page"]))
-    label = row.get("source_table") if kind == "table" else row.get("source_figure") if kind == "figure" else None
-    spec = parse_locator(row.get("source_fragment") or "")
-    labels = [x.strip() for x in (label or "").split(";") if x.strip()]
-    if spec and spec["table"] not in labels:
-        labels.append(spec["table"])
-    letter = "f" if kind == "figure" and not spec else "t"
-    for lab in labels:
-        b = find_labeled(parsed, page, lab, letter)
-        if b:
-            return Rect(page, *b["bbox"]), b["block_id"], b if letter == "t" else None
-    return None, None, None
+_CTX_COLS = ("_name", "_label", "_variant", "_model")
 
 
-def kind_of(row: dict) -> str:
-    # таблица важнее рисунка: если значение есть и в таблице, проверяем по тексту таблицы
-    if row.get("source_table"):
-        return "table"
-    if row.get("source_figure"):
-        return "figure"
-    return "text"
+def build_context_index(tables: dict[str, pd.DataFrame], keys: dict[str, str]) -> dict:
+    """(таблица, publication_id, id) -> подписи строки: поля *_name, *_label, *_variant, *_model."""
+    idx = {}
+    for name, df in tables.items():
+        cols = [c for c in df.columns if c.endswith(_CTX_COLS)]
+        for row in df.to_dict("records"):
+            idx[(name, row["publication_id"], row[keys[name]])] = [row[c] for c in cols if row[c]]
+    return idx
+
+
+def record_context(row: dict, key2table: dict[str, str], ctx_index: dict) -> list[str]:
+    """Контекст записи для выбора ячейки: её метрика + подписи связанных сущностей
+    (конфигурация, датасет, прибор, материал...). Не зависит от домена."""
+    out = [row[c] for c in row if c.endswith(_CTX_COLS) and row[c]]
+    for col, val in row.items():
+        target = fk_target(col, key2table) if val and col != "duplicate_of" else None
+        if target:
+            out += ctx_index.get((target, row["publication_id"], val), [])
+    return out
 
 
 def fk_target(col: str, key2table: dict[str, str]) -> str | None:
@@ -123,10 +119,10 @@ def main(argv=None) -> int:
     ap.add_argument("--out", type=Path, help="куда писать (по умолчанию data/gold/<domain>/<set>)")
     ap.add_argument("--no-ground", action="store_true", help="не привязывать цитаты к PDF")
     ap.add_argument("--checker", choices=["nfkc", "alnum"],
-                    help="профиль проверяющего скрипта комплекта (по умолчанию: rag -> nfkc, solar -> alnum)")
+                    help="профиль проверяющего скрипта комплекта (по умолчанию из domains/<domain>/pack.json)")
     args = ap.parse_args(argv)
 
-    checker = args.checker or {"solar": "alnum"}.get(args.domain, "nfkc")
+    checker = args.checker or pack_config(args.domain).get("checker", "nfkc")
     pdf_dir = args.pack / args.set
     gold_dir = args.pack / f"{args.set}_gold"
     out = args.out or Path("data/gold") / args.domain / args.set
@@ -212,6 +208,7 @@ def main(argv=None) -> int:
     grounded: dict[str, list[dict | None]] = {}
     if not args.no_ground:
         docs: dict[str, PdfDoc] = {}
+        ctx_index = build_context_index(tables, keys)
         parsed_cache: dict[str, dict | None] = {}
         memo: dict[tuple, dict] = {}
         for name, df in tables.items():
@@ -227,13 +224,14 @@ def main(argv=None) -> int:
                 kind = kind_of(row)
                 if pid not in parsed_cache:
                     parsed_cache[pid] = load_parsed(args.domain, args.set, pid)
-                hint, hint_id, tblock = region_hint(parsed_cache[pid], row, kind)
-                mk = (pid, page, frag, row.get("raw_value", ""), kind, hint_id)
+                hint, hint_id, tblock = resolve_region(parsed_cache[pid], row, kind)
+                ctx = record_context(row, key2table, ctx_index) if kind == "table" else []
+                mk = (pid, page, frag, row.get("raw_value", ""), kind, hint_id, tuple(ctx))
                 if mk not in memo:
                     if pid not in docs:
                         docs[pid] = PdfDoc(pdfs[pid], ocr_pages_of(parsed_cache[pid]), checker=checker)
                     g = ground(docs[pid], int(float(page)), frag, row.get("raw_value") or None, kind=kind,
-                               hint=hint, table=tblock).to_dict()
+                               hint=hint, table=tblock, context=ctx).to_dict()
                     g["region_block_id"] = hint_id
                     memo[mk] = g
                 g = memo[mk]
@@ -267,7 +265,10 @@ def main(argv=None) -> int:
         json.dump(articles, f, ensure_ascii=False, indent=1)
     probs = pd.DataFrame(P.rows, columns=["table", "publication_id", "id", "problem", "detail"])
     probs.to_csv(out / "problems.csv", index=False, encoding="utf-8")
-    report = build_report(args, tables, keys, articles, probs, pd.DataFrame(ground_stats))
+    coverage = coverage_table(tables.get("results"), grounded.get("results"), scans)
+    if coverage is not None:
+        coverage.to_csv(out / "coverage_by_publication.csv", index=False, encoding="utf-8")
+    report = build_report(args, tables, keys, articles, probs, pd.DataFrame(ground_stats), coverage)
     (out / "report.md").write_text(report, encoding="utf-8")
     print(report)
     print(f"\n-> {out}")
@@ -278,7 +279,64 @@ def _pct(x: float) -> str:
     return f"{100 * x:.1f}%"
 
 
-def build_report(args, tables, keys, articles, probs: pd.DataFrame, gs: pd.DataFrame) -> str:
+STATUSES = ["verified", "visual_only", "needs_review", "no_source"]
+
+
+def coverage_table(results: pd.DataFrame | None, grounded: list | None, scans: set) -> pd.DataFrame | None:
+    """Статус привязки для КАЖДОЙ ожидаемой записи results (extraction_status=extracted),
+    а не только для тех, где фрагмент нашёлся: no_source — у записи нет страницы или цитаты."""
+    if results is None:
+        return None
+    rows = []
+    for i, r in enumerate(results.to_dict("records")):
+        if r.get("extraction_status", "extracted") not in ("", "extracted"):
+            continue
+        g = grounded[i] if grounded else None
+        kind = "table" if r.get("source_table") else "figure" if r.get("source_figure") else "text"
+        rows.append({"publication_id": r["publication_id"], "kind": kind, "scan": r["publication_id"] in scans,
+                     "status": g["status"] if g else "no_source"})
+    df = pd.DataFrame(rows)
+    if df.empty:
+        return None
+    by_pub = (df.groupby(["publication_id", "status"]).size().unstack(fill_value=0)
+              .reindex(columns=STATUSES, fill_value=0))
+    by_pub["expected"] = by_pub.sum(axis=1)
+    by_pub = by_pub.reset_index()
+    by_pub.attrs["rows"] = df
+    return by_pub
+
+
+def _coverage_section(cov: pd.DataFrame) -> list[str]:
+    df = cov.attrs["rows"]
+    n = len(df)
+    L = ["", "## Полнота подтверждения по всем ожидаемым записям", "",
+         "Знаменатель — все записи results эталона со статусом `extracted`, включая те, где цитата не нашлась. "
+         "Доля `verified` среди найденных не показывает пропущенные значения, поэтому смотреть нужно сюда.", "",
+         "| Срез | Ожидается | verified | visual_only | needs_review | нет источника |", "|---|---|---|---|---|---|"]
+
+    def line(name, d):
+        c = d.status.value_counts()
+        m = max(1, len(d))
+        L.append(f"| {name} | {len(d)} | " + " | ".join(f"{c.get(s, 0)} ({c.get(s, 0) / m:.1%})" for s in STATUSES) + " |")
+
+    line("**Все**", df)
+    for k in ("text", "table", "figure"):
+        if (df.kind == k).any():
+            line(k, df[df.kind == k])
+    if df.scan.any():
+        line("текстовые PDF", df[~df.scan])
+        line("сканы", df[df.scan])
+    vis = cov.assign(share=cov.visual_only / cov.expected.clip(lower=1)).sort_values("visual_only", ascending=False)
+    top = vis[vis.visual_only > 0].head(5)
+    L += ["", f"`visual_only` (значения с графиков) — {int(cov.visual_only.sum())} из {n} "
+              f"({cov.visual_only.sum() / max(1, n):.1%}). Больше всего: "
+          + (", ".join(f"{r.publication_id} {int(r.visual_only)} ({r.share:.0%})" for r in top.itertuples()) or "нет")
+          + ". По статьям — `coverage_by_publication.csv`."]
+    return L
+
+
+def build_report(args, tables, keys, articles, probs: pd.DataFrame, gs: pd.DataFrame,
+                 coverage: pd.DataFrame | None = None) -> str:
     L = [f"# Импорт эталона: {args.domain} / {args.set}", ""]
     L += ["## Таблицы", "", "| Таблица | Ключ | Строк | Статей |", "|---|---|---|---|"]
     for n, df in tables.items():
@@ -293,13 +351,15 @@ def build_report(args, tables, keys, articles, probs: pd.DataFrame, gs: pd.DataF
     if len(gs):
         L += ["", "## Привязка цитат эталона к PDF", "",
               "Строка считается привязанной, если фрагмент найден на заявленной странице и получены координаты. "
-              "`verified` — привязка однозначна и число есть во фрагменте (для графиков автоматически не ставится).", ""]
-        g = gs.assign(verified=gs.status == "verified")
+              "`verified` — число найдено в указанном месте, место однозначно, чекер засчитает цитату. "
+              "`visual_only` — найдено только место (рисунок), значение с графика автоматически не подтверждается.", ""]
+        g = gs.assign(verified=gs.status == "verified", visual=gs.status == "visual_only")
         t = g.groupby(["scan", "kind"]).agg(rows=("status", "size"), located=("located", "mean"),
-                                           verified=("verified", "mean")).reset_index()
-        L += ["| Скан | Источник | Строк | Найдено место | verified |", "|---|---|---|---|---|"]
+                                           verified=("verified", "mean"), visual=("visual", "mean")).reset_index()
+        L += ["| Скан | Источник | Строк | Найдено место | verified | visual_only |", "|---|---|---|---|---|---|"]
         for _, r in t.iterrows():
-            L.append(f"| {'да' if r.scan else 'нет'} | {r.kind} | {r.rows} | {_pct(r.located)} | {_pct(r.verified)} |")
+            L.append(f"| {'да' if r.scan else 'нет'} | {r.kind} | {r.rows} | {_pct(r.located)} | "
+                     f"{_pct(r.verified)} | {_pct(r.visual)} |")
         w = g[~g.scan].groupby("kind").agg(region=("region", "mean"))
         vw = g[~g.scan].groupby(["kind", "value_where"], dropna=False).size().unstack(fill_value=0)
         L += ["", "Найдена область таблицы или рисунка из разбора: " +
@@ -310,6 +370,9 @@ def build_report(args, tables, keys, articles, probs: pd.DataFrame, gs: pd.DataF
         if rc:
             L += ["", "Причины `needs_review` (по строкам):", ""]
             L += [f"- `{k}` — {REASONS.get(k, '')}: {v}" for k, v in rc.most_common()]
+
+    if coverage is not None:
+        L += _coverage_section(coverage)
 
     L += ["", "## Несопоставленные и неоднозначные строки", ""]
     if probs.empty:

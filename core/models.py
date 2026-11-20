@@ -43,6 +43,7 @@ class Provenance(_StrictModel):
     """Internal evidence for a record, separate from the CSV columns."""
 
     source_block_ids: list[Identifier] = Field(default_factory=list)
+    context: list[Identifier] = Field(default_factory=list)
     source_fragment: str | None = None
     source_page: Annotated[int, Field(ge=1)] | None = None
     source_table: str | None = None

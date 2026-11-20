@@ -32,6 +32,11 @@ from .pdftext import PageText, Rect
 from .textnorm import norm_text
 
 PARSER_SCHEMA = 1  # увеличивать при изменении формата JSON или правил block_id
+# Версия слоя text_pdf (слова PyMuPDF в блоках и ячейках). Пересчитывается без Docling:
+# 2 — слова повёрнутых страниц в системе отображаемой страницы, пометка text_source;
+# 3 — без отсечения MuPDF по mediabox (слова, которые видит pypdf, но MuPDF отбрасывал);
+# 4 — без отсечения только как запасной путь для пустых блоков/ячеек (text_source=pdf_unclipped).
+TEXT_VERSION = 4
 
 KIND_LETTER = {
     "text": "x", "paragraph": "x", "list_item": "x", "footnote": "x", "code": "x", "reference": "x",
@@ -232,7 +237,7 @@ def parse_pdf(path: Path, *, domain: str, set_name: str, ocr: str = "auto") -> d
     mdoc.close()
     return {
         "domain": domain, "set": set_name, "publication_id": pub_id, "pdf": str(path),
-        "sha256": sha256(path), "parser_version": parser_version(),
+        "sha256": sha256(path), "parser_version": parser_version(), "text_version": 0,
         "status": str(res.status.value if hasattr(res.status, "value") else res.status),
         "seconds": round(time.time() - t0, 1),
         "pages": pages, "pages_without_text": no_text,
@@ -253,13 +258,59 @@ def parse_cached(path: Path, *, domain: str, set_name: str, out_root: Path = Pat
     if cp.exists() and not force:
         cached = json.loads(cp.read_text(encoding="utf-8"))
         if cached.get("sha256") == sha256(path) and cached.get("parser_version") == parser_version():
-            return cached
-    parsed = parse_pdf(path, domain=domain, set_name=set_name, ocr=ocr)
+            if cached.get("text_version") == TEXT_VERSION:
+                return cached
+            parsed = refresh_pdf_text(cached)  # структура Docling та же, обновляем только text_pdf
+            _save(cp, parsed)
+            return parsed
+    parsed = refresh_pdf_text(parse_pdf(path, domain=domain, set_name=set_name, ocr=ocr))
+    _save(cp, parsed)
+    return parsed
+
+
+def refresh_pdf_text(parsed: dict) -> dict:
+    """Пересчитать text_pdf блоков и ячеек по текущим правилам (быстро, без Docling).
+    Ячейка/блок, где Docling видит текст, а в PDF-слое слов нет (таблица-картинка,
+    нестандартные шрифты), получает text_source = docling_only: дословную цитату
+    оттуда взять нельзя."""
+    doc = pymupdf.open(parsed["pdf"])
+    ocr = {int(k): v for k, v in parsed.get("ocr_pages", {}).items()}
+    pts: dict[tuple[int, bool], PageText | None] = {}
+
+    def page_text(p: int, unclipped: bool = False) -> PageText | None:
+        if (p, unclipped) not in pts:
+            if p in ocr:
+                o = ocr[p]
+                pts[(p, unclipped)] = PageText.from_words(p, o["width"], o["height"], o["words"], "ocr")
+            else:
+                pt = PageText.from_pymupdf(doc[p - 1], unclipped=unclipped)
+                pts[(p, unclipped)] = pt if pt.has_text else None
+        return pts[(p, unclipped)]
+
+    def fill(item: dict, page: int) -> None:
+        if not item.get("bbox"):
+            return
+        item["text_pdf"] = _pdf_text(page_text(page), item["bbox"], page)
+        source = "pdf"
+        if not item["text_pdf"] and item.get("text") and page not in ocr:
+            item["text_pdf"] = _pdf_text(page_text(page, unclipped=True), item["bbox"], page)
+            source = "pdf_unclipped"
+        item["text_source"] = source if item["text_pdf"] else ("docling_only" if item.get("text") else "empty")
+
+    for b in parsed["blocks"]:
+        fill(b, b["page"])
+        for c in b.get("cells", []):
+            fill(c, b["page"])
+    doc.close()
+    parsed["text_version"] = TEXT_VERSION
+    return parsed
+
+
+def _save(cp: Path, parsed: dict) -> None:
     cp.parent.mkdir(parents=True, exist_ok=True)
     tmp = cp.with_suffix(".tmp")
     tmp.write_text(json.dumps(parsed, ensure_ascii=False), encoding="utf-8")
     tmp.replace(cp)
-    return parsed
 
 
 def load_parsed(domain: str, set_name: str, pub_id: str, out_root: Path = Path("data/parsed")) -> dict | None:
@@ -290,9 +341,13 @@ def find_block(parsed: dict, block_id: str) -> dict | None:
 def find_labeled(parsed: dict, page: int, label: str, letter: str) -> dict | None:
     """Таблица или рисунок на странице по метке из подписи ('Table 3', 'Figure 2')."""
     def norm(s):
-        s = re.sub(r"[\s:.]+", "", (s or "").lower())
-        return s.replace("tab", "table", 1) if s.startswith("tab") and not s.startswith("table") else \
+        """«Fig. 3E», «FIGURE 5C (inset)», «Table B3» -> «figure3», «figure5», «tableb3»:
+        буква панели после номера отбрасывается, буква перед номером (B3, S1) сохраняется."""
+        s = re.sub(r"[\s:.]+", "", unspace_caps(s or "").lower())
+        s = s.replace("tab", "table", 1) if s.startswith("tab") and not s.startswith("table") else \
             s.replace("fig", "figure", 1) if s.startswith("fig") and not s.startswith("figure") else s
+        m = re.match(r"(table|figure|таблица|рисунок|рис)([a-z]?\d+|[ivxlc]+(?![a-z]))", s)
+        return m.group(1) + m.group(2) if m else s
 
     def label_of(text):
         m = _LABEL_RE.match(unspace_caps(text))
