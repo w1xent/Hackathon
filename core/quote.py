@@ -13,7 +13,7 @@
 """
 from __future__ import annotations
 
-from .ground import PdfDoc, ValueFinder
+from .ground import PdfDoc, ValueFinder, label_word_count
 from .pdftext import PageText, Rect
 from .textnorm import norm_text
 
@@ -52,6 +52,16 @@ def _informative(pt: PageText, win: list[int], vid: int) -> bool:
     return False
 
 
+def _is_label_number(pt: PageText, vid: int) -> bool:
+    """Число — номер в метке подписи («Figure 6», «Table 2»), а не значение."""
+    lo = max(0, vid - 7)  # «F I G U R E 5» занимает до 7 слов
+    for start in range(lo, vid):
+        text = " ".join(pt.words[i].text for i in range(start, vid + 1))
+        if label_word_count(text) == vid - start + 1:
+            return True
+    return False
+
+
 def _candidates(pt: PageText, ids: list[int], max_left: int, max_right: int):
     """Сначала окна с содержательным словом, затем любые (для таблиц из одних чисел)."""
     for strict in (True, False):
@@ -72,6 +82,8 @@ def suggest_fragment(doc: PdfDoc, page: int, raw_value: str, *, hint: Rect | Non
         return out
     pt = doc.page_text(page)
     if pt is None:
+        pt = doc.tesseract_page(page)  # скан без слов RapidOCR: слова Tesseract (как у чекера --ocr)
+    if pt is None:
         out["status"] = "no_text_layer"
         return out
     vf = ValueFinder(raw_value)
@@ -91,7 +103,7 @@ def suggest_fragment(doc: PdfDoc, page: int, raw_value: str, *, hint: Rect | Non
     for vid, win in _candidates(pt, ids, max_left, max_right):
         if True:
             frag = norm_text(" ".join(pt.words[i].text for i in win))
-            if not vf.in_text(frag):
+            if not vf.in_text(frag) or _is_label_number(pt, vid):
                 continue
             # скан: Tesseract (если установлен) должен видеть цитату так же, как чекер с --ocr
             checker_ok = doc.ocr_checker_ok(page, frag) if pt.source == "ocr" else bool(doc.checker_engines(page, frag))

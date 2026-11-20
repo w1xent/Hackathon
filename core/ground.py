@@ -27,7 +27,7 @@ logging.getLogger("pypdf").setLevel(logging.ERROR)
 from .pdftext import Match, PageText, Rect, union
 import re
 
-from .textnorm import loose_key, main_number, nfkc, norm_text, number_regex, numeric_tokens, to_float
+from .textnorm import alnum_checker_norm, loose_key, main_number, nfkc, norm_text, number_regex, numeric_tokens, to_float
 
 # Профили проверяющих скриптов организаторов (у каждого комплекта свой):
 #   nfkc  - pypdf или PyMuPDF, NFKC + пробелы + перенос через дефис (комплект RAG);
@@ -63,6 +63,23 @@ def parse_locator(fragment: str) -> dict | None:
         elif last:
             spec[last] = f"{spec[last]}, {part}"
     return spec
+# Метка подписи в начале фрагмента: «Figure 6:», «Fig. 3a», «Table 2.», «F I G U R E 5», «Supplementary Table S2».
+# Её номер — не измеренное значение.
+CAPTION_LABEL_RE = re.compile(
+    r"^\s*(?:Supplementary\s+)?(?:Table|Tab\.?|Fig\.?|Figure|T\s?A\s?B\s?L\s?E|F\s?I\s?G\s?U\s?R\s?E)\s*"
+    r"(?:[A-Z]?\d+[a-z]?|[IVXLC]+\b)(?:\s*[.:|])?", re.I)
+
+
+def label_word_count(text: str) -> int:
+    """Сколько слов в начале текста занимает метка подписи (0, если метки нет)."""
+    m = CAPTION_LABEL_RE.match(text or "")
+    return len(m.group(0).split()) if m else 0
+
+
+def strip_caption_label(text: str) -> str:
+    return CAPTION_LABEL_RE.sub("", text or "", count=1)
+
+
 ADJACENT_WORDS = 4  # сколько слов после цитаты просматривать в поисках числа
 MIN_CONTEXT_HITS = 2  # сколько подписей контекста должно совпасть, чтобы выбрать ячейку
 APPROX_MIN_SCORE = 70.0  # минимальное сходство (rapidfuzz) для приблизительных координат на скане
@@ -184,7 +201,7 @@ class PdfDoc:
     def _pypdf_loose(self) -> list[str]:
         try:
             import pypdf
-            return [loose_key(p.extract_text() or "") for p in pypdf.PdfReader(self.path).pages]
+            return [alnum_checker_norm(p.extract_text() or "") for p in pypdf.PdfReader(self.path).pages]
         except Exception:
             return []
 
@@ -196,7 +213,7 @@ class PdfDoc:
         """Какие движки проверяющего скрипта найдут цитату на странице буквально
         (тот же текст и та же нормализация, что в tools/check_submission.py)."""
         if self.checker == "alnum":
-            f = loose_key(fragment)
+            f = alnum_checker_norm(fragment.strip())
             pages = self._pypdf_loose
             return ["pypdf"] if f and 0 < page <= len(pages) and f in pages[page - 1] else []
         f = norm_text(fragment)
@@ -257,7 +274,7 @@ def _pick(pt: PageText, matches: list[Match], hint: Rect | None, vf: "ValueFinde
         if inside:
             matches = inside
     if len(matches) > 1 and vf:
-        with_val = [m for m in matches if vf.in_text(pt.match_text(m))]
+        with_val = [m for m in matches if vf.in_text(strip_caption_label(pt.match_text(m)))]
         if with_val:
             matches = with_val
     whole = [m for m in matches if not m.partial_word]
@@ -316,9 +333,14 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
         return GroundResult("needs_review", "none", ["supplementary_reference"], page)
 
     pt = doc.page_text(page)
+    engine = "ocr" if pt is not None and pt.source == "ocr" else "pymupdf"
     if pt is None:
-        return GroundResult("needs_review", "visual", ["no_text_layer"], page)
-    engine = "ocr" if pt.source == "ocr" else "pymupdf"
+        # Нет ни текстового слоя, ни слов RapidOCR (OCR не запускался или вернул пустую страницу):
+        # слова Tesseract — тот же источник, которым страницу проверит чекер --ocr.
+        pt = doc.tesseract_page(page)
+        if pt is None:
+            return GroundResult("needs_review", "visual", ["no_text_layer"], page)
+        engine = "tesseract"
 
     spec = parse_locator(fragment)
     if spec:
@@ -329,7 +351,7 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
         return GroundResult("needs_review", "table", ["table_not_found"], page, engine=engine)
 
     matches = pt.find(fragment)
-    if not matches and engine != "ocr":
+    if not matches and engine == "pymupdf":
         # запасной путь: слова, которые MuPDF по умолчанию отсекает по mediabox
         alt = doc.page_text_unclipped(page)
         if alt is not None and (alt_matches := alt.find(fragment)):
@@ -342,9 +364,13 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
             pt, matches, engine = tpt, tmatches, "tesseract"
         else:
             return _tesseract_text_only(tpt or pt, page, fragment, vf, is_figure)
+    if not matches and engine == "tesseract" and doc.ocr_checker_ok(page, fragment):
+        # страница только из слов Tesseract: текст подтверждён, последовательности слов нет
+        return _tesseract_text_only(pt, page, fragment, vf, is_figure)
     if not matches:
-        res = GroundResult("needs_review", "ocr" if engine == "ocr" else "none", [], page, engine=engine)
-        if engine == "ocr":
+        is_ocr = engine in ("ocr", "tesseract")
+        res = GroundResult("needs_review", "ocr" if is_ocr else "none", [], page, engine=engine)
+        if is_ocr:
             res.reasons.append("ocr_unverified")
             res.checker_ok = doc.ocr_checker_ok(page, fragment)
             _fuzzy_ocr(pt, fragment, res)
@@ -366,7 +392,10 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
 
     checker_ok: bool | None = None
     if engine == "tesseract":
-        checker_ok = True  # уже проверено ocr_checker_ok
+        # совпадение по словам TSV ещё не значит совпадение по тексту, который проверяет чекер
+        checker_ok = doc.ocr_checker_ok(page, fragment)
+        if checker_ok is False:
+            reasons.append("tesseract_mismatch")
     elif engine != "ocr":
         checker_ok = bool(doc.checker_engines(page, fragment))
         if not checker_ok:
@@ -380,7 +409,7 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
     best = matches[0]
     # Дословный повтор длинной цитаты, в которой есть само число, не делает значение
     # неоднозначным: подтверждение одинаково в любом месте. Короткий фрагмент («0.88») — делает.
-    long_with_value = len(norm_text(fragment)) >= 15 and vf and vf.in_text(pt.match_text(best))
+    long_with_value = len(norm_text(fragment)) >= 15 and vf and vf.in_text(strip_caption_label(pt.match_text(best)))
     if len(matches) > 1 and not long_with_value:
         reasons.append("ambiguous_location")
     rects = pt.rects(best.word_ids)
@@ -391,10 +420,11 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
     resolved_cell: str | None = None
     vids: list[int] = []
     if vf:
-        value_match = vf.in_text(pt.match_text(best))
+        # номер в метке подписи («Figure 6:», «Table 2.») — не значение: ищем число после метки
+        value_match = vf.in_text(strip_caption_label(pt.match_text(best)))
         value_in_frag = value_match is not None
         if value_in_frag:
-            vids, _ = vf.words(pt, best.word_ids)
+            vids, _ = vf.words(pt, best.word_ids[label_word_count(pt.match_text(best)):])
             value_where = "fragment"
         elif is_figure:
             reasons.append("figure_visual_only")
@@ -465,7 +495,7 @@ def _tesseract_text_only(pt: PageText, page: int, fragment: str, vf: "ValueFinde
     if not res.rects:
         res.reasons.append("no_bbox")
     if vf:
-        res.value_match = vf.in_text(norm_text(fragment))
+        res.value_match = vf.in_text(strip_caption_label(norm_text(fragment)))
         res.value_in_fragment = res.value_match is not None
         if res.value_in_fragment:
             res.value_where = "fragment"
