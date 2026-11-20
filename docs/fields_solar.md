@@ -15,6 +15,13 @@
 | thickness | number \| null | Толщина слоя | nm |  | device_id |
 | area | number \| null | Площадь прибора | cm^2 |  | device_id, area_definition |
 | time | number \| null | Время; для T80 требуется протокол стабильности | hour |  | device_id, stability_protocol |
+| stabilized_PCE | number \| null | Стабилизированная эффективность при MPP; отдельно от J-V PCE | percent |  | device_id, measurement_id |
+| stabilized_PCE: подтверждение шкалы | text/header | Исходная единица либо scale + scale_evidence; иначе ambiguous | percent | нормализация | источник записи |
+| J_MPP | number \| null | Плотность тока в рабочей точке MPP; не Jsc | mA/cm^2 |  | device_id, measurement_id |
+| V_MPP | number \| null | Напряжение в рабочей точке MPP; не Voc | V |  | device_id, measurement_id |
+| Jsc_EQE | number \| null | Интегральная плотность фототока из EQE; отдельно от J-V Jsc | mA/cm^2 |  | device_id, measurement_id |
+| relative_PCE_improvement | number \| null | Относительный прирост эффективности; не абсолютная PCE | percent |  | device_id, measurement_id |
+| relative_PCE_improvement: подтверждение шкалы | text/header | Исходная единица либо scale + scale_evidence; иначе ambiguous | percent | нормализация | источник записи |
 
 ## Контекст обязательных проверок
 

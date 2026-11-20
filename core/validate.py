@@ -102,7 +102,7 @@ def _solar(records, rules, issues):
         if not champions or not means or not _ready(group) or any(not 0 <= r["normalized"]["value"] <= 100 for r in group) or len(_values(champions)) > 1 or len(_values(means)) > 1:
             issues.append(make_issue("solar", rule, group, "Нужны однозначные champion и mean одной партии с известными шкалами.", status="not_evaluable"))
         else:
-            issue = check_champion_mean(champions[0], means[0])
+            issue = check_champion_mean(champions[0], means[0], group)
             if issue:
                 issues.append(issue)
 

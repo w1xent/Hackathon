@@ -59,3 +59,18 @@ python "$SOLAR_PACK/tools/check_submission.py" data/out/solar-test "$SOLAR_PACK/
 - SQLite различает одинаковые имена PDF в разных каталогах. При открытии старой БД структура мигрирует автоматически. Для карточек и замечаний передавайте `pdf_dir`, если в БД несколько корпусов.
 
 Контракты модулей описаны в [PDF и источники](docs/pdf_contract.md) и [нормализация и проверки](docs/role4.md).
+Датасеты, PDF, виртуальное окружение и секреты в репозиторий не включаются.
+
+### Выход Extractor роли 3
+
+Для JSON с таблицами `Measurement` и `Result`:
+
+```bash
+python -m core.bundle records.json --output normalized.json
+python -m eval.score_normalization --records records.json --matched matched_records.json --output retest.json
+```
+
+`normalized.json` сохраняет исходные измерения и все упоминания результатов,
+добавляет логические протоколы, канонические результаты и кандидатов на повторы.
+Эталон используется только оценщиком, не нормализатором. Подробности и ограничения
+реального прогона D001 описаны в `docs/role4.md`.
