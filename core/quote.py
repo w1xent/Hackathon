@@ -106,7 +106,7 @@ def suggest_fragment(doc: PdfDoc, page: int, raw_value: str, *, hint: Rect | Non
             if not vf.in_text(frag) or _is_label_number(pt, vid):
                 continue
             # скан: Tesseract (если установлен) должен видеть цитату так же, как чекер с --ocr
-            checker_ok = doc.ocr_checker_ok(page, frag) if pt.source == "ocr" else bool(doc.checker_engines(page, frag))
+            checker_ok = doc.checker_verdict(page, frag)  # по типу страницы, как у чекера
             if checker_ok is False:
                 continue
             matches = pt.find(frag, loose=False)

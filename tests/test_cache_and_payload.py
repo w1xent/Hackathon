@@ -78,17 +78,73 @@ def test_real_garbled_page_was_ocred():
     assert c["pages"][18]["text_quality"]["status"] == "garbled" and "19" in c["ocr_pages"]
 
 
-def test_fragment_missing_in_pdf_layer_found_in_ocr_words(tmp_path):
-    """Слой PDF испорчен, цитата есть только в OCR-словах страницы — находим через OCR."""
+def _text_pdf(tmp_path, text="Broken layer x y z", name="text_layer.pdf"):
     doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
-    page.insert_text((72, 72), "Broken layer x y z", fontsize=11)
-    path = tmp_path / "garbled.pdf"
+    page.insert_text((72, 72), text, fontsize=11)
+    path = tmp_path / name
     doc.save(path)
-    ocr = {1: {"width": 595, "height": 842, "words": [
-        {"x0": 72, "y0": 100, "x1": 300, "y1": 112, "text": "champion PCE of 21.3%", "line": [0]}]}}
-    r = ground(PdfDoc(path, ocr), 1, "champion PCE of 21.3%", "21.3")
-    assert r.engine == "ocr" and r.rects and r.value_in_fragment
+    return path
+
+
+OCR_ONLY_WORDS = {1: {"width": 595, "height": 842, "words": [
+    {"x0": 72, "y0": 100, "x1": 300, "y1": 112, "text": "champion PCE of 21.3%", "line": [0]}]}}
+
+
+@pytest.mark.parametrize("profile", ["nfkc", "alnum"])
+def test_quote_found_only_by_ocr_on_text_page_is_not_verified(tmp_path, profile):
+    """Регрессия: на странице с текстовым слоем чекер OCR не запускает. Цитата, найденная только нашим OCR,
+    показывается (место для ручной проверки), но НЕ verified и checker_ok=False."""
+    r = ground(PdfDoc(_text_pdf(tmp_path), OCR_ONLY_WORDS, checker=profile), 1, "champion PCE of 21.3%", "21.3")
+    assert r.engine == "ocr" and r.rects  # место нашли
+    assert r.checker_ok is False and r.status == "needs_review" and "checker_mismatch" in r.reasons
+
+
+def test_checker_verdict_follows_page_type(tmp_path, rag_dev):
+    doc = PdfDoc(_text_pdf(tmp_path), OCR_ONLY_WORDS)
+    assert doc.native_text(1) and doc.checker_verdict(1, "champion PCE of 21.3%") is False
+    assert doc.checker_verdict(1, "Broken layer") is True
+    scan = PdfDoc(rag_dev / "D002.pdf")
+    assert not scan.native_text(1)  # скан: вердикт — по Tesseract (или None без него)
+
+
+def test_refresh_keeps_pdf_text_when_ocr_on_returns_nothing(tmp_path):
+    """Регрессия: --ocr on и пустой ответ OCR не должны затирать читаемый text_pdf."""
+    from core.parse import refresh_pdf_text
+    path = _text_pdf(tmp_path, "Champion PCE of 21.3 % under AM1.5G")
+    parsed = {"pdf": str(path), "pages": [{"page": 1, "width": 595, "height": 842, "has_text": True, "ocr": True}],
+              "ocr_pages": {"1": {"width": 595, "height": 842, "words": []}},
+              "blocks": [{"block_id": "p1_x1", "page": 1, "bbox": [60, 55, 400, 80], "text": "Champion PCE of 21.3 %",
+                          "cells": [{"cell_id": "c", "bbox": [60, 55, 400, 80], "text": "21.3"}]}]}
+    out = refresh_pdf_text(parsed)
+    b = out["blocks"][0]
+    assert "21.3" in b["text_pdf"] and b["text_source"] == "pdf"
+    assert "21.3" in b["cells"][0]["text_pdf"] and b["cells"][0]["text_source"] == "pdf"
+
+
+def test_refresh_does_not_replace_pdf_text_with_ocr_words(tmp_path):
+    from core.parse import refresh_pdf_text
+    path = _text_pdf(tmp_path, "Champion PCE of 21.3 %")
+    parsed = {"pdf": str(path), "pages": [{"page": 1, "width": 595, "height": 842, "has_text": True, "ocr": True}],
+              "ocr_pages": {"1": {"width": 595, "height": 842, "words": [
+                  {"x0": 60, "y0": 55, "x1": 400, "y1": 80, "text": "Chamqion PCF ot 2l.3", "line": [0]}]}},
+              "blocks": [{"block_id": "p1_x1", "page": 1, "bbox": [60, 55, 400, 80], "text": "x"}]}
+    b = refresh_pdf_text(parsed)["blocks"][0]
+    assert b["text_pdf"].startswith("Champion PCE of 21.3") and b["text_source"] == "pdf"
+
+
+def test_refresh_uses_ocr_words_on_page_without_text(tmp_path):
+    from core.parse import refresh_pdf_text
+    doc = pymupdf.open()
+    doc.new_page(width=595, height=842)
+    path = tmp_path / "blank.pdf"
+    doc.save(path)
+    parsed = {"pdf": str(path), "pages": [{"page": 1, "width": 595, "height": 842, "has_text": False, "ocr": True}],
+              "ocr_pages": {"1": {"width": 595, "height": 842, "words": [
+                  {"x0": 60, "y0": 55, "x1": 400, "y1": 80, "text": "PCE of 21.3 %", "line": [0]}]}},
+              "blocks": [{"block_id": "p1_x1", "page": 1, "bbox": [60, 55, 400, 80], "text": "PCE of 21.3 %"}]}
+    b = refresh_pdf_text(parsed)["blocks"][0]
+    assert b["text_pdf"] == "PCE of 21.3 %" and b["text_source"] == "ocr"
 
 
 # ---------------------------------------------------------------- формат источника

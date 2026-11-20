@@ -233,9 +233,30 @@ class PdfDoc:
                 out.append(name)
         return out
 
+    def native_text(self, page: int) -> bool:
+        """Видит ли проверяющий скрипт на странице текст без OCR. Как в check_submission.py:
+        RAG — есть текст хотя бы у одного из pypdf/PyMuPDF (тогда OCR страницу он не распознаёт);
+        Solar — есть текст у pypdf."""
+        if self.checker == "alnum":
+            pages = self._pypdf_loose
+            return 0 < page <= len(pages) and bool(pages[page - 1])
+        return any(0 < page <= len(p) and bool(p[page - 1]) for p in (self._mupdf_pages, self._pypdf_pages))
+
+    def checker_verdict(self, page: int, fragment: str) -> bool | None:
+        """Засчитает ли цитату официальный скрипт комплекта — решение по типу СТРАНИЦЫ, а не по тому,
+        каким движком мы сами нашли цитату. Страница с текстом: только текст PDF (OCR скрипт на ней
+        не запускает, даже если наш OCR цитату нашёл). Страница без текста: Tesseract, как --ocr
+        (None — Tesseract не установлен). Solar-скрипт OCR не делает вовсе."""
+        if self.checker == "alnum" or self.native_text(page):
+            return bool(self.checker_engines(page, fragment))
+        return self._tesseract_has(page, fragment)
+
     def ocr_checker_ok(self, page: int, fragment: str) -> bool | None:
-        """Страница без текстового слоя: засчитает ли цитату чекер с --ocr (Tesseract).
-        None — Tesseract не установлен или профиль чекера сканы не проверяет."""
+        """Совместимость: то же, что checker_verdict."""
+        return self.checker_verdict(page, fragment)
+
+    def _tesseract_has(self, page: int, fragment: str) -> bool | None:
+        """Есть ли цитата в тексте Tesseract страницы (параметры как у check_submission.py --ocr)."""
         if self.checker != "nfkc":
             return None
         from . import tesseract
@@ -371,7 +392,7 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
         alt = doc.page_text_ocr(page)
         if alt is not None and (alt_matches := alt.find(fragment)):
             pt, matches, engine = alt, alt_matches, "ocr"
-    if not matches and engine == "ocr" and doc.ocr_checker_ok(page, fragment):
+    if not matches and engine == "ocr" and doc.checker_verdict(page, fragment):
         # RapidOCR цитату не распознал, а Tesseract (которым проверяет чекер) — да
         tpt = doc.tesseract_page(page)
         tmatches = tpt.find(fragment) if tpt is not None else []
@@ -379,7 +400,7 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
             pt, matches, engine = tpt, tmatches, "tesseract"
         else:
             return _tesseract_text_only(tpt or pt, page, fragment, vf, is_figure)
-    if not matches and engine == "tesseract" and doc.ocr_checker_ok(page, fragment):
+    if not matches and engine == "tesseract" and doc.checker_verdict(page, fragment):
         # страница только из слов Tesseract: текст подтверждён, последовательности слов нет
         return _tesseract_text_only(pt, page, fragment, vf, is_figure)
     if not matches:
@@ -387,7 +408,7 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
         res = GroundResult("needs_review", "ocr" if is_ocr else "none", [], page, engine=engine)
         if is_ocr:
             res.reasons.append("ocr_unverified")
-            res.checker_ok = doc.ocr_checker_ok(page, fragment)
+            res.checker_ok = doc.checker_verdict(page, fragment)
             _fuzzy_ocr(pt, fragment, res)
             return res
         engines = doc.checker_engines(page, fragment)
@@ -405,20 +426,11 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
         res.reasons.append("wrong_page" if res.found_pages else "fragment_not_found")
         return res
 
-    checker_ok: bool | None = None
-    if engine == "tesseract":
-        # совпадение по словам TSV ещё не значит совпадение по тексту, который проверяет чекер
-        checker_ok = doc.ocr_checker_ok(page, fragment)
-        if checker_ok is False:
-            reasons.append("tesseract_mismatch")
-    elif engine != "ocr":
-        checker_ok = bool(doc.checker_engines(page, fragment))
-        if not checker_ok:
-            reasons.append("checker_mismatch")
-    else:  # скан: дополнительная проверка тем же Tesseract, что у чекера (если установлен)
-        checker_ok = doc.ocr_checker_ok(page, fragment)
-        if checker_ok is False:
-            reasons.append("tesseract_mismatch")
+    # Вердикт чекера — по типу страницы (см. PdfDoc.checker_verdict), а не по движку, которым мы нашли
+    # цитату: на странице с текстовым слоем цитата из нашего OCR чекером НЕ засчитывается.
+    checker_ok = doc.checker_verdict(page, fragment)
+    if checker_ok is False:
+        reasons.append("checker_mismatch" if doc.native_text(page) else "tesseract_mismatch")
     total = len(matches)
     matches = _pick(pt, matches, hint, vf)
     best = matches[0]

@@ -35,8 +35,9 @@ PARSER_SCHEMA = 1  # увеличивать при изменении форма
 # Версия слоя text_pdf (слова PyMuPDF в блоках и ячейках). Пересчитывается без Docling:
 # 2 — слова повёрнутых страниц в системе отображаемой страницы, пометка text_source;
 # 3 — без отсечения MuPDF по mediabox (слова, которые видит pypdf, но MuPDF отбрасывал);
-# 4 — без отсечения только как запасной путь для пустых блоков/ячеек (text_source=pdf_unclipped).
-TEXT_VERSION = 4
+# 4 — без отсечения только как запасной путь для пустых блоков/ячеек (text_source=pdf_unclipped);
+# 5 — слой PDF не заменяется OCR-словами на страницах с текстом (в т. ч. при --ocr on и пустом OCR).
+TEXT_VERSION = 5
 
 KIND_LETTER = {
     "text": "x", "paragraph": "x", "list_item": "x", "footnote": "x", "code": "x", "reference": "x",
@@ -336,21 +337,27 @@ def refresh_pdf_text(parsed: dict) -> dict:
     pts: dict[tuple[int, bool], PageText | None] = {}
 
     def page_text(p: int, unclipped: bool = False) -> PageText | None:
+        """Слой PDF — основа; OCR-слова — только для страницы без текстового слоя.
+        Даже при --ocr on (все страницы распознаны) и даже если OCR вернул пустой результат,
+        читаемый слой PDF не заменяется OCR."""
         if (p, unclipped) not in pts:
-            if p in ocr:
+            pt = PageText.from_pymupdf(doc[p - 1], unclipped=unclipped)
+            if pt.has_text:
+                pts[(p, unclipped)] = pt
+            elif p in ocr and ocr[p].get("words"):
                 o = ocr[p]
                 pts[(p, unclipped)] = PageText.from_words(p, o["width"], o["height"], o["words"], "ocr")
             else:
-                pt = PageText.from_pymupdf(doc[p - 1], unclipped=unclipped)
-                pts[(p, unclipped)] = pt if pt.has_text else None
+                pts[(p, unclipped)] = None
         return pts[(p, unclipped)]
 
     def fill(item: dict, page: int) -> None:
         if not item.get("bbox"):
             return
-        item["text_pdf"] = _pdf_text(page_text(page), item["bbox"], page)
-        source = "pdf"
-        if not item["text_pdf"] and item.get("text") and page not in ocr:
+        pt = page_text(page)
+        item["text_pdf"] = _pdf_text(pt, item["bbox"], page)
+        source = "ocr" if pt is not None and pt.source == "ocr" else "pdf"
+        if not item["text_pdf"] and item.get("text") and source == "pdf":
             item["text_pdf"] = _pdf_text(page_text(page, unclipped=True), item["bbox"], page)
             source = "pdf_unclipped"
         item["text_source"] = source if item["text_pdf"] else ("docling_only" if item.get("text") else "empty")
