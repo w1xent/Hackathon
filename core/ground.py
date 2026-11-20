@@ -148,6 +148,14 @@ class PdfDoc:
         self._pages[page] = res
         return res
 
+    def page_text_unclipped(self, page: int) -> PageText | None:
+        """Запасной текст страницы без отсечения MuPDF по mediabox (см. PageText.from_pymupdf)."""
+        key = -page
+        if key not in self._pages:
+            pt = PageText.from_pymupdf(self.doc[page - 1], unclipped=True)
+            self._pages[key] = pt if pt.has_text else None
+        return self._pages[key]
+
     @cached_property
     def _pypdf_pages(self) -> list[str]:
         try:
@@ -188,7 +196,9 @@ class PdfDoc:
         rects: list[Rect] = []
         for line in filter(None, (norm_text(x) for x in fragment.splitlines())):
             for q in p.search_for(line)[:1]:
-                rects.append(Rect(page, q.x0, q.y0, q.x1, q.y1))
+                if p.rotation:  # в систему отображаемой страницы, как у PageText
+                    q = q * p.rotation_matrix
+                rects.append(Rect(page, min(q.x0, q.x1), min(q.y0, q.y1), max(q.x0, q.x1), max(q.y0, q.y1)))
         return rects
 
     def close(self) -> None:
@@ -274,6 +284,11 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
         return GroundResult("needs_review", "table", ["table_not_found"], page, engine=engine)
 
     matches = pt.find(fragment)
+    if not matches and engine != "ocr":
+        # запасной путь: слова, которые MuPDF по умолчанию отсекает по mediabox
+        alt = doc.page_text_unclipped(page)
+        if alt is not None and (alt_matches := alt.find(fragment)):
+            pt, matches, engine = alt, alt_matches, "pymupdf_unclipped"
     if not matches:
         res = GroundResult("needs_review", "ocr" if engine == "ocr" else "none", [], page, engine=engine)
         if engine == "ocr":
@@ -300,9 +315,12 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
             reasons.append("checker_mismatch")
     total = len(matches)
     matches = _pick(pt, matches, hint, vf)
-    if len(matches) > 1:
-        reasons.append("ambiguous_location")
     best = matches[0]
+    # Дословный повтор длинной цитаты, в которой есть само число, не делает значение
+    # неоднозначным: подтверждение одинаково в любом месте. Короткий фрагмент («0.88») — делает.
+    long_with_value = len(norm_text(fragment)) >= 15 and vf and vf.in_text(pt.match_text(best))
+    if len(matches) > 1 and not long_with_value:
+        reasons.append("ambiguous_location")
     rects = pt.rects(best.word_ids)
 
     value_in_frag: bool | None = None
@@ -434,17 +452,24 @@ def _label_hits(cells: list[dict], axis: str, label: str, n: int, header_only: b
     if not want:
         return []
     filled = _filled_row_labels(cells) if axis == "row" else {}
-    exact, contains = [], []
+    exact: list[tuple[int, int]] = []  # (индекс, столбец совпавшей ячейки)
+    contains = []
     for i in range(n):
         cov = [c for c in _covering(cells, axis, i) if c["header"] or not header_only or axis == "row"]
-        keys = [loose_key(_cell_text(c)) for c in sorted(cov, key=lambda c: (c["row"], c["col"]))]
+        cov = sorted(cov, key=lambda c: (c["row"], c["col"]))
+        pairs = [(c["col"], loose_key(_cell_text(c))) for c in cov]
         if axis == "row":  # метки, протянутые сверху (необъединённая «объединённая» ячейка)
-            keys = [loose_key(t) for _, t in sorted(filled.get(i, {}).items())] + keys
-        if want in keys:
-            exact.append(i)
-        elif want in "".join(keys):
+            pairs = [(k, loose_key(t)) for k, t in sorted(filled.get(i, {}).items())] + pairs
+        cols = [k for k, key in pairs if key == want]
+        if cols:
+            exact.append((i, min(cols)))
+        elif want in "".join(key for _, key in pairs):
             contains.append(i)
-    return exact or contains
+    if exact and axis == "row":
+        # метка строки живёт в левом столбце подписей: «B3» в первом столбце важнее «B3» в данных
+        left = min(k for _, k in exact)
+        return [i for i, k in exact if k == left]
+    return [i for i, _ in exact] or contains
 
 
 def _ground_grid(pt: PageText, page: int, spec: dict, vf: "ValueFinder", table: dict,
