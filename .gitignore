@@ -1,6 +1,16 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+*.egg-info/
+build/
+dist/
+data/
+Временная папка(не коммитить ее)/
+=======
 # Локальные данные: пакеты участников, кэш парсинга, БД, отчёты прогонов
 data/
-Временная папка*/
+datasets/
 
 # Python
 __pycache__/
@@ -8,3 +18,9 @@ __pycache__/
 .venv/
 .pytest_cache/
 *.egg-info/
+build/
+
+# Локальная конфигурация
+.env
+.DS_store
+
