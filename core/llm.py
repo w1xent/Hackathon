@@ -21,10 +21,12 @@ Messages = list[dict[str, str]]
 class LLMError(RuntimeError):
     """A failure with a stable code and a message safe to show to callers."""
 
-    def __init__(self, code: str, message: str, *, status: int | None = None):
+    def __init__(self, code: str, message: str, *, status: int | None = None, issues: list[dict] | None = None):
         super().__init__(message)
         self.code = code
         self.status = status
+        self.issues = issues or []
+        self.raw_response: str | None = None
 
 
 class GenerationOptions(BaseModel):
@@ -50,7 +52,49 @@ def _reject_constant(_value: str) -> None:
     raise ValueError("Non-standard JSON constant")
 
 
-def _validate_answer(content: str | None, response_model: type[Response]) -> Response:
+def _safe_label(value: object) -> str | int | None:
+    if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_ .()/+–—−-]{0,63}", value):
+        # Keep enum-like labels, while hiding long credential-like segments.
+        if not re.search(r"[A-Za-z0-9]{20,}|^(?:sk[-_]|hf_|bearer )", value, re.I):
+            return value
+    if value is None or type(value) is int:
+        return value
+    return "[redacted]"
+
+
+def _validation_issues(error: ValidationError, payload: object) -> list[dict]:
+    issues = []
+    for entry in error.errors(include_url=False):
+        location = entry["loc"]
+        row = payload
+        record_id = None
+        entity = location[0] if location and isinstance(location[0], str) else ""
+        for part in location:
+            if isinstance(row, dict):
+                row = row.get(part)
+            elif isinstance(row, list) and isinstance(part, int) and 0 <= part < len(row):
+                row = row[part]
+                if isinstance(row, dict):
+                    record_id = _safe_label(row.get(f"{entity.lower()}_id"))
+            else:
+                break
+        issue = {
+            "path": [part if isinstance(part, int) or (
+                entry["type"] != "extra_forbidden" and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", part)
+            ) else "[redacted]" for part in location],
+            "type": entry["type"], "record_id": record_id,
+        }
+        if entry["type"] == "literal_error":
+            issue["received"] = _safe_label(entry.get("input"))
+            issue["expected"] = entry.get("ctx", {}).get("expected")
+        elif entry["type"] != "missing":
+            issue["received_type"] = type(entry.get("input")).__name__
+        issues.append(issue)
+    return issues
+
+
+def validate_answer(content: str | None, response_model: type[Response]) -> Response:
+    """Validate a saved or freshly generated response without contacting a provider."""
     if content is None or (isinstance(content, str) and not content.strip()):
         raise LLMError("empty_response", "No final response content was returned.")
     if not isinstance(content, str):
@@ -60,7 +104,7 @@ def _validate_answer(content: str | None, response_model: type[Response]) -> Res
     if not answer.strip() or answer.lstrip().startswith("<think>"):
         raise LLMError("reasoning_only", "The response contains no complete final answer.")
     try:
-        json.loads(answer, object_pairs_hook=_unique_keys, parse_constant=_reject_constant)
+        payload = json.loads(answer, object_pairs_hook=_unique_keys, parse_constant=_reject_constant)
     except (ValueError, RecursionError):
         raise LLMError("invalid_json", "The final answer is not a single valid JSON document.") from None
     try:
@@ -68,7 +112,8 @@ def _validate_answer(content: str | None, response_model: type[Response]) -> Res
     except ValidationError as exc:
         # Pydantic's default message may contain raw inputs, including arbitrary text.
         codes = sorted({error["type"] for error in exc.errors(include_input=False)})
-        raise LLMError("schema_validation", "JSON failed schema validation: " + ", ".join(codes)) from None
+        raise LLMError("schema_validation", "JSON failed schema validation: " + ", ".join(codes),
+                       issues=_validation_issues(exc, payload)) from None
 
 
 def _http_error(status: int) -> LLMError:
@@ -238,9 +283,26 @@ def _kie_client(model: str | None, timeout: float) -> "LLMClient":
             raise LLMError("network_error", "Could not connect to KIE.") from None
         except ValueError:
             raise LLMError("invalid_response", "KIE returned an invalid JSON envelope.") from None
-        return _kie_answer(body, mode)
+        if isinstance(body, dict):
+            usage = body.get("usage")
+            if isinstance(usage, dict):
+                client_wrapper.last_usage.update({
+                    name: usage[name] for name in ("input_tokens", "output_tokens", "total_tokens",
+                                                   "prompt_tokens", "completion_tokens")
+                    if isinstance(usage.get(name), int)
+                })
+                for field in ("output_tokens_details", "completion_tokens_details"):
+                    details = usage.get(field)
+                    if isinstance(details, dict) and type(details.get("reasoning_tokens")) is int:
+                        client_wrapper.last_usage["reasoning_tokens"] = details["reasoning_tokens"]
+                        break
+            if isinstance(body.get("credits_consumed"), (int, float)):
+                client_wrapper.last_usage["credits_consumed"] = body["credits_consumed"]
+        content = _kie_answer(body, mode)
+        return content.replace(key, "[redacted]") if isinstance(content, str) else content
 
-    return LLMClient(model, generate, default_options=defaults)
+    client_wrapper = LLMClient(model, generate, default_options=defaults)
+    return client_wrapper
 
 
 class LLMClient:
@@ -250,6 +312,11 @@ class LLMClient:
         self.model = model
         self._transport = transport
         self._default_options = default_options or GenerationOptions()
+        self.last_usage: dict[str, int | float] = {}
+
+    def generation_options(self, options: GenerationOptions | None = None) -> GenerationOptions:
+        """Resolve the effective options for a request, including provider defaults."""
+        return options if options is not None else self._default_options
 
     def generate(
         self,
@@ -259,6 +326,7 @@ class LLMClient:
         response_model: type[Response],
         json_schema: dict | None = None,
         options: GenerationOptions | None = None,
+        on_response: Callable[[str, dict], None] | None = None,
     ) -> Response:
         schema = response_model.model_json_schema()
         if json_schema is not None and json_schema != schema:
@@ -268,8 +336,21 @@ class LLMClient:
             f"Do not include markdown or reasoning.\n{json.dumps(schema, ensure_ascii=False)}"
         )
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user_prompt}]
-        content = self._transport(self.model, messages, schema, options or self._default_options)
-        return _validate_answer(content, response_model)
+        self.last_usage.clear()
+        content = self._transport(self.model, messages, schema, self.generation_options(options))
+        if on_response is not None and isinstance(content, str):
+            final_text = re.sub(r"\A\s*(?:<think>.*?</think>\s*)+", "", content, flags=re.DOTALL)
+            if not final_text.lstrip().startswith("<think>"):
+                on_response(final_text, self.last_usage.copy())
+        try:
+            return validate_answer(content, response_model)
+        except LLMError as exc:
+            if isinstance(content, str):
+                # Keep only the final model text for optional local replay.
+                exc.raw_response = re.sub(r"\A\s*(?:<think>.*?</think>\s*)+", "", content, flags=re.DOTALL)
+                if exc.raw_response.lstrip().startswith("<think>"):
+                    exc.raw_response = None
+            raise
 
 
 def create_client(

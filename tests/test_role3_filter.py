@@ -12,7 +12,9 @@ from core.models import DomainModels
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEV = ROOT / "Временная папка(не коммитить ее)" / "Кейс5_область1_участникам" / "dev"
+DEV = ROOT / "data" / "packs" / "solar" / "dev"
+if not DEV.is_dir():
+    DEV = ROOT / "Временная папка(не коммитить ее)" / "Кейс5_область1_участникам" / "dev"
 EXPECTED = {"D001": True, "D002": True, "D006": False, "D016": False}
 
 
@@ -157,12 +159,15 @@ class SolarDevPDFTests(unittest.TestCase):
 
     def test_role2_parsed_documents(self):
         folder = ROOT / "data" / "parsed" / "solar" / "dev"
-        if any(not (folder / f"{pid}.json").is_file() for pid in EXPECTED):
+        if not any((folder / f"{pid}.json").is_file() for pid in EXPECTED):
             self.skipTest("Role 2's Solar dev JSON files are unavailable")
         classifier = load_filter("solar")
         for publication_id, expected in EXPECTED.items():
             with self.subTest(publication_id=publication_id):
-                parsed = json.loads((folder / f"{publication_id}.json").read_text(encoding="utf-8"))
+                path = folder / f"{publication_id}.json"
+                if not path.is_file():
+                    self.skipTest(f"Parsed Solar JSON file missing: {publication_id}")
+                parsed = json.loads(path.read_text(encoding="utf-8"))
                 parsed.setdefault("publication_id", publication_id)
                 result = classifier.classify(parsed)
                 self.assertIs(result.in_scope, expected, result.model_dump_json())
