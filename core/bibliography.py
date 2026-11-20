@@ -15,6 +15,7 @@ import datetime
 import json
 import re
 import urllib.parse
+import unicodedata
 import urllib.request
 from pathlib import Path
 
@@ -106,11 +107,26 @@ _AFFIL = re.compile(r"universit|department|institut|school|college|laborator|@|a
 _NAME = re.compile(r"^[A-ZÀ-ÖØ-ÞĀ-ſ][\w'’\-.]*(?:\s+[A-ZÀ-ÖØ-ÞĀ-ſa-z][\w'’\-.]*){0,4}$")
 
 
-def _split_names(s: str) -> list[str]:
+_AFFIL_MARKS = re.compile(r"\d+(?:\s*,\s*\d+)*")  # номера аффилиаций: «1», «1,2,3»
+
+
+def _clean_name_line(s: str) -> str:
+    """Строка авторов без сносок: номера аффилиаций («Yang1,2,3» -> «Yang»), любые символы Unicode
+    (†‡§¶∥∗✉… — категория S и прочая пунктуация, кроме . , ; ' - &), ORCID."""
     s = nfkc(s).translate({0x2010: "-", 0x2011: "-", 0x2012: "-", 0x2013: "-", 0x00A0: " "})
     s = re.sub(r"\(ORCID[^)]*\)", "", s)
-    s = re.sub(r"[\d*†‡§¶∗⋆✉#]+|\b[a-h](?=[,\s]|$)(?<=\w)", " ", s)  # сноски и номера аффилиаций
-    parts = re.split(r"\s*(?:;|,|\band\b|&)\s*", s)
+    s = _AFFIL_MARKS.sub(" ", s)
+    keep = set(".,;'’-&")
+    s = "".join(" " if (unicodedata.category(ch)[0] in "SP" and ch not in keep) else ch for ch in s)
+    return re.sub(r"\b[a-h](?=[,\s]|$)(?<=\w)", " ", s)  # буквенные сноски «Smith a, b»
+
+
+def _name_parts(s: str) -> list[str]:
+    return [x for x in re.split(r"\s*(?:;|,|\band\b|&)\s*", _clean_name_line(s)) if x.strip(" .")]
+
+
+def _split_names(s: str) -> list[str]:
+    parts = _name_parts(s)
     out = []
     for p in parts:
         p = re.sub(r"\s+", " ", p).strip(" ,.;")
@@ -147,24 +163,48 @@ def _authors_from_page1(doc, title: str | None, parsed: dict | None) -> list[str
                 lines.append((ln["bbox"][1], t))
     if not lines and parsed:  # скан: строки OCR-блоков первой страницы
         lines = [(b["bbox"][1], b["text"]) for b in parsed["blocks"] if b["page"] == 1]
+    if not lines:  # скан без кэша разбора: строки Tesseract первой страницы
+        lines = _tesseract_lines(doc)
     lines.sort()
     tkey = re.sub(r"\W+", "", (title or "").lower())
     start = 0
-    if tkey:  # после последней строки названия
+    if tkey:
+        # блок названия — подряд идущие строки, входящие в название; повтор слов названия ниже
+        # (в аннотации, в подписи) — не продолжение названия
+        first = None
         for i, (_, t) in enumerate(lines[:40]):
             k = re.sub(r"\W+", "", t.lower())
             if len(k) > 8 and k in tkey:
+                if first is None:
+                    first = i
+                elif i != start:
+                    break
                 start = i + 1
+            elif first is not None:
+                break
     names: list[str] = []
     for _, t in lines[start:start + 8]:
         if _AFFIL.search(t):
             break
         found = _split_names(t)
-        if len(found) >= 1 and len(found) >= len(re.split(r",|\band\b", t)) / 2:
+        if len(found) >= 1 and len(found) >= len(_name_parts(t)) / 2:
             names += found
         elif names:
             break
     return names if len(names) >= 1 else []
+
+
+def _tesseract_lines(doc) -> list[tuple[float, str]]:
+    """Строки первой страницы скана по словам Tesseract (если установлен)."""
+    from . import tesseract
+    if not tesseract.available() or not doc.page_count or not doc.name:
+        return []
+    words = tesseract.page_words(doc.name, 1) or []
+    lines: dict[tuple, list[dict]] = {}
+    for w in words:
+        lines.setdefault(tuple(w["line"]), []).append(w)
+    return [(min(x["y0"] for x in ws), " ".join(x["text"] for x in sorted(ws, key=lambda x: x["x0"])))
+            for ws in lines.values()]
 
 
 def format_authors(names: list[str], style: str = "full") -> str:
