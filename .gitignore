@@ -7,3 +7,20 @@ build/
 dist/
 data/
 Временная папка(не коммитить ее)/
+=======
+# Локальные данные: пакеты участников, кэш парсинга, БД, отчёты прогонов
+data/
+datasets/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+build/
+
+# Локальная конфигурация
+.env
+.DS_store
+
