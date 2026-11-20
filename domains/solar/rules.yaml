@@ -1,0 +1,82 @@
+version: 1
+domain: solar
+provenance:
+  plan: 'viniti_project_plan.md: Роль 4, пункты 1–6'
+  thresholds: 'ВИНИТИ+ЮФУ.pdf, стр. 6: PCE 3% отн.; FF и PCE в процентах'
+fields:
+  Voc:
+    aliases: [voc, V_oc]
+    purpose: Напряжение холостого хода
+    unit: V
+    required_for: [solar.pce_consistency]
+    comparison_context: [device_id, measurement_id, scan_direction, illumination]
+  Jsc:
+    aliases: [jsc, J_sc]
+    purpose: Плотность тока короткого замыкания
+    unit: mA/cm^2
+    required_for: [solar.pce_consistency]
+    comparison_context: [device_id, measurement_id, scan_direction, illumination]
+  FF:
+    aliases: [fill_factor]
+    purpose: Фактор заполнения
+    unit: percent
+    scale: percent
+    bounds: [0, 100]
+    require_scale_evidence: true
+    required_for: [solar.pce_consistency]
+    comparison_context: [device_id, measurement_id, scan_direction, illumination]
+  PCE:
+    aliases: [pce, efficiency]
+    purpose: Эффективность преобразования энергии
+    unit: percent
+    scale: percent
+    bounds: [0, 100]
+    require_scale_evidence: true
+    required_for: [solar.pce_consistency, solar.champion_mean]
+    comparison_context: [device_id, measurement_id, scan_direction, illumination, statistic]
+  Pin:
+    aliases: [P_in, irradiance, illumination_power]
+    purpose: Плотность мощности падающего излучения
+    unit: mW/cm^2
+    required_for: [solar.pce_consistency]
+    comparison_context: [device_id, measurement_id, illumination]
+  Eg:
+    aliases: [bandgap]
+    purpose: Ширина запрещённой зоны
+    unit: eV
+    required_for: []
+    comparison_context: [material_id]
+  thickness:
+    aliases: [layer_thickness]
+    purpose: Толщина слоя
+    unit: nm
+    required_for: []
+    comparison_context: [device_id]
+  area:
+    aliases: [active_area]
+    purpose: Площадь прибора
+    unit: cm^2
+    required_for: []
+    comparison_context: [device_id, area_definition]
+  time:
+    aliases: [time_point, T80]
+    purpose: Время; для T80 требуется протокол стабильности
+    unit: hour
+    required_for: []
+    comparison_context: [device_id, stability_protocol]
+checks:
+  solar.pce_consistency:
+    inputs: [Voc, Jsc, FF, Pin, PCE]
+    group_by: [device_id, measurement_id, scan_direction, statistic]
+    relative_tolerance: 0.03
+    severity: warning
+    source: 'ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн.'
+  solar.champion_mean:
+    inputs: [PCE]
+    group_by: [batch_id, scan_direction, spectrum, light_intensity, certified, measurement_type]
+    severity: warning
+    source: 'План: champion и mean в одной партии'
+comparison:
+  required: [material_class, device_type, spectrum, light_intensity, active_area, area_unit, area_definition, statistic, scan_direction, certified, measurement_type]
+  optional_match: [temperature, measurement_method, architecture, stability_protocol]
+  contradiction_context: [device_id, measurement_id, scan_direction, statistic]

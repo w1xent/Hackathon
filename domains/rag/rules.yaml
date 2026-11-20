@@ -1,0 +1,89 @@
+version: 1
+domain: rag
+provenance:
+  plan: 'viniti_project_plan.md: Роль 4, пункт 4'
+  limitation: 'Шаблон submission_template/schema.json не предоставлен; словари ниже — локальный контракт роли 4, не официальный закрытый словарь.'
+fields:
+  Recall:
+    aliases: [recall]
+    purpose: Доля найденных релевантных объектов
+    unit: dimensionless
+    scale: fraction
+    bounds: [0, 1]
+    require_scale_evidence: true
+    required_for: [rag.scale, rag.recall_monotonicity]
+    comparison_context: [task_id, dataset_id, dataset_split, protocol_id, metric_variant, k]
+  Precision:
+    aliases: [precision]
+    purpose: Доля релевантных среди найденных объектов
+    unit: dimensionless
+    scale: fraction
+    bounds: [0, 1]
+    require_scale_evidence: true
+    required_for: [rag.scale]
+    comparison_context: [task_id, dataset_id, dataset_split, protocol_id, metric_variant, k]
+  F1:
+    aliases: [f1]
+    purpose: Гармоническое среднее precision и recall
+    unit: dimensionless
+    scale: fraction
+    bounds: [0, 1]
+    require_scale_evidence: true
+    required_for: [rag.scale]
+    comparison_context: [task_id, dataset_id, dataset_split, protocol_id, metric_variant, k]
+  MRR:
+    aliases: [mrr]
+    purpose: Средний обратный ранг
+    unit: dimensionless
+    scale: fraction
+    bounds: [0, 1]
+    require_scale_evidence: true
+    required_for: [rag.scale]
+    comparison_context: [task_id, dataset_id, dataset_split, protocol_id, metric_variant, k]
+  nDCG:
+    aliases: [ndcg]
+    purpose: Нормализованный дисконтированный накопленный выигрыш
+    unit: dimensionless
+    scale: fraction
+    bounds: [0, 1]
+    require_scale_evidence: true
+    required_for: [rag.scale]
+    comparison_context: [task_id, dataset_id, dataset_split, protocol_id, metric_variant, k]
+  chunk_size:
+    aliases: []
+    purpose: Размер чанка в явно указанной единице
+    unit: null
+    required_for: [rag.chunk_overlap]
+    comparison_context: [configuration_id, tokenizer]
+  chunk_overlap:
+    aliases: []
+    purpose: Размер перекрытия соседних чанков
+    unit: null
+    required_for: [rag.chunk_overlap]
+    comparison_context: [configuration_id, tokenizer]
+  latency:
+    aliases: [latency_ms]
+    purpose: Задержка при указанных условиях измерения
+    unit: ms
+    required_for: []
+    comparison_context: [protocol_id, configuration_id]
+checks:
+  rag.scale:
+    severity: warning
+    source: 'Определения нормированных метрик; план, Роль 4'
+  rag.k:
+    severity: warning
+    allow_zero_when: no_retrieval_ablation
+    source: 'План: k=0 допускается в явно указанной абляции без контекста'
+  rag.recall_monotonicity:
+    group_by: [task_id, dataset_id, dataset_version, dataset_split, protocol_id, metric_variant, configuration_id, experiment_id, query_set_id, relevance_definition]
+    severity: warning
+    source: 'План: Recall@k при одинаковых внутренних условиях'
+  rag.chunk_overlap:
+    group_by: [configuration_id]
+    severity: warning
+    source: 'План: chunk_overlap < chunk_size при известных единицах'
+comparison:
+  required: [task_id, dataset_id, dataset_version, dataset_split, protocol_id, metric_variant, metric_direction]
+  optional_match: [query_set_id, relevance_definition, evaluation_method]
+  contradiction_context: [task_id, dataset_id, dataset_version, dataset_split, protocol_id, metric_variant, configuration_id, experiment_id, query_set_id, relevance_definition]
