@@ -240,7 +240,7 @@
    "source_figure": "Figure 6"
   },
   "fragment": "Figure 6:",
-  "status": "needs_review",
+  "status": "visual_only",
   "mode": "visual",
   "reasons": [
    "figure_visual_only"

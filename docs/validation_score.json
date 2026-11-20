@@ -1,0 +1,49 @@
+{
+  "dataset": "synthetic_smoke_not_dev_gold",
+  "tp": 3,
+  "fp": 0,
+  "fn": 0,
+  "precision": 1.0,
+  "recall": 1.0,
+  "f1": 1.0,
+  "clean_cases": 2,
+  "clean_cases_with_false_positives": 0,
+  "clean_case_false_positive_rate": 0.0,
+  "cases": [
+    {
+      "name": "clean-solar",
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0
+    },
+    {
+      "name": "changed-Jsc",
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0
+    },
+    {
+      "name": "clean-rag",
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0
+    },
+    {
+      "name": "decreasing-recall",
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0
+    },
+    {
+      "name": "overlapping-chunks",
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0
+    }
+  ]
+}

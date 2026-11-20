@@ -748,6 +748,12 @@ class Extractor:
     @staticmethod
     def _ground_table(grounder, request, parser_sources):
         """Use role 2's context matcher before asking for a quote from a cell."""
+        if figure := request.get("source_figure"):
+            result = grounder.ground_record({**request, "source_fragment": figure}, suggest=False)
+            source = result["_ground"]
+            if source.get("status") == "verified" and source.get("checker_ok") is True:
+                source["fragment"] = figure
+            return result
         ids = request["source_block_ids"]
         if any(parser_sources[source].get("parent") for source in ids):
             return grounder.ground_record(request)
@@ -787,7 +793,7 @@ class Extractor:
         try:
             for (entity, record_id), row in keyed.items():
                 evidence = row.provenance
-                if evidence is None or evidence.raw_value is None:
+                if evidence is None or (evidence.raw_value is None and not evidence.source_figure):
                     continue
                 context = self._ground_context(entity, row, keyed)
                 invalid = evidence.grounding_status == "needs_review"

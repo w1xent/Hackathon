@@ -1,0 +1,20 @@
+# Проверенные версии (Python 3.13.5, Windows 11, CPU). Установка:
+#   pip install -e ".[dev]" -c constraints.txt
+docling==2.151.1
+docling-core==2.107.1
+docling-ibm-models==4.0.4
+docling-parse==7.27.0
+rapidocr==3.10.0
+onnxruntime==1.32.0
+torch==2.15.0
+torchvision==0.29.2
+transformers==5.23.0
+pymupdf==2.1
+pypdf==7.1.1
+numpy==2.5.5
+pandas==3.1.1
+pillow==13.0.0
+pydantic==2.14.4
+rapidfuzz==3.14.6
+tabulate==0.10.0
+pytest==9.2.0

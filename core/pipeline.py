@@ -56,8 +56,8 @@ def select_pdfs(pdf_dir: Path, requested=()) -> list[Path]:
 
 
 def _check_source(source: Source, pages, blocks, owner):
-    if source.status not in {"verified", "needs_review"}:
-        raise ValueError(f"{owner}: handoff requires verified or needs_review source status")
+    if source.status not in {"verified", "visual_only", "needs_review"}:
+        raise ValueError(f"{owner}: invalid source status at handoff")
     if source.method not in {None, "native", "ocr", "visual"}:
         raise ValueError(f"{owner}: invalid source method")
     if source.page is None and source.status == "needs_review" and not source.bboxes:
@@ -65,8 +65,11 @@ def _check_source(source: Source, pages, blocks, owner):
     if type(source.page) is not int or source.page not in pages:
         raise ValueError(f"{owner}: source page {source.page} is outside the PDF")
     if source.status == "verified":
-        if not (source.method and source.bboxes and (source.fragment or source.table or source.figure)):
-            raise ValueError(f"{owner}: verified source requires method, boxes and a locator")
+        if not (source.method and (source.bboxes or source.checker_ok is True)
+                and (source.fragment or source.table or source.figure)):
+            raise ValueError(f"{owner}: verified source requires a method, evidence and a locator")
+        if source.checker_ok is False:
+            raise ValueError(f"{owner}: checker rejected a verified source")
         if source.method in {"native", "ocr"} and not source.fragment:
             raise ValueError(f"{owner}: text verification requires a literal fragment")
         if source.block_id is not None and blocks.get(source.block_id) != source.page:
@@ -165,7 +168,8 @@ def _check_result(article: Article, result: ArticleResult):
             raise ValueError(f"Repeated issue ID: {issue.issue_id}")
         issue_ids.add(issue.issue_id)
         if not (issue.check_name.strip() and issue.description.strip()
-                and issue.severity in {"info", "warning", "error"}):
+                and issue.severity in {"info", "warning", "error"}
+                and issue.status in {"violation", "not_evaluable"}):
             raise ValueError(f"{issue.issue_id}: incomplete issue")
         if unknown := set(issue.record_ids) - records["results"].keys():
             raise ValueError(f"{issue.issue_id}: unknown results {sorted(unknown)}")
@@ -184,6 +188,11 @@ def process_article(article: Article, stages: Stages, store: Store, mode="pipeli
         document = stages.parse(article)
         stage = "screen"
         decision = stages.screen(document)
+        if decision.in_scope is None:
+            if not decision.reason:
+                raise ValueError("Screening review requires a reason")
+            store.record_failure(article, stage, decision.reason, stages.version, mode, status="needs_review")
+            return Outcome(article.publication_id, "needs_review", stage, decision.reason)
         review = Review(())
         if decision.in_scope:
             stage = "extract"

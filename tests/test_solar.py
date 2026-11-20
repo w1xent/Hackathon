@@ -1,5 +1,6 @@
 """Комплект Solar (предметная область 1): профиль чекера alnum и локаторы таблиц."""
 import importlib.util
+import json
 import re
 
 import pandas as pd
@@ -110,3 +111,34 @@ def test_grid_locator_with_unmerged_row_label(solar_dev):
     assert r.status == "verified" and r.value_where == "cell" and r.block_id.endswith("_r2c2")
     r2 = ground(d, 6, "Table 2, строка Spiro-OMeTAD Reverse", "25.50", kind="table", table=t)
     assert r2.status == "needs_review"  # 25.50 — значение строки Forward
+
+
+@pytest.mark.data
+def test_no_false_verified_against_solar_checker(solar_dev):
+    """Сверка по каждой записи эталона: ни одного verified, которое официальный чекер не засчитает."""
+    from eval.checker_agreement import main as agreement
+    gold = need(SOLAR / "dev_gold")
+    assert agreement([str(gold), "--domain", "solar", "--set", "dev"]) == 0
+
+
+@pytest.mark.data
+def test_completeness_counts_records_without_source_and_missing(solar_dev, tmp_path, capsys):
+    """Одна подтверждённая запись из трёх — не 100 %: записи без цитаты и пропущенные значения
+    эталона входят в знаменатель."""
+    import csv
+
+    from eval.checker_agreement import main as agreement
+    gold = need(SOLAR / "dev_gold")
+    rows = list(csv.DictReader((gold / "results.csv").open(encoding="utf-8-sig")))
+    pick = [dict(r) for r in rows if r["publication_id"] == "D001" and r["source_fragment"].startswith("the best")][:3]
+    for r in pick[1:]:
+        r["source_fragment"] = r["source_page"] = ""
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    with (sub / "results.csv").open("w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(pick)
+    agreement([str(sub), "--domain", "solar", "--set", "dev", "--gold", str(gold)])
+    summary = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert summary["output_records"] == 3 and summary["verified"] == 1 and summary["expected"] == 653
