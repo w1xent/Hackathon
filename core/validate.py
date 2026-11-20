@@ -5,7 +5,7 @@ import json
 from core.contracts import missing
 from core.compare import valid_k
 from core.issues import make_issue
-from core.normalize import normalize_records
+from core.normalize import normalize_record, normalize_records
 from core.rules import canonical_metric, context, effective_k, load_rules, metric_spec
 from domains.solar.validators import check_champion_mean, check_pce
 
@@ -80,10 +80,22 @@ def _solar(records, rules, issues):
             by_metric[row["canonical_metric"]].append(row)
         absent = sorted(set(cfg["inputs"]) - by_metric.keys())
         conflicts = [m for m, rs in by_metric.items() if len(_values(rs)) > 1]
-        inconsistent_context = [key for key in ("spectrum", "light_intensity", "temperature", "certified", "measurement_type")
+        inconsistent_context = [key for key in ("spectrum", "light_intensity", "intensity_unit", "temperature", "certified", "measurement_type")
                                 if len({json.dumps(context(r).get(key), sort_keys=True) for r in group
                                         if not missing(context(r).get(key))}) > 1]
         conflicts.extend("context." + key for key in inconsistent_context)
+        measurement_power = None
+        if "Pin" in absent:
+            for row in group:
+                ctx = context(row)
+                if missing(ctx.get("light_intensity")) or missing(ctx.get("intensity_unit")):
+                    continue
+                pin = normalize_record({"metric": "Pin", "raw_value": ctx["light_intensity"],
+                                        "raw_unit": ctx["intensity_unit"]}, "solar")
+                measurement_power = pin["normalized_value"]
+                if measurement_power is not None:
+                    absent.remove("Pin")
+                break
         if absent or conflicts or not _ready(group):
             issues.append(make_issue("solar", rule, group,
                                      "PCE не проверен: отсутствуют входы, есть противоречивые значения или неприведённые единицы.",
@@ -91,7 +103,7 @@ def _solar(records, rules, issues):
         elif any(not 0 <= r["normalized"]["value"] <= 100 for r in group if r["canonical_metric"] in {"PCE", "FF"}):
             issues.append(make_issue("solar", rule, group, "PCE не проверен: FF/PCE вне допустимой шкалы.", status="not_evaluable"))
         else:
-            issue = check_pce(group)
+            issue = check_pce(group, measurement_power=measurement_power)
             if issue:
                 issues.append(issue)
     rule = "solar.champion_mean"

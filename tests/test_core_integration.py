@@ -9,7 +9,7 @@ from core.contracts import Article, ArticleResult, Decision, Document, Issue, Pa
 from core.pipeline import Stages, process_article
 from core.store import Store
 
-from .test_role3_extract import PASS_NAMES, answers, document, mock_client
+from .test_role3_extract import PASS_NAMES, answers, document, mock_client, proof
 
 
 def _csv(path):
@@ -63,14 +63,10 @@ def test_same_publication_in_two_corpora_and_failed_replacement(tmp_path, monkey
     assert _csv(out / "results.csv")[0]["raw_value"] == "2"
 
 
-def test_production_adapter_runs_grounding_normalization_and_export(tmp_path, monkeypatch):
+def _stage_fixture_pdf(raw, pdf_path, monkeypatch):
     import pymupdf
 
     from core import parse
-    from core.filter import load_filter
-
-    raw = document()
-    pdf_path = tmp_path / "DUMMY.pdf"
     raw.update(pdf=str(pdf_path), status="success", pages=[])
     with pymupdf.open() as pdf:
         for number in range(1, 4):
@@ -86,9 +82,17 @@ def test_production_adapter_runs_grounding_normalization_and_export(tmp_path, mo
                 for cell in block.get("cells", ()):
                     cell["text"] = cell["text_pdf"]
         pdf.save(pdf_path)
-    assert load_filter("solar").classify(raw).in_scope is True
     monkeypatch.setattr(parse, "parser_version", lambda: raw["parser_version"])
     monkeypatch.setattr(parse, "parse_cached", lambda *args, **kwargs: raw)
+
+
+def test_production_adapter_runs_grounding_normalization_and_export(tmp_path, monkeypatch):
+    from core.filter import load_filter
+
+    raw = document()
+    pdf_path = tmp_path / "DUMMY.pdf"
+    _stage_fixture_pdf(raw, pdf_path, monkeypatch)
+    assert load_filter("solar").classify(raw).in_scope is True
     fixture = answers()
     candidates = fixture[PASS_NAMES[3]]["Result"]
     candidates[-1]["extraction_status"] = "present_not_extractable"
@@ -102,11 +106,150 @@ def test_production_adapter_runs_grounding_normalization_and_export(tmp_path, mo
         assert card["fields"]["normalized_value"] == 21.1
         assert card["sources"][0]["status"] == "verified"
         assert card["sources"][0]["checker_ok"] is True
+        source = card["sources"][0]
+        assert source["block_id"] == "p3_x1"
+        assert source["engine"] == "pymupdf"
+        assert source["bbox_exact"] is True and source["bbox_precision"] == "word"
+        assert source["bboxes"] and source["value_bboxes"] and source["region"]
+        assert source["fragment_source"] == "suggested"
     out = tmp_path / "csv"
     assert main(["export", "solar", str(tmp_path), str(out), "--db", str(db)]) == 0
     row = next(row for row in _csv(out / "results.csv") if row["result_id"] == "R2")
     assert row["source_page"] == "3" and "21.1" in row["source_fragment"]
     assert _csv(out / "measurements.csv")[0]["device_id"] == "DV1"
+
+
+def test_model_marks_wrong_block_and_figure_without_confirming_values(tmp_path, monkeypatch):
+    raw = document()
+    raw["blocks"].extend([
+        dict(block_id="p3_c2", kind="caption", page=3, text="Figure 7. Stability curve.", caption_of="p3_f1"),
+        dict(block_id="p3_f1", kind="picture", page=3, text="Stability plot", label="Figure 7", caption_ids=["p3_c2"]),
+    ])
+    pdf_path = tmp_path / "DUMMY.pdf"
+    _stage_fixture_pdf(raw, pdf_path, monkeypatch)
+    fixture = answers()
+    base = dict(metric_name="PCE", raw_value="21.1", raw_unit="%", result_origin="primary")
+    fixture["results"]["Result"] = [
+        {**base, "result_id": "wrong", "provenance": proof("p3_x2")},
+        {**base, "result_id": "fallback", "provenance": {"source_block_ids": ["p3_x2", "p3_x1"]}},
+        {**base, "result_id": "chart", "raw_value": "18.5", "source_figure": "Figure 7",
+         "provenance": proof("p3_f1")},
+    ]
+    stages = adapter.build("solar", tmp_path, cache_dir=tmp_path / "cache", client=mock_client(fixture, []))
+    db = tmp_path / "results.sqlite"
+    with Store(db) as store:
+        outcome = process_article(Article("solar", pdf_path), stages, store)
+        assert outcome.status == "ok", outcome
+        wrong = store.get_card("solar", "DUMMY", "wrong")
+        assert wrong["fields"]["normalized_value"] == 21.1
+        source, = wrong["sources"]
+        assert source["status"] == "needs_review"
+        assert source["reasons"] == ["value_outside_source_blocks"]
+        assert source["checker_ok"] is None and not source["value_bboxes"]
+        assert wrong["issues"] and not any(issue["sources"] for issue in wrong["issues"])
+
+        repaired = store.get_card("solar", "DUMMY", "fallback")["sources"][0]
+        assert repaired["status"] == "verified" and repaired["block_id"] == "p3_x1"
+        chart = store.get_card("solar", "DUMMY", "chart")
+        assert chart["fields"]["normalized_value"] == 18.5
+        chart_source, = chart["sources"]
+        assert chart_source["status"] == "visual_only" and chart_source["method"] == "visual"
+        assert chart_source["block_id"] == "p3_f1" and chart_source["region"]
+        assert not chart_source["value_bboxes"]
+
+    out = tmp_path / "csv"
+    assert main(["export", "solar", str(tmp_path), str(out), "--db", str(db)]) == 0
+    rows = {row["result_id"]: row for row in _csv(out / "results.csv")}
+    assert rows["wrong"]["source_fragment"] == rows["chart"]["source_fragment"] == ""
+    assert "21.1" in rows["fallback"]["source_fragment"]
+
+
+@pytest.mark.parametrize("pce", ["15", "18"])
+def test_solar_validation_uses_extracted_measurement_power(tmp_path, monkeypatch, pce):
+    raw = document()
+    metrics = [("Voc", "1000", "mV"), ("Jsc", "20", "mA/cm2"),
+               ("FF", "75", "%"), ("PCE", pce, "%")]
+    fixture = answers()
+    fixture["measurements"]["Measurement"][0].update(light_intensity=1000, intensity_unit="W/m2")
+    raw["blocks"][3]["text_pdf"] += " Irradiance was 1000 W/m2."
+    results = []
+    for metric, value, unit in metrics:
+        block_id = f"p3_{metric}"
+        raw["blocks"].append(dict(block_id=block_id, kind="text", page=3, text=f"{metric} = {value} {unit}"))
+        results.append(dict(result_id=metric, metric_name=metric, raw_value=value, raw_unit=unit,
+                            device_id="DV1", measurement_id="MS1", aggregation="champion",
+                            result_origin="primary", provenance=proof(block_id)))
+    fixture["results"]["Result"] = results
+    pdf_path = tmp_path / "DUMMY.pdf"
+    _stage_fixture_pdf(raw, pdf_path, monkeypatch)
+    stages = adapter.build("solar", tmp_path, cache_dir=tmp_path / "cache", client=mock_client(fixture, []))
+
+    with Store(tmp_path / "results.sqlite") as store:
+        outcome = process_article(Article("solar", pdf_path), stages, store)
+        assert outcome.status == "ok", outcome
+        card = store.get_card("solar", "DUMMY", "Voc")
+        assert card["fields"]["raw_value"] == "1000"
+        assert card["fields"]["normalized_value"] == 1
+        issues = store.list_issues("solar", "DUMMY", check_name="solar.pce_consistency")
+        if pce == "15":
+            assert not issues
+        else:
+            issue, = issues
+            assert issue["status"] == "violation"
+            assert issue["details"]["expected_pce"] == 15
+            assert set(issue["record_ids"]) == {"Voc", "Jsc", "FF", "PCE"}
+            assert any("PCE = 18" in (source["fragment"] or "") for source in issue["sources"])
+
+
+@pytest.mark.parametrize("overlap", [32, 256])
+def test_rag_validation_uses_extracted_configuration_and_protocol(tmp_path, monkeypatch, overlap):
+    raw = dict(domain="rag", publication_id="DUMMY", parser_version="fixture-1", sha256="synthetic",
+               blocks=[dict(block_id="p1_x1", kind="text", page=1, section="Evaluation", text=(
+                   "We evaluate retrieval-augmented generation on a benchmark dataset. "
+                   "The system uses an embedding retriever. "
+                   f"Chunks use 256 words with an overlap of {overlap} words.")),
+                   dict(block_id="p1_x2", kind="text", page=1, section="Evaluation", text="Recall@5 is 75%.")])
+    fixture = {
+        "publication_datasets_tasks": {
+            "Publication": [dict(provenance=proof("p1_x1"))],
+            "Dataset": [dict(dataset_id="DS1", dataset_version="1", data_split="test", provenance=proof("p1_x1"))],
+            "Task": [dict(task_id="T1", provenance=proof("p1_x1"))],
+        },
+        "configurations": {"Configuration": [dict(config_id="C1", chunk_size=256, chunk_overlap=overlap,
+                                                  chunk_unit="words", provenance=proof("p1_x1"))]},
+        "experiments": {"Experiment": [dict(experiment_id="E1", evaluation_protocol="fixed test split",
+                                            provenance=proof("p1_x1"))]},
+        "results": {"Result": [dict(result_id="R1", experiment_id="E1", config_id="C1", dataset_id="DS1",
+                                    task_id="T1", raw_value="75", raw_unit="%", metric_name="Recall",
+                                    metric_k=5, metric_variant="document", result_origin="primary",
+                                    source_fragment="Recall@5 is 75%.", provenance=proof("p1_x2"))]},
+    }
+    pdf_path = tmp_path / "DUMMY.pdf"
+    _stage_fixture_pdf(raw, pdf_path, monkeypatch)
+    stages = adapter.build("rag", tmp_path, cache_dir=tmp_path / "cache", client=mock_client(fixture, []))
+    db = tmp_path / "results.sqlite"
+    with Store(db) as store:
+        outcome = process_article(Article("rag", pdf_path), stages, store)
+        assert outcome.status == "ok", outcome
+        card = store.get_card("rag", "DUMMY", "R1")
+        assert card["fields"]["normalized_value"] == 0.75
+        assert card["sources"][0]["status"] == "verified"
+        recall, = store.list_issues("rag", "DUMMY", check_name="rag.recall_monotonicity")
+        assert set(recall["details"]["missing_context"]) == {"query_set_id", "relevance_definition"}
+        issues = store.list_issues("rag", "DUMMY", check_name="rag.chunk_overlap")
+        if overlap == 32:
+            assert not issues
+        else:
+            issue, = issues
+            assert issue["status"] == "violation"
+            assert issue["details"]["configuration_id"] == "C1"
+            assert issue["record_ids"] == []
+    out = tmp_path / "csv"
+    assert main(["export", "rag", str(tmp_path), str(out), "--db", str(db)]) == 0
+    assert _csv(out / "configurations.csv")[0]["chunk_overlap"] == str(overlap)
+    if overlap == 256:
+        issue, = [row for row in _csv(out / "issues.csv") if row["check_name"] == "rag.chunk_overlap"]
+        assert "C1" in issue["description"]
 
 
 def test_review_status_blocks_export(tmp_path):

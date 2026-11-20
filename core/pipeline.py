@@ -60,12 +60,15 @@ def _check_source(source: Source, pages, blocks, owner):
         raise ValueError(f"{owner}: invalid source status at handoff")
     if source.method not in {None, "native", "ocr", "visual"}:
         raise ValueError(f"{owner}: invalid source method")
-    if source.page is None and source.status == "needs_review" and not source.bboxes:
+    boxes = (*source.bboxes, *source.value_bboxes)
+    if source.region is not None:
+        boxes += (source.region,)
+    if source.page is None and source.status == "needs_review" and not boxes:
         return
     if type(source.page) is not int or source.page not in pages:
         raise ValueError(f"{owner}: source page {source.page} is outside the PDF")
     if source.status == "verified":
-        if not (source.method and (source.bboxes or source.checker_ok is True)
+        if not (source.method and (source.bboxes or source.value_bboxes or source.checker_ok is True)
                 and (source.fragment or source.table or source.figure)):
             raise ValueError(f"{owner}: verified source requires a method, evidence and a locator")
         if source.checker_ok is False:
@@ -75,7 +78,9 @@ def _check_source(source: Source, pages, blocks, owner):
         if source.block_id is not None and blocks.get(source.block_id) != source.page:
             raise ValueError(f"{owner}: verified block ID must resolve to that page")
     page = pages[source.page]
-    for x0, y0, x1, y1 in source.bboxes:
+    if source.bbox_exact and (not source.bboxes or source.bbox_precision not in {"word", "line", "cell"}):
+        raise ValueError(f"{owner}: exact source needs quote coordinates and a known precision")
+    for x0, y0, x1, y1 in boxes:
         if not (0 <= x0 < x1 <= page.width and 0 <= y0 < y1 <= page.height):
             raise ValueError(f"{owner}: source box does not fit page {source.page}")
 

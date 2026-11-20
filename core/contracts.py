@@ -7,7 +7,7 @@ ALIASES = {
 }
 CONTEXT_FIELDS = {
     "device_id", "measurement_id", "material_id", "batch_id", "scan_direction",
-    "spectrum", "light_intensity", "temperature", "active_area", "area_unit",
+    "spectrum", "light_intensity", "intensity_unit", "temperature", "active_area", "area_unit",
     "area_definition", "certified", "measurement_type", "measurement_method",
     "architecture", "material_class", "device_type", "statistic", "task_id",
     "dataset_id", "dataset_version", "dataset_split", "protocol_id", "metric_variant",
@@ -132,6 +132,11 @@ class Source:
     bbox_source: str | None = None
     bbox_precision: str | None = None
     reasons: tuple[str, ...] = ()
+    engine: str | None = None
+    bbox_exact: bool = False
+    value_bboxes: tuple[Box, ...] = ()
+    region: Box | None = None
+    fragment_source: Literal["record", "suggested"] = "record"
 
 
 @dataclass(frozen=True)

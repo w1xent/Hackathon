@@ -768,6 +768,24 @@ class Extractor:
             return {**request, "_ground": review}
         return grounder.ground_record(request)
 
+    def _ground_marked_source(self, grounder, request, parser_sources):
+        review = self._ground_table(grounder, request, parser_sources)
+        if review.get("_suggested", {}).get("value_where") != "page_outside_block":
+            return review
+
+        for block_id in request["source_block_ids"][1:]:
+            candidate = self._ground_table(grounder, {**request, "source_block_ids": [block_id]}, parser_sources)
+            if (candidate["_ground"]["status"] == "verified"
+                    and candidate.get("_suggested", {}).get("value_where") != "page_outside_block"):
+                return candidate
+
+        ground = review["_ground"]
+        return {**review, "_ground": {
+            "status": "needs_review", "page": request["source_page"],
+            "region_block_id": ground.get("region_block_id"),
+            "reasons": [*ground.get("reasons", []), "value_outside_source_blocks"],
+        }}
+
     def _ground(self, parsed, document, result):
         if not parsed.get("pdf") or not Path(parsed["pdf"]).is_file():
             result.diagnostics.append(Diagnostic("ground", "pdf_unavailable", "The original PDF is unavailable."))
@@ -814,7 +832,7 @@ class Extractor:
                         "context": context,
                     }
                     try:
-                        review = self._ground_table(grounder, request, document.sources)
+                        review = self._ground_marked_source(grounder, request, document.sources)
                     except (OSError, ValueError):
                         review = {"_ground": {"status": "needs_review", "reasons": ["grounding_error"]}}
                 ground = review["_ground"]

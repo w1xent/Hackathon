@@ -76,15 +76,19 @@ def source_payload(ground: dict, rec: dict) -> dict:
     Расширение: checker_ok, engine, bbox_source, bbox_precision, bbox_exact, value_bboxes, region,
     reasons, fragment_source. Схема — docs/schemas/source_payload.schema.json."""
     g = ground or {}
-    rects = g.get("rects") or []
+    page = g.get("page") or (int(float(rec["source_page"])) if rec.get("source_page") else None)
+    rects = [rect for rect in g.get("rects") or [] if rect.get("page", page) == page]
+    value_rects = [rect for rect in g.get("value_rects") or [] if rect.get("page", page) == page]
+    region = g.get("region")
     status = g.get("status") or "needs_review"
     engine = g.get("engine") or None
-    method = "visual" if status == "visual_only" else "ocr" if engine in _OCR_ENGINES else "native"
+    method = ("visual" if status == "visual_only" or g.get("mode") == "visual" else
+              "ocr" if engine in _OCR_ENGINES or g.get("mode") == "ocr" else "native")
     precision = g.get("bbox_precision") if rects else None
     block_ids = _block_ids(rec)
     box = lambda r: [r["x0"], r["y0"], r["x1"], r["y1"]]
     return {
-        "page": g.get("page") or (int(float(rec["source_page"])) if rec.get("source_page") else None),
+        "page": page,
         "fragment": g.get("fragment") or rec.get("source_fragment") or None,
         "block_id": g.get("block_id") or g.get("region_block_id") or (block_ids[0] if block_ids else None),
         "bboxes": [box(r) for r in rects],
@@ -94,14 +98,15 @@ def source_payload(ground: dict, rec: dict) -> dict:
         "method": method,
         "status": status,
         "detail": "; ".join(g.get("reasons") or []) or None,
+        "field_name": rec.get("field_name") or None,
         # расширение роли 2
         "checker_ok": g.get("checker_ok"),
         "engine": engine,
         "bbox_source": g.get("bbox_source") if rects else None,
         "bbox_precision": precision,
         "bbox_exact": bool(rects) and precision not in (None, "approximate"),
-        "value_bboxes": [box(r) for r in g.get("value_rects") or []],
-        "region": box(g["region"]) if g.get("region") else None,
+        "value_bboxes": [box(r) for r in value_rects],
+        "region": box(region) if region and region.get("page", page) == page else None,
         "reasons": list(g.get("reasons") or []),
         "fragment_source": g.get("fragment_source") or "record",
     }
