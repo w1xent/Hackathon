@@ -2,9 +2,11 @@
 from copy import deepcopy
 from decimal import Decimal
 import math
+import re
 import pint
 from core.rules import metric_spec
 from core.contracts import adapt_record
+from core.numbers import parse_number
 
 UNITS = pint.UnitRegistry(non_int_type=Decimal)
 UNITS.define("token = [token]")
@@ -19,7 +21,10 @@ SCALE_UNITS = {"fraction": "dimensionless", "percent": "percent"}
 def unit_name(unit):
     if not isinstance(unit, str):
         return None
-    unit = unit.strip()
+    unit = unit.strip().replace('−', '-').replace('²', '^2')
+    unit = re.sub(r'\b(cm|mm|m)2\b', r'\1^2', unit)
+    unit = re.sub(r'\b(cm|mm|m)\s*-\s*2\b', r'\1^-2', unit)
+    unit = re.sub(r'\bs\s*-\s*1\b', 's^-1', unit)
     return ALIASES.get(unit, unit) or None
 
 
@@ -46,16 +51,20 @@ def normalize_record(record: dict, domain: str) -> dict:
     value = raw.get("value")
     if value is None or value == "":
         return finish("not_reported", "Числовое значение не сообщено; исходная запись сохранена.")
-    try:
-        number = float(value)
-    except (ValueError, TypeError, OverflowError):
-        return finish("invalid", "Значение не является одиночным числом; интервал или ± требует отдельной обработки.")
-    if isinstance(value, bool) or not math.isfinite(number):
-        return finish("invalid", "Требуется конечное число, не логическое значение.")
+    source_unit = unit_name(raw.get("unit"))
+    number, parsed_status, approximate, suffix = parse_number(value, record, source_unit)
+    out["value_approximate"] = approximate
+    if parsed_status != "parsed":
+        return finish(parsed_status, "Разделитель числа неоднозначен: нужны decimal_separator или согласованное metric_value с той же единицей." if parsed_status == "ambiguous" else
+                      "Значение не является одиночным конечным числом; интервалы и ± не угадываются.")
+    if suffix:
+        if source_unit not in {None, "percent"}:
+            return finish("ambiguous", "Знак % в числе противоречит исходной единице.")
+        source_unit = "percent"
     spec = metric_spec(record, domain)
     if spec is None:
         return finish("unsupported", "Метрика отсутствует в словаре: единица, шкала и пределы не предполагаются.")
-    source_unit = unit_name(raw.get("unit"))
+    out["canonical_metric"] = spec["name"]
     target_unit = spec.get("unit")
     scale = record.get("scale")
     evidence = record.get("scale_evidence") or {}
@@ -79,13 +88,13 @@ def normalize_record(record: dict, domain: str) -> dict:
             return finish("invalid", "Размер чанка требует token, word или character; проценты без определения не переводятся в длину.")
         target_unit = source_unit
     try:
-        quantity = UNITS.Quantity(Decimal(str(value)), source_unit).to(target_unit)
+        quantity = UNITS.Quantity(number, source_unit).to(target_unit)
     except (pint.PintError, ValueError, TypeError, AssertionError):
         return finish("invalid", f"Несовместимые или неизвестные единицы: {source_unit} → {target_unit}.")
     if not math.isfinite(float(quantity.magnitude)):
         return finish("invalid", "Преобразование не дало конечного числа.")
     out["normalized"] = {"value": float(quantity.magnitude), "unit": target_unit}
-    return finish("normalized", f"pint: {number:g} {source_unit} → {quantity.magnitude:g} {target_unit}; raw сохранён.")
+    return finish("normalized", ("Приближённое значение; " if approximate else "") + ("Разделитель согласован с decimal_separator/metric_value; " if "," in str(value) else "") + f"pint: {number:g} {source_unit} → {quantity.magnitude:g} {target_unit}; raw сохранён.")
 
 
 def normalize_records(records: list[dict], domain: str) -> list[dict]:
