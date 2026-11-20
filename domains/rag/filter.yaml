@@ -1,0 +1,30 @@
+domain: rag
+sections:
+  abstract: ['\babstract\b']
+  methods: ['\b(?:method(?:s|ology)?|approach|framework|system)\b']
+  results: ['\b(?:experiments?|evaluation|results?|discussion)\b']
+  background: ['\b(?:related work|background|literature review)\b']
+  references: ['\b(?:references|bibliography|literature cited)\b']
+preferred_sections: [abstract, methods, results]
+ignored_sections: [background, references]
+criteria:
+  - id: retrieval_augmented_generation
+    effect: positive
+    required: true
+    reason: Найдены признаки генерации с внешним поиском.
+    patterns:
+      - '\bretrieval[- ]augmented (?:text )?generation\b'
+      - '\b(?:we|our (?:method|system|approach))\b[^.!?;]{0,120}\b(?:retrieve[sd]?|retrieval)\b[^.!?;]{0,120}\b(?:generator|generate[sd]?|language model|llm)\b'
+  - id: empirical_evaluation
+    effect: positive
+    required: true
+    reason: Найдены признаки собственной экспериментальной оценки.
+    patterns:
+      - '\bwe (?:evaluate[ds]?|evaluated|tested|compare[ds]?|compared|benchmark(?:ed)?)\b'
+      - '\b(?:our (?:results|experiments|evaluation)|experimental results)\b'
+  - id: explicit_no_evaluation
+    effect: negative
+    conflicts_with: [empirical_evaluation]
+    reason: Авторы прямо указывают на отсутствие экспериментальной оценки.
+    patterns:
+      - '\b(?:we (?:do|did) not (?:run|conduct|perform) (?:any )?experiments|no (?:empirical|experimental) evaluation (?:was|is) (?:performed|conducted))\b'

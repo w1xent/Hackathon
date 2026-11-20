@@ -1,0 +1,49 @@
+max_input_bytes: 32000
+grounding_checker: nfkc
+prior_fields:
+  Publication: []
+  Dataset: [dataset_name, dataset_version, language, data_split]
+  Task: [task_type]
+  Configuration: [rag_variant, retrieval_method, retriever_model, embedding_model, generator_model, top_k, reranker_model, chunk_size, chunk_overlap, chunk_unit]
+  Experiment: [evaluation_protocol, baseline_name, sample_size]
+grounding_context:
+  Result: [metric_name, metric_variant, aggregation]
+  Dataset: [dataset_name, dataset_version, data_split]
+  Task: [task_type]
+  Configuration: [rag_variant, retriever_model, generator_model]
+  Experiment: [evaluation_protocol, baseline_name]
+forbidden_links:
+  Result: [result_origin, cited, [experiment_id, config_id, dataset_id, task_id]]
+passes:
+  - id: publication_datasets_tasks
+    prompt: publication_datasets_tasks.md
+    entities: [Publication, Dataset, Task]
+    sections: [abstract, 'data|task|benchmark|experiment|evaluat']
+    terms: ['\bdoi\b', 'dataset|corpus|benchmark|test set|split|question answering']
+    priority_table_terms: ['\bdataset\b|\bbenchmark\b']
+    table_boost: 8
+    kinds: [title, section_header, text, paragraph, table, caption, list_item]
+  - id: configurations
+    prompt: configurations.md
+    entities: [Configuration]
+    sections: ['method|system|framework|implementation|experiment']
+    terms: ['retriev|embed|rerank|generator', 'chunk|top[- ]?k|index|vector store|baseline']
+    table_boost: 8
+    kinds: [text, paragraph, table, caption, list_item]
+  - id: experiments
+    prompt: experiments.md
+    entities: [Experiment]
+    sections: ['experiment|evaluat|protocol|implementation|result']
+    terms: ['evaluat|benchmark|baseline|hardware|latency|tokens per query|sample size']
+    table_boost: 8
+    kinds: [text, paragraph, table, caption, list_item]
+  - id: results
+    prompt: results.md
+    entities: [Result]
+    sections: ['result|evaluat|experiment|ablation|abstract|conclusion']
+    terms: ['recall|precision|f1|mrr|ndcg|accuracy|exact match|rouge|bleu', 'performance|score|latency|baseline|table|ablation']
+    priority_table_terms: ['recall|precision|f1|mrr|ndcg|accuracy|performance|ablation']
+    table_boost: 12
+    part_input_bytes: 24000
+    part_prior_entities: [Dataset, Task, Configuration, Experiment]
+    kinds: [text, paragraph, table, caption, picture, chart, list_item]
