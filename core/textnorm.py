@@ -10,7 +10,8 @@ import re
 import unicodedata
 
 SOFT_HYPHEN = "­"
-_HYPHEN_BREAK = re.compile(r"(\w)-[ \t]*\r?\n\s*(\w)")
+# Буквально как norm() в tools/check_submission.py (тест tests/test_checker_parity.py)
+_HYPHEN_BREAK = re.compile(r"(?<=\w)-\s*\r?\n\s*(?=\w)")
 _WS = re.compile(r"\s+")
 
 
@@ -22,7 +23,7 @@ def norm_text(s: str, *, join_hyphens: bool = True) -> str:
     """Нормализованная форма для буквального сравнения цитаты с текстом страницы."""
     s = nfkc(s)
     if join_hyphens:
-        s = _HYPHEN_BREAK.sub(r"\1\2", s)
+        s = _HYPHEN_BREAK.sub("", s)
     return _WS.sub(" ", s).strip()
 
 

@@ -225,7 +225,7 @@ def main(argv=None) -> int:
                                      "status": g["status"], "mode": g["mode"], "reasons": g["reasons"],
                                      "located": bool(g["rects"]), "value_in_fragment": g["value_in_fragment"]})
                 hard = [x for x in g["reasons"] if x in ("fragment_not_found", "wrong_page", "ambiguous_location",
-                                                          "value_not_found", "pypdf_only")]
+                                                          "value_not_found", "checker_mismatch")]
                 if hard and pid not in scans:
                     P.add(name, pid, row[k], hard[0],
                           f"p{page} {kind}: {frag[:60]!r}" + (f" found_pages={g['found_pages']}" if g["found_pages"] else ""))

@@ -40,7 +40,8 @@ REASONS = {
     "wrong_page": "фрагмент найден на другой странице",
     "ocr_unverified": "цитата не совпала буквально с OCR-текстом",
     "ocr_fuzzy_match": "цитата найдена в OCR-тексте только приблизительно",
-    "pypdf_only": "фрагмент найден только pypdf, координат нет",
+    "checker_text_only": "цитата есть в тексте чекера, координаты найдены поиском PyMuPDF",
+    "checker_mismatch": "наш индекс нашёл цитату, а текст чекера — нет (не будет засчитана)",
     "ambiguous_location": "фрагмент встречается на странице несколько раз",
     "value_not_in_fragment": "числа нет во фрагменте, найдено только на странице",
     "value_not_found": "числа нет ни во фрагменте, ни на странице",
@@ -66,6 +67,7 @@ class GroundResult:
     engine: str = ""  # pymupdf | pypdf | ocr
     score: float | None = None  # для приблизительного OCR-совпадения
     region: dict | None = None  # область блока (таблица, рисунок, ячейка), если передана
+    checker_ok: bool | None = None  # найдёт ли цитату tools/check_submission.py (None — OCR-страница)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -108,9 +110,28 @@ class PdfDoc:
         except Exception:
             return []
 
-    def pypdf_has(self, page: int, fragment: str) -> bool:
-        pages = self._pypdf_pages
-        return 0 < page <= len(pages) and norm_text(fragment) in pages[page - 1]
+    @cached_property
+    def _mupdf_pages(self) -> list[str]:
+        return [norm_text(p.get_text() or "") for p in self.doc]
+
+    def checker_engines(self, page: int, fragment: str) -> list[str]:
+        """Какие движки проверяющего скрипта найдут цитату на странице буквально
+        (тот же текст и та же нормализация, что в tools/check_submission.py)."""
+        f = norm_text(fragment)
+        out = []
+        for name, pages in (("pymupdf", self._mupdf_pages), ("pypdf", self._pypdf_pages)):
+            if f and 0 < page <= len(pages) and f in pages[page - 1]:
+                out.append(name)
+        return out
+
+    def search_rects(self, page: int, fragment: str) -> list[Rect]:
+        """Запасной путь к координатам: поиск PyMuPDF по строкам фрагмента."""
+        p = self.doc[page - 1]
+        rects: list[Rect] = []
+        for line in filter(None, (norm_text(x) for x in fragment.splitlines())):
+            for q in p.search_for(line)[:1]:
+                rects.append(Rect(page, q.x0, q.y0, q.x1, q.y1))
+        return rects
 
     def close(self) -> None:
         self.doc.close()
@@ -189,16 +210,24 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
             res.reasons.append("ocr_unverified")
             _fuzzy_ocr(pt, fragment, res)
             return res
-        if doc.pypdf_has(page, fragment):
-            res.engine = "pypdf"
-            res.reasons.append("pypdf_only")
+        engines = doc.checker_engines(page, fragment)
+        if engines:  # чекер цитату найдёт, но наш индекс слов разошёлся (диакритика, служебные символы)
+            res.engine, res.checker_ok = engines[0] + "_text", True
+            res.rects = [r.as_dict() for r in doc.search_rects(page, fragment)]
+            res.reasons.append("checker_text_only" if res.rects else "no_bbox")
             return res
+        res.checker_ok = False
         if search_other_pages:
             res.found_pages = [p for p in range(1, doc.page_count + 1)
                                if p != page and (t := doc.page_text(p)) is not None and t.find(fragment, 1)]
         res.reasons.append("wrong_page" if res.found_pages else "fragment_not_found")
         return res
 
+    checker_ok: bool | None = None  # для OCR-страниц чекер использует Tesseract: заранее неизвестно
+    if engine != "ocr":
+        checker_ok = bool(doc.checker_engines(page, fragment))
+        if not checker_ok:
+            reasons.append("checker_mismatch")
     total = len(matches)
     matches = _pick(pt, matches, hint, vf)
     if len(matches) > 1:
@@ -250,6 +279,7 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
         value_rects=[r.as_dict() for r in pt.rects(vids[:50])],
         candidates=total, value_in_fragment=value_in_frag, value_where=value_where,
         value_match=value_match, engine=engine, region=hint.as_dict() if hint else None,
+        checker_ok=checker_ok,
     )
 
 
