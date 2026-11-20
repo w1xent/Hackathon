@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Iterable, Literal
 
-from .textnorm import nfkc, norm_text
+from .textnorm import loose_key, nfkc, norm_text
 
 Source = Literal["pdf", "ocr"]
 
@@ -90,6 +90,17 @@ class PageText:
     def _index(self, hyphen_mode: str) -> _Index:
         if hyphen_mode in self._idx:
             return self._idx[hyphen_mode]
+        if hyphen_mode == "loose":  # только [a-z0-9.%], с отображением на слова
+            base = self._index("join")
+            chars, c2w = [], []
+            for ch, w in zip(base.text, base.char2word):
+                k = loose_key(ch)
+                if k and w >= 0:
+                    chars.append(k)
+                    c2w.extend([w] * len(k))
+            idx = _Index("".join(chars), c2w)
+            self._idx["loose"] = idx
+            return idx
         parts: list[str] = []
         c2w: list[int] = []
         prev: Word | None = None
@@ -119,12 +130,21 @@ class PageText:
         return self._index(hyphen_mode).text
 
     # ------------------------------------------------------------ поиск
-    def find(self, fragment: str, max_hits: int = 200) -> list[Match]:
-        """Все буквальные вхождения нормализованной цитаты на странице."""
+    def find(self, fragment: str, max_hits: int = 200, loose: bool = True) -> list[Match]:
+        """Все вхождения цитаты на странице: буквально после нормализации, а если
+        их нет — в мягкой форме (без пробелов, знаков и регистра)."""
+        out = self._find(fragment, max_hits, ("join", "keep"))
+        if not out and loose:
+            out = self._find(fragment, max_hits, ("loose",))
+        return out
+
+    def _find(self, fragment: str, max_hits: int, modes: tuple[str, ...]) -> list[Match]:
         out: list[Match] = []
         seen: set[tuple[int, ...]] = set()
-        for mode, frag in (("join", norm_text(fragment, join_hyphens=True)),
-                           ("keep", norm_text(fragment, join_hyphens=False))):
+        forms = {"join": lambda f: norm_text(f, join_hyphens=True),
+                 "keep": lambda f: norm_text(f, join_hyphens=False),
+                 "loose": loose_key}
+        for mode, frag in ((m, forms[m](fragment)) for m in modes):
             if not frag:
                 continue
             idx = self._index(mode)
@@ -144,6 +164,8 @@ class PageText:
         return out
 
     def match_text(self, m: Match) -> str:
+        if m.hyphen_mode == "loose":
+            return " ".join(nfkc(self.words[i].text) for i in m.word_ids)
         return self._index(m.hyphen_mode).text[m.start:m.end]
 
     # ------------------------------------------------------------ прямоугольники

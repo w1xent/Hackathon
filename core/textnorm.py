@@ -27,6 +27,16 @@ def norm_text(s: str, *, join_hyphens: bool = True) -> str:
     return _WS.sub(" ", s).strip()
 
 
+_LOOSE_DROP = re.compile(r"[^a-z0-9.%]+")
+
+
+def loose_key(s: str) -> str:
+    """Мягкая форма: нижний регистр, только буквы a-z, цифры, точка и %.
+    Повторяет norm() из tools/check_submission.py предметной области 1 (Solar)."""
+    s = nfkc(s).replace("−", "-").replace("–", "-")
+    return _LOOSE_DROP.sub("", s.lower())
+
+
 # ---------------------------------------------------------------- числа
 
 MINUS_CHARS = "-−–‒‐"  # дефис, минус, en dash, figure dash, hyphen

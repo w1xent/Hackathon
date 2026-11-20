@@ -25,7 +25,45 @@ import pymupdf
 logging.getLogger("pypdf").setLevel(logging.ERROR)
 
 from .pdftext import Match, PageText, Rect, union
-from .textnorm import main_number, nfkc, norm_text, number_regex, numeric_tokens, to_float
+import re
+
+from .textnorm import loose_key, main_number, nfkc, norm_text, number_regex, numeric_tokens, to_float
+
+# Профили проверяющих скриптов организаторов (у каждого комплекта свой):
+#   nfkc  - pypdf или PyMuPDF, NFKC + пробелы + перенос через дефис (комплект RAG);
+#   alnum - только pypdf, нижний регистр и символы [a-z0-9.%] (комплект Solar);
+#           цитаты, начинающиеся с Table/Supplementary, этот скрипт не проверяет.
+CHECKER_PROFILES = ("nfkc", "alnum")
+
+# Локатор таблицы вместо цитаты: «Table 2, строка [24]», «Table 3, столбец 40Ge»,
+# «Table 2, столбец PCE(AVG), Spiro-OMeTAD», «Table 1, row pristine (комментарий)»
+LOCATOR_RE = re.compile(
+    r"^\s*(?:Table|TABLE|Tab\.)\s*([A-Z]?\d+[a-z]?|[IVXLC]+)\s*[,;:]\s*"
+    r"(?=(?:строка|строки|row|столбец|column|col\.)\b)(.+?)\s*$", re.I)
+_LOC_PART = re.compile(r"^(строка|строки|row|столбец|column|col\.)\s+(.+)$", re.I)
+
+
+def parse_locator(fragment: str) -> dict | None:
+    """«Table 2, строка X» -> {"table": "Table 2", "row": "X", "col": None}."""
+    m = LOCATOR_RE.match(fragment or "")
+    if not m:
+        return None
+    rest = re.sub(r"\([^)]*[А-Яа-яЁё][^)]*\)", " ", m.group(2))  # комментарии на русском в скобках
+    spec = {"table": f"Table {m.group(1)}", "row": None, "col": None}
+    last = None
+    for part in (x.strip() for x in rest.split(",")):
+        if not part:
+            continue
+        pm = _LOC_PART.match(part)
+        if pm:
+            last = "col" if pm.group(1).lower().startswith(("стол", "col")) else "row"
+            spec[last] = pm.group(2).strip()
+        elif last == "col" and spec["row"] is None:
+            spec["row"] = part  # «столбец PCE(AVG), Spiro-OMeTAD»: после столбца — метка строки
+        elif last:
+            spec[last] = f"{spec[last]}, {part}"
+    return spec
+SUPPLEMENTARY_RE = re.compile(r"^\s*(Supplementary|SI\b|Supporting)", re.I)
 
 Status = Literal["verified", "needs_review"]
 Mode = Literal["text", "table", "ocr", "visual", "none"]
@@ -40,6 +78,10 @@ REASONS = {
     "wrong_page": "фрагмент найден на другой странице",
     "ocr_unverified": "цитата не совпала буквально с OCR-текстом",
     "ocr_fuzzy_match": "цитата найдена в OCR-тексте только приблизительно",
+    "table_not_found": "таблица из локатора не найдена в разборе страницы",
+    "row_not_found": "метка строки из локатора не найдена в таблице",
+    "column_not_found": "метка столбца из локатора не найдена в таблице",
+    "supplementary_reference": "ссылка на supplementary: в PDF статьи значения нет",
     "checker_text_only": "цитата есть в тексте чекера, координаты найдены поиском PyMuPDF",
     "checker_mismatch": "наш индекс нашёл цитату, а текст чекера — нет (не будет засчитана)",
     "ambiguous_location": "фрагмент встречается на странице несколько раз",
@@ -68,6 +110,7 @@ class GroundResult:
     score: float | None = None  # для приблизительного OCR-совпадения
     region: dict | None = None  # область блока (таблица, рисунок, ячейка), если передана
     checker_ok: bool | None = None  # найдёт ли цитату tools/check_submission.py (None — OCR-страница)
+    block_id: str | None = None  # ячейка таблицы, в которой найдено число (для локаторов)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -80,7 +123,10 @@ class PdfDoc:
     {page: {"width":..,"height":..,"words":[{x0,y0,x1,y1,text,line}]}}.
     """
 
-    def __init__(self, path: str | Path, ocr_pages: dict[int, dict] | None = None):
+    def __init__(self, path: str | Path, ocr_pages: dict[int, dict] | None = None, checker: str = "nfkc"):
+        if checker not in CHECKER_PROFILES:
+            raise ValueError(f"checker: {checker} not in {CHECKER_PROFILES}")
+        self.checker = checker
         self.path = Path(path)
         self.doc = pymupdf.open(self.path)
         self.ocr_pages = ocr_pages or {}
@@ -111,12 +157,24 @@ class PdfDoc:
             return []
 
     @cached_property
+    def _pypdf_loose(self) -> list[str]:
+        try:
+            import pypdf
+            return [loose_key(p.extract_text() or "") for p in pypdf.PdfReader(self.path).pages]
+        except Exception:
+            return []
+
+    @cached_property
     def _mupdf_pages(self) -> list[str]:
         return [norm_text(p.get_text() or "") for p in self.doc]
 
     def checker_engines(self, page: int, fragment: str) -> list[str]:
         """Какие движки проверяющего скрипта найдут цитату на странице буквально
         (тот же текст и та же нормализация, что в tools/check_submission.py)."""
+        if self.checker == "alnum":
+            f = loose_key(fragment)
+            pages = self._pypdf_loose
+            return ["pypdf"] if f and 0 < page <= len(pages) and f in pages[page - 1] else []
         f = norm_text(fragment)
         out = []
         for name, pages in (("pymupdf", self._mupdf_pages), ("pypdf", self._pypdf_pages)):
@@ -185,10 +243,11 @@ class ValueFinder:
 
 
 def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, *,
-           kind: Kind | None = None, hint: Rect | None = None,
+           kind: Kind | None = None, hint: Rect | None = None, table: dict | None = None,
            search_other_pages: bool = True) -> GroundResult:
     """Привязка одной записи. `hint` — область блока из разбора (таблица, ячейка,
-    абзац): в ней выбираем вхождение фрагмента и ищем число, если его нет во фрагменте."""
+    абзац): в ней выбираем вхождение фрагмента и ищем число, если его нет во фрагменте.
+    `table` — блок таблицы из разбора (с ячейками) для локаторов «Table N, строка X»."""
     reasons: list[str] = []
     is_figure = kind == "figure"
     vf = ValueFinder(raw_value)
@@ -198,10 +257,21 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
     if not norm_text(fragment or ""):
         return GroundResult("needs_review", "none", ["fragment_empty"], page)
 
+    if SUPPLEMENTARY_RE.match(fragment):
+        return GroundResult("needs_review", "none", ["supplementary_reference"], page)
+
     pt = doc.page_text(page)
     if pt is None:
         return GroundResult("needs_review", "visual", ["no_text_layer"], page)
     engine = "ocr" if pt.source == "ocr" else "pymupdf"
+
+    spec = parse_locator(fragment)
+    if spec:
+        if table and table.get("cells"):
+            return _ground_grid(pt, page, spec, vf, table, engine)
+        if spec["row"]:
+            return _ground_locator(pt, page, spec["row"], vf, hint, engine)
+        return GroundResult("needs_review", "table", ["table_not_found"], page, engine=engine)
 
     matches = pt.find(fragment)
     if not matches:
@@ -281,6 +351,149 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
         value_match=value_match, engine=engine, region=hint.as_dict() if hint else None,
         checker_ok=checker_ok,
     )
+
+
+def _ground_locator(pt: PageText, page: int, row_label: str, vf: "ValueFinder",
+                    hint: Rect | None, engine: str) -> GroundResult:
+    """«Table N, строка X»: таблица - область `hint`, в ней метка строки X,
+    число ищем в той же визуальной строке таблицы. Чекер такие локаторы не проверяет."""
+    res = GroundResult("needs_review", "ocr" if engine == "ocr" else "table", [], page, engine=engine,
+                       region=hint.as_dict() if hint else None)
+    if hint is None:
+        res.reasons.append("table_not_found")
+        return res
+    rows = [m for m in pt.find(row_label) if any(r.intersects(hint, 2.0) for r in pt.rects(m.word_ids))]
+    res.candidates = len(rows)
+    if not rows:
+        res.reasons.append("row_not_found")
+        return res
+    in_table = pt.words_in(hint)
+    found = []  # (строка, слова числа, как совпало)
+    for m in rows:
+        band = pt.rects(m.word_ids)
+        y0, y1 = min(r.y0 for r in band), max(r.y1 for r in band)
+        same_row = [i for i in in_table if pt.words[i].y0 < y1 - 1 and pt.words[i].y1 > y0 + 1]
+        if vf:
+            ids, how = vf.words(pt, same_row)
+            if ids:
+                found.append((m, ids, how))
+        else:
+            found.append((m, [], None))
+    best = found[0] if found else (rows[0], [], None)
+    res.rects = [r.as_dict() for r in pt.rects(best[0].word_ids)]
+    res.value_rects = [r.as_dict() for r in pt.rects(best[1])]
+    res.value_where = "row" if best[1] else None
+    res.value_match = best[2]
+    res.value_in_fragment = False
+    if vf and not found:
+        ids, _ = vf.words(pt, in_table)
+        res.reasons.append("value_not_in_fragment" if ids else "value_not_found")
+    elif len(found) > 1 or (best[1] and len({pt.words[i].line for i in best[1]}) > 1):
+        res.reasons.append("ambiguous_value")
+    res.status = "needs_review" if res.reasons else "verified"
+    return res
+
+
+def _covering(cells: list[dict], axis: str, i: int) -> list[dict]:
+    span = "row_span" if axis == "row" else "col_span"
+    return [c for c in cells if c[axis] <= i < c[axis] + max(1, c.get(span) or 1)]
+
+
+def _cell_text(c: dict) -> str:
+    return c.get("text_pdf") or c.get("text") or ""
+
+
+def _filled_row_labels(cells: list[dict]) -> dict[int, dict[int, str]]:
+    """Пустая ячейка под текстовой меткой наследует её: Docling не всегда объединяет
+    ячейку «Spiro-OMeTAD» на строки Forward/Reverse. Числа вниз не протягиваются."""
+    grid: dict[tuple[int, int], str] = {}
+    for c in cells:
+        for r in range(c["row"], c["row"] + max(1, c["row_span"])):
+            for k in range(c["col"], c["col"] + max(1, c["col_span"])):
+                grid[(r, k)] = _cell_text(c)
+    if not grid:
+        return {}
+    n_rows = max(r for r, _ in grid) + 1
+    n_cols = max(k for _, k in grid) + 1
+    out: dict[int, dict[int, str]] = {}
+    for k in range(n_cols):
+        carry = None
+        for r in range(n_rows):
+            t = grid.get((r, k), "").strip()
+            if t:
+                carry = t if re.search(r"[A-Za-zА-Яа-я]{2,}", t) and not numeric_tokens(t) == [t] else None
+            elif carry:
+                out.setdefault(r, {})[k] = carry
+    return out
+
+
+def _label_hits(cells: list[dict], axis: str, label: str, n: int, header_only: bool) -> list[int]:
+    """Индексы строк/столбцов, чьи ячейки содержат метку. Сначала точное совпадение
+    ячейки, затем вхождение метки в склейку ячеек строки (объединённые ячейки учтены)."""
+    want = loose_key(label)
+    if not want:
+        return []
+    filled = _filled_row_labels(cells) if axis == "row" else {}
+    exact, contains = [], []
+    for i in range(n):
+        cov = [c for c in _covering(cells, axis, i) if c["header"] or not header_only or axis == "row"]
+        keys = [loose_key(_cell_text(c)) for c in sorted(cov, key=lambda c: (c["row"], c["col"]))]
+        if axis == "row":  # метки, протянутые сверху (необъединённая «объединённая» ячейка)
+            keys = [loose_key(t) for _, t in sorted(filled.get(i, {}).items())] + keys
+        if want in keys:
+            exact.append(i)
+        elif want in "".join(keys):
+            contains.append(i)
+    return exact or contains
+
+
+def _ground_grid(pt: PageText, page: int, spec: dict, vf: "ValueFinder", table: dict,
+                 engine: str) -> GroundResult:
+    """Локатор по сетке ячеек Docling: строка и столбец по тексту ячеек, число — на пересечении."""
+    cells = table["cells"]
+    bbox = table["bbox"]
+    res = GroundResult("needs_review", "ocr" if engine == "ocr" else "table", [], page, engine=engine,
+                       region=Rect(page, *bbox).as_dict())
+    n_rows = max([c["row"] + max(1, c["row_span"]) for c in cells] + [table.get("n_rows") or 0])
+    n_cols = max([c["col"] + max(1, c["col_span"]) for c in cells] + [table.get("n_cols") or 0])
+    rows = _label_hits(cells, "row", spec["row"], n_rows, False) if spec["row"] else list(range(n_rows))
+    cols = _label_hits(cells, "col", spec["col"], n_cols, True) if spec["col"] else list(range(n_cols))
+    if spec["col"] and not cols:  # заголовок не помечен как header — ищем по всем ячейкам столбца
+        cols = _label_hits(cells, "col", spec["col"], n_cols, False)
+    if spec["row"] and not rows:
+        res.reasons.append("row_not_found")
+        return res
+    if spec["col"] and not cols:
+        res.reasons.append("column_not_found")
+        return res
+    rows_s, cols_s = set(rows), set(cols)
+    cand = [c for c in cells if not c["header"] and c.get("bbox")
+            and rows_s & set(range(c["row"], c["row"] + max(1, c["row_span"])))
+            and cols_s & set(range(c["col"], c["col"] + max(1, c["col_span"])))]
+    hits = [c for c in cand if vf and vf.in_text(_cell_text(c))] if vf else []
+    res.candidates = len(hits)
+    label_cells = [c for c in cells if c.get("bbox") and (
+        (spec["row"] and c["row"] in rows_s and loose_key(spec["row"]) in loose_key(_cell_text(c))) or
+        (spec["col"] and c["col"] in cols_s and loose_key(spec["col"]) in loose_key(_cell_text(c))))]
+    res.rects = [Rect(page, *c["bbox"]).as_dict() for c in label_cells[:6]]
+    if not vf:
+        res.status = "verified" if res.rects else "needs_review"
+        return res
+    if not hits:
+        ids, _ = vf.words(pt, pt.words_in(Rect(page, *bbox)))
+        res.reasons.append("value_not_in_fragment" if ids else "value_not_found")
+        return res
+    if len(hits) > 1:
+        res.reasons.append("ambiguous_value")
+    cell = hits[0]
+    ids, how = vf.words(pt, pt.words_in(Rect(page, *cell["bbox"]), pad=-1.0))
+    res.value_rects = [r.as_dict() for r in pt.rects(ids)] or [Rect(page, *cell["bbox"]).as_dict()]
+    res.value_where, res.value_match, res.value_in_fragment = "cell", how or "literal", False
+    res.block_id = cell.get("cell_id")
+    if not res.rects:
+        res.rects = [Rect(page, *cell["bbox"]).as_dict()]
+    res.status = "needs_review" if res.reasons else "verified"
+    return res
 
 
 def _fuzzy_ocr(pt: PageText, fragment: str, res: GroundResult, threshold: float = 85.0) -> None:

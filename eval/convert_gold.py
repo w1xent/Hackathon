@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from core.ground import REASONS, PdfDoc, ground
+from core.ground import REASONS, PdfDoc, ground, parse_locator
 from core.parse import find_labeled, load_parsed, ocr_pages_of
 from core.pdftext import Rect
 
@@ -70,27 +70,41 @@ def sha256(p: Path) -> str:
     return h.hexdigest()
 
 
-def region_hint(parsed: dict | None, row: dict, kind: str) -> tuple[Rect | None, str | None]:
-    """Область таблицы или рисунка по метке из эталона ('Table 3' на странице N)."""
+def region_hint(parsed: dict | None, row: dict, kind: str) -> tuple[Rect | None, str | None, dict | None]:
+    """Область таблицы или рисунка по метке из эталона ('Table 3' на странице N).
+    Для локатора «Table 2, строка X» метка берётся и из самого фрагмента."""
     if not parsed:
-        return None, None
-    page = int(row["source_page"])
+        return None, None, None
+    page = int(float(row["source_page"]))
     label = row.get("source_table") if kind == "table" else row.get("source_figure") if kind == "figure" else None
-    if not label:
-        return None, None
-    for lab in label.split(";"):
-        b = find_labeled(parsed, page, lab.strip(), "t" if kind == "table" else "f")
+    spec = parse_locator(row.get("source_fragment") or "")
+    labels = [x.strip() for x in (label or "").split(";") if x.strip()]
+    if spec and spec["table"] not in labels:
+        labels.append(spec["table"])
+    letter = "f" if kind == "figure" and not spec else "t"
+    for lab in labels:
+        b = find_labeled(parsed, page, lab, letter)
         if b:
-            return Rect(page, *b["bbox"]), b["block_id"]
-    return None, None
+            return Rect(page, *b["bbox"]), b["block_id"], b if letter == "t" else None
+    return None, None, None
 
 
 def kind_of(row: dict) -> str:
-    if row.get("source_figure"):
-        return "figure"
+    # таблица важнее рисунка: если значение есть и в таблице, проверяем по тексту таблицы
     if row.get("source_table"):
         return "table"
+    if row.get("source_figure"):
+        return "figure"
     return "text"
+
+
+def fk_target(col: str, key2table: dict[str, str]) -> str | None:
+    """Ссылка по имени колонки: точное совпадение с ключом или суффикс
+    (absorber_material_id -> material_id -> materials)."""
+    if col in key2table:
+        return key2table[col]
+    hits = [k for k in key2table if col.endswith("_" + k)]
+    return key2table[max(hits, key=len)] if hits else None
 
 
 class Problems:
@@ -108,8 +122,11 @@ def main(argv=None) -> int:
     ap.add_argument("--domain", required=True, help="solar | rag")
     ap.add_argument("--out", type=Path, help="куда писать (по умолчанию data/gold/<domain>/<set>)")
     ap.add_argument("--no-ground", action="store_true", help="не привязывать цитаты к PDF")
+    ap.add_argument("--checker", choices=["nfkc", "alnum"],
+                    help="профиль проверяющего скрипта комплекта (по умолчанию: rag -> nfkc, solar -> alnum)")
     args = ap.parse_args(argv)
 
+    checker = args.checker or {"solar": "alnum"}.get(args.domain, "nfkc")
     pdf_dir = args.pack / args.set
     gold_dir = args.pack / f"{args.set}_gold"
     out = args.out or Path("data/gold") / args.domain / args.set
@@ -166,11 +183,11 @@ def main(argv=None) -> int:
         for col in df.columns:
             if col in NOT_FK or col == k or col == "publication_id":
                 continue
-            target = key2table.get(col) or (name if col == "duplicate_of" else None)
+            target = fk_target(col, key2table) or (name if col == "duplicate_of" else None)
             if target is None and col != "record_ids":
                 continue
             for _, r in df[df[col] != ""].iterrows():
-                for ref in r[col].split(LIST_SEP) if col == "record_ids" else [r[col]]:
+                for ref in r[col].split(LIST_SEP):  # в Solar measurements.device_id бывает списком
                     ref = ref.strip()
                     ok = (r.publication_id, ref) in (all_keys if col == "record_ids" else index[target])
                     if not ok:
@@ -210,12 +227,13 @@ def main(argv=None) -> int:
                 kind = kind_of(row)
                 if pid not in parsed_cache:
                     parsed_cache[pid] = load_parsed(args.domain, args.set, pid)
-                hint, hint_id = region_hint(parsed_cache[pid], row, kind)
+                hint, hint_id, tblock = region_hint(parsed_cache[pid], row, kind)
                 mk = (pid, page, frag, row.get("raw_value", ""), kind, hint_id)
                 if mk not in memo:
                     if pid not in docs:
-                        docs[pid] = PdfDoc(pdfs[pid], ocr_pages_of(parsed_cache[pid]))
-                    g = ground(docs[pid], int(page), frag, row.get("raw_value") or None, kind=kind, hint=hint).to_dict()
+                        docs[pid] = PdfDoc(pdfs[pid], ocr_pages_of(parsed_cache[pid]), checker=checker)
+                    g = ground(docs[pid], int(float(page)), frag, row.get("raw_value") or None, kind=kind,
+                               hint=hint, table=tblock).to_dict()
                     g["region_block_id"] = hint_id
                     memo[mk] = g
                 g = memo[mk]
@@ -225,7 +243,8 @@ def main(argv=None) -> int:
                                      "status": g["status"], "mode": g["mode"], "reasons": g["reasons"],
                                      "located": bool(g["rects"]), "value_in_fragment": g["value_in_fragment"]})
                 hard = [x for x in g["reasons"] if x in ("fragment_not_found", "wrong_page", "ambiguous_location",
-                                                          "value_not_found", "checker_mismatch")]
+                                                          "value_not_found", "checker_mismatch",
+                                                          "table_not_found", "row_not_found", "column_not_found")]
                 if hard and pid not in scans:
                     P.add(name, pid, row[k], hard[0],
                           f"p{page} {kind}: {frag[:60]!r}" + (f" found_pages={g['found_pages']}" if g["found_pages"] else ""))

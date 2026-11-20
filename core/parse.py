@@ -45,6 +45,14 @@ KIND_LETTER = {
 _LABEL_RE = re.compile(r"^\s*((?:Table|Tab\.|Figure|Fig\.|Таблица|Рис\.?|Рисунок)\s*(?:[A-Z]?\d+[a-z]?|[IVXLC]+\b))", re.I)
 
 
+_SPACED = re.compile(r"\b(?:[A-Za-z] ){2,}[A-Za-z]\b")
+
+
+def unspace_caps(text: str) -> str:
+    """«T A B L E 1» (набор вразрядку) -> «TABLE 1»."""
+    return _SPACED.sub(lambda m: m.group(0).replace(" ", ""), text or "")
+
+
 def parser_version() -> str:
     return f"viniti-parse/{PARSER_SCHEMA}+docling/{version('docling')}+pymupdf/{version('pymupdf')}"
 
@@ -185,10 +193,10 @@ def parse_pdf(path: Path, *, domain: str, set_name: str, ocr: str = "auto") -> d
             caps = [c.cref for c in getattr(item, "captions", [])]
             block["caption_refs"] = caps
             cap_text = item.caption_text(ddoc) if caps else ""
-            m = _LABEL_RE.match(cap_text or "")
+            m = _LABEL_RE.match(unspace_caps(cap_text))
             block["label"] = m.group(1) if m else None
         if letter == "c":
-            m = _LABEL_RE.match(block["text"])
+            m = _LABEL_RE.match(unspace_caps(block["text"]))
             block["label"] = m.group(1) if m else None
         if letter == "t":
             data = item.data
@@ -287,7 +295,7 @@ def find_labeled(parsed: dict, page: int, label: str, letter: str) -> dict | Non
             s.replace("fig", "figure", 1) if s.startswith("fig") and not s.startswith("figure") else s
 
     def label_of(text):
-        m = _LABEL_RE.match(text or "")
+        m = _LABEL_RE.match(unspace_caps(text))
         return norm(m.group(1)) if m else None
 
     want = norm(label)
@@ -300,10 +308,14 @@ def find_labeled(parsed: dict, page: int, label: str, letter: str) -> dict | Non
         if want in labels:
             return b
     # 2) подпись не связана: берём ближайший по вертикали блок нужного типа
-    caps = [b for b in on_page if label_of(b["text"]) == want and b["kind"] in ("caption", "text")]
+    caps = [b for b in on_page if label_of(b["text"]) == want and b["kind"] in ("caption", "text", "section_header")]
     if caps and targets:
         cy = (caps[0]["bbox"][1] + caps[0]["bbox"][3]) / 2
         return min(targets, key=lambda b: min(abs(b["bbox"][1] - cy), abs(b["bbox"][3] - cy)))
+    # 3) на странице ровно одна таблица/рисунок без собственной метки — считаем, что это она
+    unlabeled = [b for b in targets if not b.get("label") and not b.get("caption_ids")]
+    if len(targets) == 1 and unlabeled:
+        return targets[0]
     return None
 
 
