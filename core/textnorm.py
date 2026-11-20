@@ -37,6 +37,17 @@ def loose_key(s: str) -> str:
     return _LOOSE_DROP.sub("", s.lower())
 
 
+_ALNUM_DROP = re.compile(r"[^a-z0-9.%]+")
+
+
+def alnum_checker_norm(s: str) -> str:
+    """Буквальная копия norm() из tools/check_submission.py комплекта Solar — только для решения
+    «засчитает ли чекер». Без NFKC: «R²» даёт «r», а не «r2» (в отличие от loose_key)."""
+    s = (s.replace("ﬁ", "fi").replace("ﬂ", "fl").replace("ﬀ", "ff")
+         .replace("−", "-").replace("–", "-"))
+    return _ALNUM_DROP.sub("", s.lower())
+
+
 # ---------------------------------------------------------------- числа
 
 MINUS_CHARS = "-−–‒‐"  # дефис, минус, en dash, figure dash, hyphen

@@ -265,7 +265,10 @@ def main(argv=None) -> int:
         json.dump(articles, f, ensure_ascii=False, indent=1)
     probs = pd.DataFrame(P.rows, columns=["table", "publication_id", "id", "problem", "detail"])
     probs.to_csv(out / "problems.csv", index=False, encoding="utf-8")
-    report = build_report(args, tables, keys, articles, probs, pd.DataFrame(ground_stats))
+    coverage = coverage_table(tables.get("results"), grounded.get("results"), scans)
+    if coverage is not None:
+        coverage.to_csv(out / "coverage_by_publication.csv", index=False, encoding="utf-8")
+    report = build_report(args, tables, keys, articles, probs, pd.DataFrame(ground_stats), coverage)
     (out / "report.md").write_text(report, encoding="utf-8")
     print(report)
     print(f"\n-> {out}")
@@ -276,7 +279,64 @@ def _pct(x: float) -> str:
     return f"{100 * x:.1f}%"
 
 
-def build_report(args, tables, keys, articles, probs: pd.DataFrame, gs: pd.DataFrame) -> str:
+STATUSES = ["verified", "visual_only", "needs_review", "no_source"]
+
+
+def coverage_table(results: pd.DataFrame | None, grounded: list | None, scans: set) -> pd.DataFrame | None:
+    """Статус привязки для КАЖДОЙ ожидаемой записи results (extraction_status=extracted),
+    а не только для тех, где фрагмент нашёлся: no_source — у записи нет страницы или цитаты."""
+    if results is None:
+        return None
+    rows = []
+    for i, r in enumerate(results.to_dict("records")):
+        if r.get("extraction_status", "extracted") not in ("", "extracted"):
+            continue
+        g = grounded[i] if grounded else None
+        kind = "table" if r.get("source_table") else "figure" if r.get("source_figure") else "text"
+        rows.append({"publication_id": r["publication_id"], "kind": kind, "scan": r["publication_id"] in scans,
+                     "status": g["status"] if g else "no_source"})
+    df = pd.DataFrame(rows)
+    if df.empty:
+        return None
+    by_pub = (df.groupby(["publication_id", "status"]).size().unstack(fill_value=0)
+              .reindex(columns=STATUSES, fill_value=0))
+    by_pub["expected"] = by_pub.sum(axis=1)
+    by_pub = by_pub.reset_index()
+    by_pub.attrs["rows"] = df
+    return by_pub
+
+
+def _coverage_section(cov: pd.DataFrame) -> list[str]:
+    df = cov.attrs["rows"]
+    n = len(df)
+    L = ["", "## Полнота подтверждения по всем ожидаемым записям", "",
+         "Знаменатель — все записи results эталона со статусом `extracted`, включая те, где цитата не нашлась. "
+         "Доля `verified` среди найденных не показывает пропущенные значения, поэтому смотреть нужно сюда.", "",
+         "| Срез | Ожидается | verified | visual_only | needs_review | нет источника |", "|---|---|---|---|---|---|"]
+
+    def line(name, d):
+        c = d.status.value_counts()
+        m = max(1, len(d))
+        L.append(f"| {name} | {len(d)} | " + " | ".join(f"{c.get(s, 0)} ({c.get(s, 0) / m:.1%})" for s in STATUSES) + " |")
+
+    line("**Все**", df)
+    for k in ("text", "table", "figure"):
+        if (df.kind == k).any():
+            line(k, df[df.kind == k])
+    if df.scan.any():
+        line("текстовые PDF", df[~df.scan])
+        line("сканы", df[df.scan])
+    vis = cov.assign(share=cov.visual_only / cov.expected.clip(lower=1)).sort_values("visual_only", ascending=False)
+    top = vis[vis.visual_only > 0].head(5)
+    L += ["", f"`visual_only` (значения с графиков) — {int(cov.visual_only.sum())} из {n} "
+              f"({cov.visual_only.sum() / max(1, n):.1%}). Больше всего: "
+          + (", ".join(f"{r.publication_id} {int(r.visual_only)} ({r.share:.0%})" for r in top.itertuples()) or "нет")
+          + ". По статьям — `coverage_by_publication.csv`."]
+    return L
+
+
+def build_report(args, tables, keys, articles, probs: pd.DataFrame, gs: pd.DataFrame,
+                 coverage: pd.DataFrame | None = None) -> str:
     L = [f"# Импорт эталона: {args.domain} / {args.set}", ""]
     L += ["## Таблицы", "", "| Таблица | Ключ | Строк | Статей |", "|---|---|---|---|"]
     for n, df in tables.items():
@@ -291,13 +351,15 @@ def build_report(args, tables, keys, articles, probs: pd.DataFrame, gs: pd.DataF
     if len(gs):
         L += ["", "## Привязка цитат эталона к PDF", "",
               "Строка считается привязанной, если фрагмент найден на заявленной странице и получены координаты. "
-              "`verified` — привязка однозначна и число есть во фрагменте (для графиков автоматически не ставится).", ""]
-        g = gs.assign(verified=gs.status == "verified")
+              "`verified` — число найдено в указанном месте, место однозначно, чекер засчитает цитату. "
+              "`visual_only` — найдено только место (рисунок), значение с графика автоматически не подтверждается.", ""]
+        g = gs.assign(verified=gs.status == "verified", visual=gs.status == "visual_only")
         t = g.groupby(["scan", "kind"]).agg(rows=("status", "size"), located=("located", "mean"),
-                                           verified=("verified", "mean")).reset_index()
-        L += ["| Скан | Источник | Строк | Найдено место | verified |", "|---|---|---|---|---|"]
+                                           verified=("verified", "mean"), visual=("visual", "mean")).reset_index()
+        L += ["| Скан | Источник | Строк | Найдено место | verified | visual_only |", "|---|---|---|---|---|---|"]
         for _, r in t.iterrows():
-            L.append(f"| {'да' if r.scan else 'нет'} | {r.kind} | {r.rows} | {_pct(r.located)} | {_pct(r.verified)} |")
+            L.append(f"| {'да' if r.scan else 'нет'} | {r.kind} | {r.rows} | {_pct(r.located)} | "
+                     f"{_pct(r.verified)} | {_pct(r.visual)} |")
         w = g[~g.scan].groupby("kind").agg(region=("region", "mean"))
         vw = g[~g.scan].groupby(["kind", "value_where"], dropna=False).size().unstack(fill_value=0)
         L += ["", "Найдена область таблицы или рисунка из разбора: " +
@@ -308,6 +370,9 @@ def build_report(args, tables, keys, articles, probs: pd.DataFrame, gs: pd.DataF
         if rc:
             L += ["", "Причины `needs_review` (по строкам):", ""]
             L += [f"- `{k}` — {REASONS.get(k, '')}: {v}" for k, v in rc.most_common()]
+
+    if coverage is not None:
+        L += _coverage_section(coverage)
 
     L += ["", "## Несопоставленные и неоднозначные строки", ""]
     if probs.empty:

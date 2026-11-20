@@ -2,6 +2,7 @@
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
+
 [project]
 name = "viniti-role4"
 version = "0.1.0"
@@ -22,23 +23,28 @@ include = ["core*", "domains*", "eval*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-=======
+
 [project]
 name = "viniti"
 version = "0.1.0"
 description = "Извлечение и проверка данных из научных PDF (кейс ВИНИТИ РАН)"
 requires-python = ">=3.11"
+# Проверенные версии зафиксированы в constraints.txt (Python 3.13.5, Windows 11).
 dependencies = [
     "pymupdf>=1.24",
     "pypdf>=6,<8",
-    "docling>=2.0",
+    "docling>=2.150",
     "pandas>=2.2",
     "rapidfuzz>=3.0",
     "pydantic>=2.6",
+    "tabulate>=0.9",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+
+[tool.setuptools]
+packages = ["core", "eval"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
