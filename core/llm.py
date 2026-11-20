@@ -1,22 +1,21 @@
 """Provider-independent generation with strict local Pydantic validation."""
 
 from collections.abc import Callable
-from http.client import HTTPConnection, HTTPException, HTTPSConnection
 import json
 import math
 import os
+from pathlib import Path
 import re
-from typing import Literal, TypeVar
+from typing import TypeVar
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 
-HF_MODEL = "Qwen/Qwen3-8B"
-OLLAMA_MODEL = "qwen3:8b"
+KIE_BASE_URL = "https://api.kie.ai/openai/v1"
+_PROJECT_ENV = Path(__file__).resolve().parents[1] / ".env"
 Response = TypeVar("Response", bound=BaseModel)
 Messages = list[dict[str, str]]
-ResponseMode = Literal["prompt", "json_object", "json_schema"]
 
 
 class LLMError(RuntimeError):
@@ -87,120 +86,170 @@ def _http_error(status: int) -> LLMError:
     return LLMError(code, message, status=status)
 
 
-def _huggingface_transport(
-    provider: str, token: str, timeout: float, mode: ResponseMode
-) -> Transport:
+def _kie_error(payload: object, status: int | None = None) -> LLMError | None:
+    body = payload if isinstance(payload, dict) else {}
+    error = body.get("error")
+    details = error if isinstance(error, dict) else {}
+    code = details.get("code") or body.get("code")
     try:
-        from huggingface_hub import InferenceClient
-        from huggingface_hub.errors import HfHubHTTPError, InferenceTimeoutError
-        from httpx import RequestError, TimeoutException
-    except ImportError:
-        raise LLMError("missing_dependency", "Install huggingface_hub 1.x for Hugging Face.") from None
-
-    client = InferenceClient(provider=provider, token=token, timeout=timeout)
-
-    def generate(model: str, messages: Messages, schema: dict, options: GenerationOptions):
-        if options.think is not None:
-            raise LLMError("unsupported_option", "Thinking control is not configured for this HF backend.")
-        params = {
-            "model": model,
-            "messages": messages,
-            "max_tokens": options.max_tokens,
-            "temperature": options.temperature,
-            "stream": False,
-        }
-        if options.seed is not None:
-            params["seed"] = options.seed
-        if mode == "json_object":
-            params["response_format"] = {"type": "json_object"}
-        elif mode == "json_schema":
-            params["response_format"] = {
-                "type": "json_schema",
-                "json_schema": {"name": "response", "schema": schema, "strict": True},
-            }
-        try:
-            response = client.chat_completion(**params)
-        except (InferenceTimeoutError, TimeoutException, TimeoutError):
-            raise LLMError("timeout", "The Hugging Face request timed out.") from None
-        except HfHubHTTPError as exc:
-            raise _http_error(exc.response.status_code) from None
-        except RequestError:
-            raise LLMError("network_error", "Could not connect to Hugging Face.") from None
-        except (ValueError, StopIteration):
-            raise LLMError("model_unavailable", "The selected HF provider or model is unavailable.") from None
-        if not response.choices:
-            return None
-        choice = response.choices[0]
-        if choice.finish_reason == "length":
-            raise LLMError("output_limit", "The model reached the configured output token limit.")
-        return choice.message.content
-
-    return generate
-
-
-def _ollama_transport(url: str, timeout: float) -> Transport:
-    try:
-        endpoint = urlsplit(url)
-        port = endpoint.port
+        reported_status = int(str(code))
     except ValueError:
-        raise LLMError("configuration", "Invalid Ollama server URL.") from None
-    if (
-        endpoint.scheme not in {"http", "https"}
-        or endpoint.hostname not in {"localhost", "127.0.0.1", "::1"}
-        or endpoint.username is not None
-        or endpoint.path not in {"", "/"}
-        or endpoint.query
-        or endpoint.fragment
+        reported_status = None
+    if status is None and not error and code in (None, 0, 200, "0", "200"):
+        return None
+    status = reported_status if reported_status and 400 <= reported_status <= 599 else status
+    hint = " ".join(str(value) for value in (
+        code, details.get("type"), details.get("param"), details.get("message"),
+        body.get("type"), body.get("param"), body.get("msg"), body.get("message"),
+        error if isinstance(error, str) else None,
+    ) if value is not None).lower().replace("_", " ").replace("-", " ")
+    for result, markers in (
+        ("billing_required", ("insufficient balance", "insufficient credit", "insufficient quota",
+                              "not enough credit", "balance is insufficient", "payment required")),
+        ("authorization", ("unauthorized", "authentication failed", "invalid api key")),
+        ("rate_limit", ("rate limit", "too many requests")),
+        ("timeout", ("timed out", "timeout")),
+        ("model_unavailable", ("model not found", "model does not exist", "model unavailable",
+                               "unknown model", "unsupported model", "invalid model")),
+        ("schema_validation", ("json schema", "response format", "text.format", "invalid schema")),
     ):
-        raise LLMError("configuration", "Ollama requires a loopback server URL without credentials.")
-    connect = HTTPConnection if endpoint.scheme == "http" else HTTPSConnection
+        if any(marker in hint for marker in markers):
+            return LLMError(result, f"KIE rejected the request ({result}).", status=status)
+    if status is not None:
+        if 500 <= status < 600 and status != 504:
+            return LLMError("service_unavailable", "KIE returned a server error.", status=status)
+        return _http_error(status)
+    return LLMError("provider_error", "KIE returned an error in the response body.")
+
+
+def _kie_answer(body: object, mode: str) -> str | None:
+    if not isinstance(body, dict):
+        raise LLMError("invalid_response", "Expected an object from KIE.")
+    error = _kie_error(body)
+    if error:
+        raise error
+    try:
+        if mode == "chat_completions":
+            choice = body["choices"][0]
+            if choice.get("finish_reason") == "length":
+                raise LLMError("output_limit", "KIE reached the configured output token limit.")
+            if choice.get("finish_reason") == "content_filter" or choice["message"].get("refusal"):
+                raise LLMError("refusal", "KIE declined to generate a final answer.")
+            return choice["message"].get("content")
+
+        if body.get("status") == "incomplete":
+            if (body.get("incomplete_details") or {}).get("reason") == "max_output_tokens":
+                raise LLMError("output_limit", "KIE reached the configured output token limit.")
+            raise LLMError("invalid_response", "KIE returned an incomplete response.")
+        if body.get("status") != "completed":
+            raise LLMError("invalid_response", "KIE did not return a completed response.")
+        texts = []
+        for item in body["output"]:
+            if item["type"] != "message":
+                continue
+            for part in item["content"]:
+                if part["type"] == "refusal":
+                    raise LLMError("refusal", "KIE declined to generate a final answer.")
+                if part["type"] == "output_text":
+                    texts.append(part["text"])
+        return "".join(texts)
+    except (KeyError, IndexError, TypeError, AttributeError):
+        raise LLMError("invalid_response", "Unexpected KIE response envelope.") from None
+
+
+def _kie_client(model: str | None, timeout: float) -> "LLMClient":
+    try:
+        from dotenv import dotenv_values
+    except ImportError:
+        raise LLMError("missing_dependency", "Install python-dotenv to load KIE settings.") from None
+
+    config = dotenv_values(_PROJECT_ENV, interpolate=False, encoding="utf-8-sig")
+
+    def setting(name: str, default: str = "") -> str:
+        return (os.environ.get(name, config.get(name)) or default).strip()
+
+    key = setting("KIE_API_KEY")
+    if not key:
+        raise LLMError("missing_token", "Set KIE_API_KEY in .env or the process environment.")
+    model = model or setting("KIE_MODEL")
+    if not model:
+        raise LLMError("configuration", "Set KIE_MODEL to a model ID supported by the endpoint.")
+    mode = setting("KIE_API_MODE", "responses")
+    structured = setting("KIE_STRUCTURED_OUTPUTS", "prompt")
+    token_field = setting("KIE_CHAT_TOKEN_FIELD", "max_tokens")
+    if mode not in {"responses", "chat_completions"}:
+        raise LLMError("configuration", "KIE_API_MODE must be responses or chat_completions.")
+    if structured not in {"prompt", "json_schema"}:
+        raise LLMError("configuration", "KIE_STRUCTURED_OUTPUTS must be prompt or json_schema.")
+    if token_field not in {"max_tokens", "max_completion_tokens"}:
+        raise LLMError("configuration", "Invalid KIE_CHAT_TOKEN_FIELD.")
+
+    base_url = setting("KIE_BASE_URL", KIE_BASE_URL).rstrip("/")
+    try:
+        endpoint = urlsplit(base_url)
+        if (endpoint.scheme != "https" or not endpoint.hostname or endpoint.username is not None
+                or endpoint.query or endpoint.fragment
+                or endpoint.path.endswith(("/models", "/responses", "/chat/completions"))):
+            raise ValueError
+        timeout = float(setting("LLM_TIMEOUT", str(timeout)))
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError
+        defaults = GenerationOptions(max_tokens=int(setting("LLM_MAX_TOKENS", "512")))
+    except ValueError:
+        raise LLMError("configuration", "Check KIE_BASE_URL, LLM_TIMEOUT and LLM_MAX_TOKENS.") from None
+
+    try:
+        from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
+    except ImportError:
+        raise LLMError("missing_dependency", "Install openai 2.x to use KIE.") from None
+    client = OpenAI(api_key=key, base_url=base_url, timeout=timeout, max_retries=0)
 
     def generate(model: str, messages: Messages, schema: dict, options: GenerationOptions):
-        if model.lower().endswith((":cloud", "-cloud")):
-            raise LLMError("configuration", "Select a locally installed Ollama model.")
-        payload = {
-            "model": model,
-            "messages": messages,
-            "format": schema,
-            "stream": False,
-            "think": options.think if options.think is not None else False,
-            "options": {"temperature": options.temperature, "num_predict": options.max_tokens},
-        }
-        if options.seed is not None:
-            payload["options"]["seed"] = options.seed
-        connection = connect(endpoint.hostname, port, timeout=timeout)
+        if options.think is not None or options.seed is not None:
+            raise LLMError("unsupported_option", "KIE thinking and seed are not configured.")
+        params = {"model": model, "stream": False}
+        # Reasoning models can reject sampling controls. Only send a non-default value.
+        if options.temperature:
+            params["temperature"] = options.temperature
+        format_spec = {"name": "response", "schema": schema, "strict": True}
+        if mode == "responses":
+            call = client.responses.with_raw_response.create
+            inputs = [
+                {"role": message["role"], "content": [{"type": "input_text", "text": message["content"]}]}
+                for message in messages
+            ]
+            params.update(input=inputs, max_output_tokens=options.max_tokens, store=False)
+            if structured == "json_schema":
+                params["text"] = {"format": {"type": "json_schema", **format_spec}}
+        else:
+            call = client.chat.completions.with_raw_response.create
+            params.update(messages=messages)
+            params[token_field] = options.max_tokens
+            if structured == "json_schema":
+                params["response_format"] = {"type": "json_schema", "json_schema": format_spec}
         try:
-            connection.request(
-                "POST", "/api/chat", json.dumps(payload).encode("utf-8"),
-                {"Content-Type": "application/json"},
-            )
-            response = connection.getresponse()
-            if response.status != 200:
-                raise _http_error(response.status)
-            data = json.loads(response.read())
-            if not isinstance(data, dict) or not isinstance(data.get("message"), dict):
-                raise LLMError("invalid_response", "Unexpected Ollama response envelope.")
-            if data.get("done_reason") == "length":
-                raise LLMError("output_limit", "The model reached the configured output token limit.")
-            return data["message"].get("content")
-        except TimeoutError:
-            raise LLMError("timeout", "The Ollama request timed out.") from None
-        except (OSError, HTTPException):
-            raise LLMError("network_error", "Could not connect to the local Ollama server.") from None
-        except (ValueError, RecursionError):
-            raise LLMError("invalid_response", "Unexpected Ollama response envelope.") from None
-        finally:
-            connection.close()
+            # Inspect the raw envelope before the SDK coerces it into a success model.
+            body = call(**params).http_response.json()
+        except APITimeoutError:
+            raise LLMError("timeout", "The KIE request timed out.") from None
+        except APIStatusError as exc:
+            raise _kie_error(exc.body, exc.status_code) from None
+        except APIConnectionError:
+            raise LLMError("network_error", "Could not connect to KIE.") from None
+        except ValueError:
+            raise LLMError("invalid_response", "KIE returned an invalid JSON envelope.") from None
+        return _kie_answer(body, mode)
 
-    return generate
+    return LLMClient(model, generate, default_options=defaults)
 
 
 class LLMClient:
     """Generate a validated Pydantic response through the chosen transport."""
 
-    def __init__(self, model: str, transport: Transport):
+    def __init__(self, model: str, transport: Transport, *, default_options: GenerationOptions | None = None):
         self.model = model
         self._transport = transport
+        self._default_options = default_options or GenerationOptions()
 
     def generate(
         self,
@@ -219,7 +268,7 @@ class LLMClient:
             f"Do not include markdown or reasoning.\n{json.dumps(schema, ensure_ascii=False)}"
         )
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user_prompt}]
-        content = self._transport(self.model, messages, schema, options or GenerationOptions())
+        content = self._transport(self.model, messages, schema, options or self._default_options)
         return _validate_answer(content, response_model)
 
 
@@ -230,17 +279,17 @@ def create_client(
     timeout: float = 30.0,
     mock_response: str | dict | None = None,
     mock_error: LLMError | None = None,
-    ollama_url: str = "http://127.0.0.1:11434",
-    hf_provider: str = "featherless-ai",
-    hf_response_mode: ResponseMode = "prompt",
-    hf_free_access_confirmed: bool = False,
 ) -> LLMClient:
     """Create a client without model downloads or implicit provider selection."""
     if not math.isfinite(timeout) or timeout <= 0:
         raise LLMError("configuration", "Timeout must be a finite positive number.")
     if provider == "mock":
         try:
-            answer = json.dumps(mock_response, allow_nan=False) if isinstance(mock_response, dict) else mock_response
+            answer = (
+                json.dumps(mock_response, allow_nan=False)
+                if isinstance(mock_response, dict)
+                else mock_response
+            )
         except (TypeError, ValueError):
             raise LLMError("configuration", "The mock response object must be JSON serializable.") from None
 
@@ -250,20 +299,6 @@ def create_client(
             return answer
 
         return LLMClient(model or "mock", generate)
-    if provider == "ollama":
-        return LLMClient(model or OLLAMA_MODEL, _ollama_transport(ollama_url, timeout))
-    if provider == "huggingface":
-        token = os.environ.get("HF_TOKEN", "").strip()
-        if not token:
-            raise LLMError("missing_token", "Set HF_TOKEN in the process environment.")
-        if not hf_free_access_confirmed:
-            raise LLMError("free_access_unconfirmed", "Free HF inference access has not been confirmed.")
-        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", hf_provider) or hf_provider == "auto":
-            raise LLMError("configuration", "Select a specific Hugging Face provider.")
-        hf_model = model or HF_MODEL
-        if not re.fullmatch(r"[\w.-]+/[\w.-]+", hf_model, flags=re.ASCII):
-            raise LLMError("configuration", "Use a Hugging Face repository ID without a routing suffix.")
-        if hf_response_mode not in {"prompt", "json_object", "json_schema"}:
-            raise LLMError("configuration", "Unknown Hugging Face response mode.")
-        return LLMClient(hf_model, _huggingface_transport(hf_provider, token, timeout, hf_response_mode))
-    raise LLMError("unknown_provider", "Choose mock, huggingface or ollama.")
+    if provider == "kie":
+        return _kie_client(model, timeout)
+    raise LLMError("unknown_provider", "Choose mock or kie.")
