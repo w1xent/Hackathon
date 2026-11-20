@@ -65,6 +65,7 @@ def parse_locator(fragment: str) -> dict | None:
     return spec
 ADJACENT_WORDS = 4  # сколько слов после цитаты просматривать в поисках числа
 MIN_CONTEXT_HITS = 2  # сколько подписей контекста должно совпасть, чтобы выбрать ячейку
+APPROX_MIN_SCORE = 70.0  # минимальное сходство (rapidfuzz) для приблизительных координат на скане
 _CAPTION_ANCHOR = re.compile(r"^\s*(Table|TABLE|Fig\.?|Figure|FIGURE)\s*[A-Z]?\d+", re.I)
 SUPPLEMENTARY_RE = re.compile(r"^\s*(Supplementary|SI\b|Supporting)", re.I)
 
@@ -91,6 +92,7 @@ REASONS = {
     "supplementary_reference": "ссылка на supplementary: в PDF статьи значения нет",
     "checker_text_only": "цитата есть в тексте чекера, координаты найдены поиском PyMuPDF",
     "checker_mismatch": "наш индекс нашёл цитату, а текст чекера — нет (не будет засчитана)",
+    "tesseract_only": "на скане цитату нашёл только Tesseract (как чекер), координаты по словам Tesseract",
     "tesseract_mismatch": "на скане цитата есть в нашем OCR, но не в тексте Tesseract, которым проверяет чекер",
     "ambiguous_location": "фрагмент встречается на странице несколько раз",
     "value_not_in_fragment": "числа нет во фрагменте, найдено только на странице",
@@ -119,6 +121,10 @@ class GroundResult:
     region: dict | None = None  # область блока (таблица, рисунок, ячейка), если передана
     checker_ok: bool | None = None  # найдёт ли цитату tools/check_submission.py (None — OCR-страница)
     block_id: str | None = None  # ячейка таблицы, в которой найдено число (для локаторов)
+    # Откуда координаты подсветки и насколько они точны. Подтверждение цитаты (status, checker_ok)
+    # и точность координат — разные вещи: verified с bbox_precision=approximate допустим.
+    bbox_source: str | None = None  # pdf_words | pdf_search | rapidocr_lines | tesseract_words | table_cell | approximate
+    bbox_precision: str | None = None  # word | line | cell | approximate
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -136,6 +142,7 @@ class PdfDoc:
             raise ValueError(f"checker: {checker} not in {CHECKER_PROFILES}")
         self.checker = checker
         self._tess: dict[int, str | None] = {}
+        self._tess_words: dict[tuple, PageText | None] = {}
         self.path = Path(path)
         self.doc = pymupdf.open(self.path)
         self.ocr_pages = ocr_pages or {}
@@ -212,6 +219,19 @@ class PdfDoc:
             self._tess[page] = norm_text(t) if t is not None else None
         text = self._tess[page]
         return None if text is None else norm_text(fragment) in text
+
+    def tesseract_page(self, page: int) -> PageText | None:
+        """Слова Tesseract с координатами (тот же запуск, что и текст для ocr_checker_ok)."""
+        key = ("tess", page)
+        if key not in self._tess_words:
+            from . import tesseract
+            words = tesseract.page_words(self.path, page) if tesseract.available() else None
+            if words:
+                r = self.doc[page - 1].rect
+                self._tess_words[key] = PageText.from_words(page, r.width, r.height, words, "ocr")
+            else:
+                self._tess_words[key] = None
+        return self._tess_words[key]
 
     def search_rects(self, page: int, fragment: str) -> list[Rect]:
         """Запасной путь к координатам: поиск PyMuPDF по строкам фрагмента."""
@@ -314,10 +334,19 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
         alt = doc.page_text_unclipped(page)
         if alt is not None and (alt_matches := alt.find(fragment)):
             pt, matches, engine = alt, alt_matches, "pymupdf_unclipped"
+    if not matches and engine == "ocr" and doc.ocr_checker_ok(page, fragment):
+        # RapidOCR цитату не распознал, а Tesseract (которым проверяет чекер) — да
+        tpt = doc.tesseract_page(page)
+        tmatches = tpt.find(fragment) if tpt is not None else []
+        if tmatches:
+            pt, matches, engine = tpt, tmatches, "tesseract"
+        else:
+            return _tesseract_text_only(tpt or pt, page, fragment, vf, is_figure)
     if not matches:
         res = GroundResult("needs_review", "ocr" if engine == "ocr" else "none", [], page, engine=engine)
         if engine == "ocr":
             res.reasons.append("ocr_unverified")
+            res.checker_ok = doc.ocr_checker_ok(page, fragment)
             _fuzzy_ocr(pt, fragment, res)
             return res
         engines = doc.checker_engines(page, fragment)
@@ -325,6 +354,8 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
             res.engine, res.checker_ok = engines[0] + "_text", True
             res.rects = [r.as_dict() for r in doc.search_rects(page, fragment)]
             res.reasons.append("checker_text_only" if res.rects else "no_bbox")
+            if res.rects:
+                res.bbox_source, res.bbox_precision = "pdf_search", "word"
             return res
         res.checker_ok = False
         if search_other_pages:
@@ -334,7 +365,9 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
         return res
 
     checker_ok: bool | None = None
-    if engine != "ocr":
+    if engine == "tesseract":
+        checker_ok = True  # уже проверено ocr_checker_ok
+    elif engine != "ocr":
         checker_ok = bool(doc.checker_engines(page, fragment))
         if not checker_ok:
             reasons.append("checker_mismatch")
@@ -398,7 +431,7 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
     if not rects:
         reasons.append("no_bbox")
 
-    if engine == "ocr":
+    if engine in ("ocr", "tesseract"):
         mode: Mode = "ocr"
     elif is_figure and not value_in_frag:
         mode = "visual"
@@ -415,7 +448,35 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
         candidates=total, value_in_fragment=value_in_frag, value_where=value_where,
         value_match=value_match, engine=engine, region=hint.as_dict() if hint else None,
         checker_ok=checker_ok, block_id=resolved_cell,
+        bbox_source={"ocr": "rapidocr_lines", "tesseract": "tesseract_words"}.get(engine, "pdf_words") if rects else None,
+        bbox_precision=("line" if engine == "ocr" else "word") if rects else None,
     )
+
+
+def _tesseract_text_only(pt: PageText, page: int, fragment: str, vf: "ValueFinder",
+                         is_figure: bool) -> GroundResult:
+    """Цитату засчитает чекер (она есть в тексте Tesseract), но ни RapidOCR, ни слова
+    Tesseract её не дают как последовательность (иначе склеены строки). Подтверждение по тексту
+    есть, координаты — только приблизительные (по похожему месту в строках RapidOCR)."""
+    res = GroundResult("needs_review", "ocr", [], page, engine="tesseract_text", checker_ok=True)
+    _fuzzy_ocr(pt, fragment, res, threshold=APPROX_MIN_SCORE)
+    if "ocr_fuzzy_match" in res.reasons:  # текст подтверждён чекером; приблизительны лишь координаты
+        res.reasons.remove("ocr_fuzzy_match")
+    if not res.rects:
+        res.reasons.append("no_bbox")
+    if vf:
+        res.value_match = vf.in_text(norm_text(fragment))
+        res.value_in_fragment = res.value_match is not None
+        if res.value_in_fragment:
+            res.value_where = "fragment"
+        elif is_figure:
+            res.reasons.append("figure_visual_only")
+        else:
+            res.reasons.append("value_not_in_fragment")
+    elif is_figure:
+        res.reasons.append("figure_visual_only")
+    res.status = _status(res.reasons)
+    return res
 
 
 def _status(reasons: list[str]) -> Status:
@@ -611,6 +672,7 @@ def _ground_grid(pt: PageText, page: int, spec: dict, vf: "ValueFinder", table: 
     res.value_rects = [r.as_dict() for r in pt.rects(ids)] or [Rect(page, *cell["bbox"]).as_dict()]
     res.value_where, res.value_match, res.value_in_fragment = "cell", how or "literal", False
     res.block_id = cell.get("cell_id")
+    res.bbox_source, res.bbox_precision = ("pdf_words", "word") if ids else ("table_cell", "cell")
     if not res.rects:
         res.rects = [Rect(page, *cell["bbox"]).as_dict()]
     res.status = "needs_review" if res.reasons else "verified"
@@ -632,6 +694,7 @@ def _fuzzy_ocr(pt: PageText, fragment: str, res: GroundResult, threshold: float 
         wids = sorted({w for w in idx.char2word[al.dest_start:al.dest_end] if w >= 0})
         res.rects = [r.as_dict() for r in pt.rects(wids)]
         res.reasons.append("ocr_fuzzy_match")
+        res.bbox_source, res.bbox_precision = "approximate", "approximate"
 
 
 def to_viewer(rect: dict, page_height: float | None = None) -> dict:

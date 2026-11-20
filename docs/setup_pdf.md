@@ -48,6 +48,7 @@ data/packs/solar/{dev,dev_gold,test,tools,submission_template}
 | Разбор PDF (с кэшем) | `python -m core.parse data/packs/solar/test --domain solar --set test` | `data/parsed/solar/test/*.json` |
 | Импорт эталона | `python -m eval.convert_gold --pack data/packs/rag --set dev --domain rag` | `data/gold/rag/dev/` + `report.md` |
 | Привязка записей конвейера | `python -m core.batch in.jsonl out.jsonl --domain rag --set dev` | записи + `_ground` |
+| Сверка с официальным чекером по записям | `python -m eval.checker_agreement data/packs/rag/dev_gold --domain rag --set dev --ocr` | ложные verified, расхождения |
 | Оценка подбора цитат | `python -m eval.eval_quotes --domain solar` | таблица в консоли |
 | Библиография | `python -m core.bibliography data/packs/solar/dev --domain solar --gold data/packs/solar/dev_gold/publications.csv` | сверка с эталоном |
 | Примеры подсветки для UI | `python -m eval.make_ui_examples` | `docs/examples/highlight_examples.json` |

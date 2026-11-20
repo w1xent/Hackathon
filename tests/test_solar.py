@@ -110,3 +110,11 @@ def test_grid_locator_with_unmerged_row_label(solar_dev):
     assert r.status == "verified" and r.value_where == "cell" and r.block_id.endswith("_r2c2")
     r2 = ground(d, 6, "Table 2, строка Spiro-OMeTAD Reverse", "25.50", kind="table", table=t)
     assert r2.status == "needs_review"  # 25.50 — значение строки Forward
+
+
+@pytest.mark.data
+def test_no_false_verified_against_solar_checker(solar_dev):
+    """Сверка по каждой записи эталона: ни одного verified, которое официальный чекер не засчитает."""
+    from eval.checker_agreement import main as agreement
+    gold = need(SOLAR / "dev_gold")
+    assert agreement([str(gold), "--domain", "solar", "--set", "dev"]) == 0
