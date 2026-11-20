@@ -48,7 +48,7 @@ data/packs/solar/{dev,dev_gold,test,tools,submission_template}
 | Разбор PDF (с кэшем) | `python -m core.parse data/packs/solar/test --domain solar --set test` | `data/parsed/solar/test/*.json` |
 | Импорт эталона | `python -m eval.convert_gold --pack data/packs/rag --set dev --domain rag` | `data/gold/rag/dev/` + `report.md` |
 | Привязка записей конвейера | `python -m core.batch in.jsonl out.jsonl --domain rag --set dev` | записи + `_ground` |
-| Сверка с официальным чекером по записям | `python -m eval.checker_agreement data/packs/rag/dev_gold --domain rag --set dev --ocr` | ложные verified, расхождения |
+| Сверка с официальным чекером по записям | `python -m eval.checker_agreement <папка CSV> --domain rag --set dev --ocr --gold data/packs/rag/dev_gold` | ложные verified, полнота по эталону, разбивка по категориям источников |
 | Оценка подбора цитат | `python -m eval.eval_quotes --domain solar` | таблица в консоли |
 | Библиография | `python -m core.bibliography data/packs/solar/dev --domain solar --gold data/packs/solar/dev_gold/publications.csv` | сверка с эталоном |
 | Примеры подсветки для UI | `python -m eval.make_ui_examples` | `docs/examples/highlight_examples.json` |
@@ -61,6 +61,21 @@ data/packs/solar/{dev,dev_gold,test,tools,submission_template}
 
 Время разбора на CPU: ~1 с/стр. для текстовых PDF, ~6 с/стр. со сканами (OCR). Solar test (90 PDF,
 1000 стр.) — ~15 мин.
+
+### Режим OCR и кэш разбора
+
+`--ocr auto` (по умолчанию) распознаёт страницы без текстового слоя **и** с подозрительным слоем
+(`pages[].text_quality.status`): `garbled` — более 10 % испорченных символов (U+FFFD, управляющие, частная зона
+Unicode); `image_little_text` — картинка на большей части страницы при менее чем 200 символах текста.
+`--ocr on` — все страницы, `--ocr off` — ни одной. Кэш годен, только если совпадает режим OCR (`ocr_mode`) и все
+страницы, которым сейчас нужен OCR, в нём распознаны; иначе PDF разбирается заново (смена режима не берёт старый
+результат). На страницах с текстовым слоем основой остаётся слой PDF; OCR-слова — запасной путь привязки.
+
+### Официальный чекер RAG — только с OCR
+
+Без `--ocr` чекер RAG не читает страницы-сканы, и **все** цитаты на них остаются неподтверждёнными — это не
+ошибка привязки. Для сравнимых цифр запускайте `check_submission.py … --ocr --tesseract "<путь к tesseract>"`
+или `eval.checker_agreement … --ocr` (Tesseract — см. выше). Стык с ядром и интерфейсом — `docs/integration_role2.md`.
 
 ## Python API
 

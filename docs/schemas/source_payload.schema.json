@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "viniti/source_payload.schema.json",
+  "title": "Источник записи (core.contracts.Source + расширение роли 2)",
+  "type": "object",
+  "required": [
+    "page",
+    "bboxes",
+    "method",
+    "status",
+    "checker_ok",
+    "bbox_exact",
+    "reasons"
+  ],
+  "properties": {
+    "page": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    },
+    "fragment": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "block_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "блок или ячейка разбора (p6_t1_r4c1)"
+    },
+    "bboxes": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "minItems": 4,
+        "maxItems": 4,
+        "description": "[x0, y0, x1, y1] в PDF points, начало — левый верхний угол отображаемой страницы"
+      },
+      "description": "подсветка цитаты, по прямоугольнику на строку"
+    },
+    "section": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "table": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "figure": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "method": {
+      "enum": [
+        "native",
+        "ocr",
+        "visual"
+      ]
+    },
+    "status": {
+      "enum": [
+        "verified",
+        "visual_only",
+        "needs_review"
+      ],
+      "description": "visual_only — найден только рисунок; значение с графика не подтверждено"
+    },
+    "detail": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "checker_ok": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "засчитает ли цитату официальный чекер; null — не определено (скан без Tesseract)"
+    },
+    "engine": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "pymupdf | pymupdf_unclipped | pymupdf_text | pypdf_text | ocr | tesseract | tesseract_text"
+    },
+    "bbox_source": {
+      "enum": [
+        null,
+        "pdf_words",
+        "pdf_search",
+        "rapidocr_lines",
+        "tesseract_words",
+        "table_cell",
+        "approximate"
+      ]
+    },
+    "bbox_precision": {
+      "enum": [
+        null,
+        "word",
+        "line",
+        "cell",
+        "approximate"
+      ]
+    },
+    "bbox_exact": {
+      "type": "boolean",
+      "description": "false — координат нет или они приблизительные; UI не должен показывать их как точную подсветку"
+    },
+    "value_bboxes": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "minItems": 4,
+        "maxItems": 4,
+        "description": "[x0, y0, x1, y1] в PDF points, начало — левый верхний угол отображаемой страницы"
+      },
+      "description": "подсветка самого числа"
+    },
+    "region": {
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "[x0, y0, x1, y1] в PDF points, начало — левый верхний угол отображаемой страницы"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "область блока: таблица, ячейка, рисунок"
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "причины needs_review/visual_only, список в core.ground.REASONS"
+    },
+    "fragment_source": {
+      "enum": [
+        "record",
+        "suggested"
+      ]
+    }
+  },
+  "additionalProperties": false
+}
