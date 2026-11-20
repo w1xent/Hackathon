@@ -26,6 +26,7 @@ class PassSpec(BaseModel):
     terms: list[str]
     kinds: list[str] = Field(min_length=1)
     table_boost: int = Field(default=0, ge=0)
+    priority_table_terms: list[str] = Field(default_factory=list)
     part_input_bytes: int | None = Field(default=None, gt=0)
     part_prior_entities: list[str] | None = None
 
@@ -142,20 +143,25 @@ class _Document:
             )
             # Interleaved columns can move references outside the REFERENCES heading.
             if block.get("kind") == "reference" or (
-                block.get("kind") == "list_item"
+                (block.get("kind") == "list_item" or spec.priority_table_terms
+                 and block.get("kind") in {"text", "paragraph"}
+                 and re.match(r"\s*[^.\n]+,\s*[A-Z]\.", searchable))
                 and re.search(r"\((?:19|20)\d{2}[a-z]?\)\.", searchable, re.I)
                 and re.search(r"\bdoi\b|\d+\s*[,(:]\s*\d+\s*[-–]\s*\d+", searchable, re.I)
             ):
                 continue
+            priority_table = block.get("kind") == "table" and any(
+                re.search(pattern, searchable, re.I) for pattern in spec.priority_table_terms
+            )
             score = 4 * sum(bool(re.search(pattern, section, re.I)) for pattern in spec.sections)
             score += sum(bool(re.search(pattern, searchable, re.I)) for pattern in spec.terms)
-            if not score or not searchable.strip():
+            if not (score or priority_table) or not searchable.strip():
                 continue
             if block.get("kind") == "table":
                 score += spec.table_boost
-            ranked.append((score, block, captions))
+            ranked.append((priority_table, score, block, captions))
         chosen, ids, omitted = [], set(), 0
-        for _, block, captions in sorted(ranked, key=lambda item: -item[0]):
+        for _, _, block, captions in sorted(ranked, key=lambda item: item[:2], reverse=True):
             payload = {
                 key: block[key] for key in
                 ("block_id", "page", "kind", "text", "text_pdf", "label", "markdown", "flags")

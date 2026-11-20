@@ -20,6 +20,7 @@ passes:
     entities: [Publication, Material]
     sections: ['abstract', 'material|method|experimental', 'introduction']
     terms: ['\bdoi\b', 'perovskite|absorber|bandgap|cigs|cdte|kesterite|sb2se3|thin.film', 'abstract', 'dopant|doped|concentration|sample']
+    priority_table_terms: ['\b(?:sample|composition|concentration|stoichiometry)\b']
     table_boost: 12
     kinds: [title, section_header, text, paragraph, caption, table, list_item]
   - id: devices_layers
@@ -27,6 +28,7 @@ passes:
     entities: [Device, Layer]
     sections: ['method|experimental|fabrication|preparation|device']
     terms: ['[np]\s*-\s*i\s*-\s*[np]|substrate|superstrate', 'fabricat|deposit|spin.coat|anneal', 'layer|electrode|contact|architecture', 'dopant|concentration|photovoltaic parameters|power conversion efficiency|sample']
+    priority_table_terms: ['\b(?:sample|composition|concentration|device architecture|device stack)\b']
     table_boost: 12
     kinds: [text, paragraph, caption, table, picture, list_item]
   - id: measurements
