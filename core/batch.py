@@ -65,6 +65,48 @@ def resolve_region(parsed: dict | None, rec: dict, kind: str) -> tuple[Rect | No
     return None, None, None
 
 
+_OCR_ENGINES = {"ocr", "tesseract", "tesseract_text"}
+
+
+def source_payload(ground: dict, rec: dict) -> dict:
+    """Источник записи в формате core.contracts.Source (ядро, SQLite sources.payload, UI)
+    плюс поля роли 2, без которых нельзя отличить точную подсветку от приблизительной.
+
+    Поля Source: page, fragment, block_id, bboxes, section, table, figure, method, status, detail.
+    Расширение: checker_ok, engine, bbox_source, bbox_precision, bbox_exact, value_bboxes, region,
+    reasons, fragment_source. Схема — docs/schemas/source_payload.schema.json."""
+    g = ground or {}
+    rects = g.get("rects") or []
+    status = g.get("status") or "needs_review"
+    engine = g.get("engine") or None
+    method = "visual" if status == "visual_only" else "ocr" if engine in _OCR_ENGINES else "native"
+    precision = g.get("bbox_precision") if rects else None
+    block_ids = _block_ids(rec)
+    box = lambda r: [r["x0"], r["y0"], r["x1"], r["y1"]]
+    return {
+        "page": g.get("page") or (int(float(rec["source_page"])) if rec.get("source_page") else None),
+        "fragment": g.get("fragment") or rec.get("source_fragment") or None,
+        "block_id": g.get("block_id") or g.get("region_block_id") or (block_ids[0] if block_ids else None),
+        "bboxes": [box(r) for r in rects],
+        "section": rec.get("source_section") or None,
+        "table": rec.get("source_table") or None,
+        "figure": rec.get("source_figure") or None,
+        "method": method,
+        "status": status,
+        "detail": "; ".join(g.get("reasons") or []) or None,
+        # расширение роли 2
+        "checker_ok": g.get("checker_ok"),
+        "engine": engine,
+        "bbox_source": g.get("bbox_source") if rects else None,
+        "bbox_precision": precision,
+        "bbox_exact": bool(rects) and precision not in (None, "approximate"),
+        "value_bboxes": [box(r) for r in g.get("value_rects") or []],
+        "region": box(g["region"]) if g.get("region") else None,
+        "reasons": list(g.get("reasons") or []),
+        "fragment_source": g.get("fragment_source") or "record",
+    }
+
+
 class Grounder:
     """Привязка записей одного набора с кэшем PDF и разборов."""
 

@@ -131,8 +131,48 @@ def _table_flags(data, cells_out: list[dict]) -> list[str]:
     return flags
 
 
+OCR_MODES = ("auto", "on", "off")
+GARBLED_SHARE = 0.10  # доля испорченных символов (U+FFFD, управляющие, частная зона Unicode)
+IMAGE_PAGE_SHARE = 0.5  # страница почти целиком картинка...
+LITTLE_TEXT_CHARS = 200  # ...а текста в слое почти нет (штамп, номер страницы)
+
+
+def text_layer_quality(page) -> dict:
+    """Качество текстового слоя страницы: ok | empty | garbled | image_little_text.
+    Режим OCR auto распознаёт страницы empty, garbled и image_little_text."""
+    chars = [c for c in page.get_text() if not c.isspace()]
+    n = len(chars)
+    bad = sum(1 for c in chars if c == "\ufffd" or ord(c) < 32 or 0xE000 <= ord(c) <= 0xF8FF)
+    area = abs(page.rect) or 1.0
+    img = 0.0
+    for info in page.get_image_info():
+        img += abs(pymupdf.Rect(info["bbox"]) & page.rect)
+    img_share = min(1.0, img / area)
+    if n == 0:
+        status = "empty"
+    elif bad / n > GARBLED_SHARE:
+        status = "garbled"
+    elif img_share > IMAGE_PAGE_SHARE and n < LITTLE_TEXT_CHARS:
+        status = "image_little_text"
+    else:
+        status = "ok"
+    return {"status": status, "chars": n, "bad_share": round(bad / n, 3) if n else 0.0,
+            "image_share": round(img_share, 3)}
+
+
+def ocr_target_pages(pages: list[dict], ocr: str) -> list[int]:
+    """Какие страницы распознавать: on — все, off — никакие, auto — без текста и с подозрительным слоем."""
+    if ocr == "on":
+        return [pg["page"] for pg in pages]
+    if ocr == "off":
+        return []
+    return [pg["page"] for pg in pages if pg.get("text_quality", {}).get("status", "ok" if pg["has_text"] else "empty") != "ok"]
+
+
 def parse_pdf(path: Path, *, domain: str, set_name: str, ocr: str = "auto") -> dict:
-    """Разбор одного PDF. ocr: auto (если есть страницы без текста) | on | off."""
+    """Разбор одного PDF. ocr: auto (страницы без текста и с подозрительным текстовым слоем) | on | off."""
+    if ocr not in OCR_MODES:
+        raise ValueError(f"ocr: {ocr} not in {OCR_MODES}")
     t0 = time.time()
     path = Path(path)
     pub_id = path.stem
@@ -143,22 +183,23 @@ def parse_pdf(path: Path, *, domain: str, set_name: str, ocr: str = "auto") -> d
         pt = PageText.from_pymupdf(p)
         page_texts[p.number + 1] = pt if pt.has_text else None
         pages.append({"page": p.number + 1, "width": round(p.rect.width, 2), "height": round(p.rect.height, 2),
-                      "has_text": pt.has_text, "ocr": False})
+                      "has_text": pt.has_text, "ocr": False, "text_quality": text_layer_quality(p)})
     no_text = [pg["page"] for pg in pages if not pg["has_text"]]
-    do_ocr = ocr == "on" or (ocr == "auto" and bool(no_text))
+    targets = ocr_target_pages(pages, ocr)
+    do_ocr = bool(targets)
 
     res = _convert(path, do_ocr)
     ddoc = res.document
     heights = {pg["page"]: pg["height"] for pg in pages}
 
-    # OCR-слова для страниц без текстового слоя
+    # OCR-слова для страниц, выбранных режимом OCR (без текста; с подозрительным слоем; все при on)
     ocr_pages: dict[int, dict] = {}
     if do_ocr:
         # нумерация страниц Docling различается между версиями (с 0 или с 1)
         base = 0 if min((rp.page_no for rp in res.pages), default=1) == 0 else 1
         for rp in res.pages:
             pno = rp.page_no + (1 - base)
-            if pno not in no_text:
+            if pno not in targets:
                 continue
             words = []
             for i, cell in enumerate(rp.cells or []):
@@ -169,7 +210,8 @@ def parse_pdf(path: Path, *, domain: str, set_name: str, ocr: str = "auto") -> d
                               "conf": round(getattr(cell, "confidence", 1.0) or 0.0, 3)})
             ocr_pages[pno] = {"width": pages[pno - 1]["width"], "height": heights[pno], "words": words}
             pages[pno - 1]["ocr"] = True
-            page_texts[pno] = PageText.from_words(pno, pages[pno - 1]["width"], heights[pno], words, "ocr")
+            if pno in no_text:  # для страниц с текстовым слоем основой остаётся слой PDF
+                page_texts[pno] = PageText.from_words(pno, pages[pno - 1]["width"], heights[pno], words, "ocr")
 
     # блоки в порядке чтения
     counters: dict[tuple[int, str], int] = {}
@@ -238,6 +280,7 @@ def parse_pdf(path: Path, *, domain: str, set_name: str, ocr: str = "auto") -> d
     return {
         "domain": domain, "set": set_name, "publication_id": pub_id, "pdf": str(path),
         "sha256": sha256(path), "parser_version": parser_version(), "text_version": 0,
+        "ocr_mode": ocr, "ocr_target_pages": targets,
         "status": str(res.status.value if hasattr(res.status, "value") else res.status),
         "seconds": round(time.time() - t0, 1),
         "pages": pages, "pages_without_text": no_text,
@@ -257,7 +300,8 @@ def parse_cached(path: Path, *, domain: str, set_name: str, out_root: Path = Pat
     cp = cache_path(out_root, domain, set_name, path.stem)
     if cp.exists() and not force:
         cached = json.loads(cp.read_text(encoding="utf-8"))
-        if cached.get("sha256") == sha256(path) and cached.get("parser_version") == parser_version():
+        if cached.get("sha256") == sha256(path) and cached.get("parser_version") == parser_version() \
+                and cache_ocr_ok(cached, path, ocr):
             if cached.get("text_version") == TEXT_VERSION:
                 return cached
             parsed = refresh_pdf_text(cached)  # структура Docling та же, обновляем только text_pdf
@@ -266,6 +310,20 @@ def parse_cached(path: Path, *, domain: str, set_name: str, out_root: Path = Pat
     parsed = refresh_pdf_text(parse_pdf(path, domain=domain, set_name=set_name, ocr=ocr))
     _save(cp, parsed)
     return parsed
+
+
+def cache_ocr_ok(cached: dict, path: Path, ocr: str) -> bool:
+    """Кэш годится, только если разобран в том же режиме OCR и все страницы, которым по текущим
+    правилам нужен OCR, в нём распознаны (правила auto могли измениться). Старые кэши без поля
+    ocr_mode созданы в режиме auto."""
+    if cached.get("ocr_mode", "auto") != ocr:
+        return False
+    pages = cached.get("pages", [])
+    if pages and "text_quality" not in pages[0]:
+        with pymupdf.open(path) as d:
+            pages = [{**pg, "text_quality": text_layer_quality(d[pg["page"] - 1])} for pg in pages]
+    have = {int(k) for k in cached.get("ocr_pages", {})}
+    return set(ocr_target_pages(pages, ocr)) <= have
 
 
 def refresh_pdf_text(parsed: dict) -> dict:

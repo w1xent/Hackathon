@@ -181,6 +181,16 @@ class PdfDoc:
         self._pages[page] = res
         return res
 
+    def page_text_ocr(self, page: int) -> PageText | None:
+        """OCR-слова страницы, у которой есть и текстовый слой (режим auto распознал её как
+        подозрительную, или режим on). Запасной путь, если цитата не нашлась в слое PDF."""
+        key = ("ocr", page)
+        if key not in self._tess_words:
+            o = self.ocr_pages.get(page)
+            self._tess_words[key] = PageText.from_words(page, o["width"], o["height"], o["words"], "ocr") \
+                if o and o.get("words") else None
+        return self._tess_words[key]
+
     def page_text_unclipped(self, page: int) -> PageText | None:
         """Запасной текст страницы без отсечения MuPDF по mediabox (см. PageText.from_pymupdf)."""
         key = -page
@@ -356,6 +366,11 @@ def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, 
         alt = doc.page_text_unclipped(page)
         if alt is not None and (alt_matches := alt.find(fragment)):
             pt, matches, engine = alt, alt_matches, "pymupdf_unclipped"
+    if not matches and engine == "pymupdf":
+        # слой PDF испорчен или неполон, а страница распознана OCR (auto: garbled / image_little_text)
+        alt = doc.page_text_ocr(page)
+        if alt is not None and (alt_matches := alt.find(fragment)):
+            pt, matches, engine = alt, alt_matches, "ocr"
     if not matches and engine == "ocr" and doc.ocr_checker_ok(page, fragment):
         # RapidOCR цитату не распознал, а Tesseract (которым проверяет чекер) — да
         tpt = doc.tesseract_page(page)
