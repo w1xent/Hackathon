@@ -45,7 +45,7 @@ passes:
     part_prior_entities: [Material, Device, Measurement]
     table_boost: 12
     sections: ['result|discussion|abstract|conclusion']
-    terms: ['pce|power conversion efficiency|fill factor|voltage|current density',
+    terms: ['\bpce\b|\befficienc(?:y|ies)\b|fill factor|voltage|current density',
             'champion|mean|median|average|reverse|forward|eqe|stability|mpp',
             'supplementary|table']
     kinds: [text, paragraph, caption, table, picture, list_item]

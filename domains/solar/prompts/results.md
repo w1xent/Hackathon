@@ -7,3 +7,5 @@ Set result_origin to primary for measurements by the authors and cited for value
 If the source identifies a device absent from the input registry, retain its sample label in provenance.context and leave unresolved IDs null. Use an existing measurement only when its device and conditions agree with the source.
 
 Set extraction_status to extracted for a reported value, or present_not_extractable for an explicitly identified but unreadable value.
+
+Keep table, running text and caption mentions as separate source-backed rows when they report the same observation. Use duplicate_of only when the other row is in the same response and agrees on value, device, protocol, origin and aggregation. If the sources give different values for the same device or conditions, return both with separate provenance and leave duplicate_of unset for the conflict. Do not classify prior literature measurements as primary merely because they appear in a results discussion.
