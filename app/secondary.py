@@ -173,7 +173,8 @@ def export_panel(store, domain, corpus, publications, attempts) -> None:
             review = []
             try:
                 with st.spinner("Проверяем публикации и формируем CSV…"):
-                    archive, counts = make_export(store, domain, corpus, selected, review=review)
+                    archive, counts = make_export(store, domain, corpus,
+                                                  None if scope == "Весь корпус" else selected, review=review)
             except (ValueError, OSError, sqlite3.Error) as error:
                 st.error(str(error))
             else:

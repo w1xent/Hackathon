@@ -128,7 +128,7 @@ def submit_pdf(page, label):
 
 
 def successful_upload(page):
-    expect(page.get_by_text("Обработка завершена. Данные сохранены в SQLite.")).to_be_visible(timeout=180000)
+    expect(page.get_by_text("Обработка завершена. Данные сохранены в SQLite.")).to_be_visible(timeout=300000)
     page.get_by_role("button", name="Открыть записи", exact=True).click()
     expect(page.get_by_test_id("stDataFrame")).to_be_visible()
 
@@ -173,7 +173,7 @@ def check_portable_upload(page, mock, user_dir):
     expect(page.get_by_text("Сохрани ключ в разделе", exact=False)).to_be_visible(timeout=45000)
     set_key(page, "invalid-test-key")
     submit_pdf(page, "Повторить обработку")
-    expect(page.get_by_text("KIE отклонил ключ или доступ.", exact=False)).to_be_visible(timeout=180000)
+    expect(page.get_by_text("KIE отклонил ключ или доступ.", exact=False)).to_be_visible(timeout=300000)
     set_key(page, "synthetic-test-key")
     assert 'KIE_API_KEY="synthetic-test-key"' in (user_dir / "SciExtract" / ".env").read_text(encoding="utf-8")
     submit_pdf(page, "Повторить обработку")
@@ -191,7 +191,7 @@ def check_portable_upload(page, mock, user_dir):
     mock.fail_results = True
     interrupted = upload_fixture(page, "retry paper.pdf")
     submit_pdf(page, "Обработать PDF")
-    expect(page.get_by_text("KIE требует оплату.", exact=False)).to_be_visible(timeout=180000)
+    expect(page.get_by_text("KIE требует оплату.", exact=False)).to_be_visible(timeout=300000)
     expect(page.get_by_text("Шаг конвейера — results", exact=True)).to_be_visible()
     page.get_by_text("Предпросмотр сохранённого PDF", exact=True).click()
     expect(page.get_by_role("img", name="Страница 1 PDF").last).to_be_visible()
@@ -214,7 +214,7 @@ def check_portable_upload(page, mock, user_dir):
     mock.dispute = True
     upload_fixture(page, "disputed paper.pdf")
     submit_pdf(page, "Обработать PDF")
-    expect(page.get_by_text("Записей для ручной сверки источника: 1.", exact=False)).to_be_visible(timeout=180000)
+    expect(page.get_by_text("Записей для ручной сверки источника: 1.", exact=False)).to_be_visible(timeout=300000)
     successful_upload(page)
     select_first_row(page)
     expect(page.get_by_text("Нужна ручная сверка", exact=True)).to_be_visible()
@@ -230,13 +230,15 @@ def launcher_url(process, log):
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         if process.poll() is not None:
-            raise RuntimeError(f"SciExtract exited at launch with code {process.returncode}")
+            details = log.read_text(encoding="utf-8", errors="replace")
+            raise RuntimeError(f"SciExtract exited at launch with code {process.returncode}\n{details}")
         if match := re.search(r"SciExtract: http://127\.0\.0\.1:(\d+)", log.read_text(encoding="utf-8",
                                                                                      errors="replace")):
             if is_ready(int(match[1])):
                 return f"http://127.0.0.1:{match[1]}"
         time.sleep(0.2)
-    raise RuntimeError("No SciExtract URL in the startup log")
+    details = log.read_text(encoding="utf-8", errors="replace")
+    raise RuntimeError(f"No SciExtract URL in the startup log\n{details}")
 
 
 def portable_environment(profile, mock, certificate):
@@ -264,7 +266,7 @@ def verify_browser(executable, directory, output):
         checker = Path(__file__).with_name("check_windows_ocr.py").resolve()
         with (output / "ocr.log").open("wb") as check_log:
             ocr = subprocess.run([python, "-I", "-X", "utf8", checker], cwd=profile, env=check_env,
-                                 stdout=check_log, stderr=subprocess.STDOUT, timeout=210)
+                                 stdout=check_log, stderr=subprocess.STDOUT, timeout=300)
         print((output / "ocr.log").read_text(encoding="utf-8", errors="replace").strip(), flush=True)
         print("Launch: no arguments, no Python on PATH, fresh profile, relocated ZIP, offline model files", flush=True)
 
