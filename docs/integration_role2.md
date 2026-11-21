@@ -50,10 +50,9 @@ python -m eval.checker_agreement <папка CSV> --domain rag --set dev --ocr \
 **Официальный чекер RAG запускать с `--ocr` и установленным Tesseract** — без OCR все цитаты на сканах
 остаются неподтверждёнными (это не ошибка привязки).
 
-## visual_only и рамка рисунка на всех путях выгрузки
+## visual_only и рамка рисунка
 
-`visual_only` и `region` сохраняются в `Source` (адаптер), в SQLite (`sources.payload`), в карточке (`get_card`).
-В CSV по шаблону организаторов колонок статуса и координат нет: выгружаются `source_page`, `source_figure` и —
-для `visual_only` при `checker_ok = true` — подпись рисунка в `source_fragment`. Воспроизведение эталона
-(`--replay-dev-gold`) использует ту же проверку роли 2 (`core.dev_gold._ground_sources` → `core.batch.Grounder`),
-поэтому его статусы совпадают с рабочим конвейером. Тесты — `tests/test_visual_only_export.py`.
+`visual_only`, подпись и рамка рисунка сохраняются в `Source`, SQLite и карточке. В штатной выгрузке RAG
+только результаты с источником `verified` попадают в `results.csv`. Результаты `visual_only` перечисляются
+в отчёте экспорта. В выгрузке Solar подпись рисунка попадает в `source_fragment`, если `checker_ok = true`.
+Воспроизведение `dev_gold` сохраняет эталонные строки и подписи организаторов.

@@ -119,8 +119,10 @@ def main(argv=None):
             if args.command == "export":
                 if args.template:
                     check_template(args.domain, args.template)
-                counts = export_csv(store, args.domain, directory, pdfs, args.output)
-                print(json.dumps(counts, ensure_ascii=False))
+                review = []
+                counts = export_csv(store, args.domain, directory, pdfs, args.output, review=review)
+                print(json.dumps({**counts, "results_for_review": sum(row["table"] == "results" for row in review),
+                                  "review": review}, ensure_ascii=False))
             else:
                 attempts = store.attempts(args.domain, directory)
                 for path in pdfs:

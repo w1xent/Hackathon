@@ -929,6 +929,8 @@ def main():
     parser.add_argument("--legacy-unlinked", type=Path)
     parser.add_argument("--closed-gold", action="store_true",
                         help="Declare gold exhaustive to enable corpus precision/recall/F1 when there are no ambiguities.")
+    parser.add_argument("--require-complete", action="store_true",
+                        help="Require completed extraction reports for each selected publication.")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.domain == "rag" and (args.closed_gold or args.historical_context or args.archive_dir
@@ -946,6 +948,11 @@ def main():
         parser.error("Use embedded grounding when scoring multiple archives")
     for path in args.records:
         archive = read_json(path)
+        if args.require_complete and (
+            archive.get("incomplete") is not False or archive.get("decision", {}).get("in_scope") is None
+            or "records" not in archive or "grounding" not in archive
+        ):
+            parser.error(f"{path}: need a completed extraction report with scope decision and grounding")
         rows_by_entity = archive.get("records", archive)
         ids = {row["publication_id"] for rows in rows_by_entity.values() for row in rows}
         if archive.get("publication_id"):
@@ -957,6 +964,8 @@ def main():
             raw_records[entity].extend(rows)
         grounding.extend(archive.get("grounding", []))
     publications = set(args.publication or []) or archive_ids
+    if args.require_complete and publications - archive_ids:
+        parser.error(f"No extraction reports for: {sorted(publications - archive_ids)}")
     records = {entity: [row for row in rows if row["publication_id"] in publications]
                for entity, rows in raw_records.items()}
     schema = load_schema(args.domain)

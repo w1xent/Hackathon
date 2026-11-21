@@ -56,8 +56,42 @@ def _row(table, key, value):
     return {key: value["record_id"], **value["fields"], **_source_cells(value["source"])}
 
 
-def export_csv(store: Store, domain: str, pdf_dir: Path, pdfs: list[Path], output: Path):
-    """Export selected publications only if each has a complete current result."""
+def _select_results(rows, publication_id, review):
+    included = {}
+    for row in rows:
+        record_id = row["record_id"]
+        confirmed = next((source for source in row["sources"]
+                          if source.get("status") == "verified" and source.get("checker_ok") is not False), None)
+        if confirmed:
+            included[record_id] = {**row, "source": confirmed}
+            continue
+        sources = [
+            {key: source.get(key) for key in ("page", "status", "checker_ok", "reasons", "detail")}
+            for source in row["sources"]
+        ]
+        review.append({"table": "results", "publication_id": publication_id, "result_id": record_id,
+                       "reason": "source_unconfirmed" if sources else "source_missing", "sources": sources})
+    for row in included.values():
+        target = str(row["fields"].get("duplicate_of") or "").strip()
+        if target and target not in included:
+            row["fields"]["duplicate_of"] = None
+    return included
+
+
+def _submission_issues(rows, publication_id, results, review):
+    for row in rows:
+        if row["status"] != "violation":
+            continue
+        removed = [record_id for record_id in row["record_ids"] if record_id not in results]
+        if removed:
+            review.append({"table": "issues", "publication_id": publication_id, "issue_id": row["issue_id"],
+                           "reason": "linked_results_excluded", "result_ids": removed})
+        else:
+            yield row
+
+
+def export_csv(store: Store, domain: str, pdf_dir: Path, pdfs: list[Path], output: Path, *, review=None):
+    """Export current results and optionally collect RAG rows requiring source review."""
     expected = {path.stem: path for path in pdfs}
     if not expected:
         raise ValueError("Cannot export an empty selection")
@@ -65,6 +99,7 @@ def export_csv(store: Store, domain: str, pdf_dir: Path, pdfs: list[Path], outpu
     output = output.resolve()
     if output == pdf_dir.resolve():
         raise ValueError("Use a separate CSV output directory")
+    rejected = []
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent, prefix=".viniti-export-") as temporary:
         staging = Path(temporary) / "csv"
@@ -82,8 +117,14 @@ def export_csv(store: Store, domain: str, pdf_dir: Path, pdfs: list[Path], outpu
             versions = {(p["mode"], p["pipeline_version"]) for p in ready.values()}
             if len(versions) != 1:
                 raise ValueError("Selected publications have mixed modes or pipeline versions")
-            if pdf_dir.name == "test" and next(iter(versions))[0] != "pipeline":
+            mode, _ = next(iter(versions))
+            if pdf_dir.name == "test" and mode != "pipeline":
                 raise ValueError("Test export requires pipeline results")
+            # The RAG submission filters on source status. The replay mirrors dev_gold.
+            confirmed = {
+                pid: _select_results(store.export_rows(domain, pid, "results", pdf_dir=pdf_dir), pid, rejected)
+                for pid in ready
+            } if domain == "rag" and mode == "pipeline" else {}
             counts = {}
             for table, columns in headers.items():
                 count = 0
@@ -95,9 +136,13 @@ def export_csv(store: Store, domain: str, pdf_dir: Path, pdfs: list[Path], outpu
                             rows = (publication["fields"],)
                         else:
                             key = key_column(domain, table)
-                            rows = (_row(table, key, value)
-                                    for value in store.export_rows(domain, pid, table, pdf_dir=pdf_dir)
-                                    if table != "issues" or value["status"] == "violation")
+                            values = store.export_rows(domain, pid, table, pdf_dir=pdf_dir)
+                            if table == "results" and pid in confirmed:
+                                values = confirmed[pid].values()
+                            if table == "issues":
+                                values = (_submission_issues(values, pid, confirmed[pid], rejected)
+                                          if pid in confirmed else (row for row in values if row["status"] == "violation"))
+                            rows = (_row(table, key, value) for value in values)
                         for row in rows:
                             row = {**row, "publication_id": pid}
                             writer.writerow([_csv_value(row.get(column)) for column in columns])
@@ -109,6 +154,8 @@ def export_csv(store: Store, domain: str, pdf_dir: Path, pdfs: list[Path], outpu
             identifiers = ", ".join(sorted(stale))
             raise ValueError(f"PDF changed or has no stored SHA-256: {identifiers}. Reprocess these PDFs with run.")
         _publish(staging, output, headers)
+    if review is not None:
+        review.extend(rejected)
     return counts
 
 

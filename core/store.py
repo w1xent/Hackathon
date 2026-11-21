@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS attempts (
     mode TEXT NOT NULL,
     pipeline_version TEXT NOT NULL,
     finished_at TEXT NOT NULL,
+    processing TEXT NOT NULL DEFAULT '{}',
     PRIMARY KEY (domain, pdf_dir, publication_id)
 );
 """
@@ -128,11 +129,13 @@ class Store:
         with self._db:
             self._db.execute("BEGIN IMMEDIATE")
             version = self._db.execute("PRAGMA user_version").fetchone()[0]
-            if version == 3:
-                return
             if version == 2:
                 self._db.execute("ALTER TABLE publications ADD COLUMN pdf_sha256 TEXT")
-                self._db.execute("PRAGMA user_version = 3")
+            if version in {2, 3, 4}:
+                columns = {row["name"] for row in self._db.execute("PRAGMA table_info(attempts)")}
+                if "processing" not in columns:
+                    self._db.execute("ALTER TABLE attempts ADD COLUMN processing TEXT NOT NULL DEFAULT '{}'")
+                self._db.execute("PRAGMA user_version = 4")
                 return
             if version != 0:
                 raise ValueError(f"Unsupported database schema version: {version}")
@@ -168,10 +171,11 @@ class Store:
                         f"INSERT INTO {table} SELECT domain, p.pdf_dir, publication_id, {columns} "
                         f"FROM legacy_{table} old JOIN legacy_publications p USING (domain, publication_id)"
                     )
-                self._db.execute("INSERT INTO attempts SELECT * FROM legacy_attempts")
+                columns = "domain, pdf_dir, publication_id, status, stage, message, mode, pipeline_version, finished_at"
+                self._db.execute(f"INSERT INTO attempts ({columns}) SELECT {columns} FROM legacy_attempts")
                 for table in reversed(tables):
                     self._db.execute(f"DROP TABLE legacy_{table}")
-            self._db.execute("PRAGMA user_version = 3")
+            self._db.execute("PRAGMA user_version = 4")
 
     def __enter__(self):
         return self
@@ -190,7 +194,7 @@ class Store:
             yield
 
     def replace_article(self, result: ArticleResult, version: str, mode: str, *,
-                        expected_pdf_sha256: str | None = None):
+                        expected_pdf_sha256: str | None = None, processing=None):
         article = result.document.article
         pdf_sha256 = sha256_file(article.path)
         if expected_pdf_sha256 is not None and pdf_sha256 != expected_pdf_sha256:
@@ -238,7 +242,7 @@ class Store:
                      for position, record_id in enumerate(issue.record_ids)),
                 )
                 self._write_sources(key, issue.sources, issue_id=issue.issue_id)
-            self._write_attempt(article, "ok", "complete", None, version, mode)
+            self._write_attempt(article, "ok", "complete", None, version, mode, processing)
 
     def _write_sources(self, key, sources, table=None, record_id=None, issue_id=None):
         self._db.executemany(
@@ -249,29 +253,34 @@ class Store:
              for position, source in enumerate(sources)),
         )
 
-    def _write_attempt(self, article, status, stage, message, version, mode):
+    def _write_attempt(self, article, status, stage, message, version, mode, processing):
         self._db.execute(
-            """INSERT INTO attempts VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            """INSERT INTO attempts (domain, pdf_dir, publication_id, status, stage, message, mode,
+                                       pipeline_version, finished_at, processing)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?)
                ON CONFLICT(domain, pdf_dir, publication_id) DO UPDATE SET
                  status=excluded.status, stage=excluded.stage, message=excluded.message,
                  mode=excluded.mode, pipeline_version=excluded.pipeline_version,
-                 finished_at=excluded.finished_at""",
+                 finished_at=excluded.finished_at, processing=excluded.processing""",
             (article.domain, str(article.path.parent.resolve()), article.publication_id,
-             status, stage, message, mode, version),
+             status, stage, message, mode, version, _json(processing or {})),
         )
 
-    def record_failure(self, article: Article, stage: str, message: str, version: str, mode: str, *, status="failed"):
+    def record_failure(self, article: Article, stage: str, message: str, version: str, mode: str, *,
+                       status="failed", processing=None):
         with self._db:
-            self._write_attempt(article, status, stage, message, version, mode)
+            self._write_attempt(article, status, stage, message, version, mode, processing)
 
     def attempts(self, domain: str, pdf_dir: Path):
-        return {
-            row["publication_id"]: dict(row)
-            for row in self._db.execute(
-                "SELECT * FROM attempts WHERE domain = ? AND pdf_dir = ? ORDER BY publication_id",
-                (domain, str(pdf_dir.resolve())),
-            )
-        }
+        attempts = {}
+        for row in self._db.execute(
+            "SELECT * FROM attempts WHERE domain = ? AND pdf_dir = ? ORDER BY publication_id",
+            (domain, str(pdf_dir.resolve())),
+        ):
+            processing = json.loads(row["processing"])
+            attempts[row["publication_id"]] = {**dict(row), "processing": processing,
+                                                "incomplete": processing.get("incomplete", False)}
+        return attempts
 
     def list_publications(self, domain: str, pdf_dir: Path):
         rows = self._db.execute(
@@ -499,15 +508,20 @@ class Store:
         if table == "issues":
             yield from self._issues_for_publication(*key)
             return
-        source_sql = """SELECT s.payload FROM sources s
-                        WHERE s.domain=r.domain AND s.pdf_dir=r.pdf_dir AND s.publication_id=r.publication_id
-                          AND s.table_name=r.table_name AND s.record_id=r.record_id
-                          AND s.record_id IS NOT NULL AND s.position=0"""
+        sources = defaultdict(list)
         for row in self._db.execute(
-            f"""SELECT record_id, fields, ({source_sql}) AS source
-                FROM records r WHERE domain=? AND pdf_dir=? AND publication_id=? AND table_name=?
+            """SELECT record_id, payload FROM sources
+               WHERE domain=? AND pdf_dir=? AND publication_id=? AND table_name=? AND record_id IS NOT NULL
+               ORDER BY record_id, position""",
+            (*key, table),
+        ):
+            sources[row["record_id"]].append(json.loads(row["payload"]))
+        for row in self._db.execute(
+            """SELECT record_id, fields
+                FROM records WHERE domain=? AND pdf_dir=? AND publication_id=? AND table_name=?
                 ORDER BY record_id""",
             (*key, table),
         ):
+            evidence = sources[row["record_id"]]
             yield {"record_id": row["record_id"], "fields": json.loads(row["fields"]),
-                   "source": json.loads(row["source"]) if row["source"] else None}
+                   "source": evidence[0] if evidence else None, "sources": evidence}
