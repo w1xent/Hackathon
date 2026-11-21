@@ -73,8 +73,12 @@ def check_solar(page: Page) -> None:
 def check_theme_contrast(page: Page) -> None:
     def select_theme(name: str) -> None:
         page.get_by_test_id("stMainMenuButton").click()
-        page.get_by_role("menuitemradio", name=re.compile(rf"\b{name}\b", re.IGNORECASE)).click()
+        option = page.get_by_role("menuitemradio", name=re.compile(rf"\b{name}\b", re.IGNORECASE))
+        option.click()
         expect(page.get_by_test_id("stApp")).to_have_css("color-scheme", name.lower())
+        if option.is_visible():
+            page.keyboard.press("Escape")
+            expect(option).to_be_hidden()
 
     def median_table_brightness() -> int:
         canvas = page.get_by_test_id("stDataFrame").locator("canvas").first
