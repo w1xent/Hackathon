@@ -1,0 +1,95 @@
+name: SciExtract clean Windows acceptance
+
+on:
+  push:
+    branches: [release/sciextract-windows]
+    paths: [.github/workflows/sciextract-clean-windows.yml]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  verify-published-zip:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the verified release
+        uses: actions/download-artifact@v4
+        with:
+          name: SciExtract-Windows
+          run-id: 44940640487
+          github-token: ${{ github.token }}
+          path: release
+      - name: Remove the Windows image's standalone Python distributions
+        shell: pwsh
+        run: |
+          if (-not $env:RUNNER_TOOL_CACHE) { throw 'Expected a disposable GitHub-hosted Windows runner.' }
+          $roots = @(
+            (Join-Path $env:RUNNER_TOOL_CACHE 'Python'),
+            (Join-Path $env:SystemDrive 'Miniconda'),
+            (Join-Path $env:LOCALAPPDATA 'Programs\Python')
+          )
+          $published = @(Get-ChildItem -LiteralPath release -Recurse -File -Filter SciExtract-Windows.zip)
+          if ($published.Count -ne 1) { throw 'Expected exactly one published ZIP.' }
+          $hash = (Get-FileHash -LiteralPath $published[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne '73339a7dac074573a0a10d6a8f54cbe701e9692a334136e1d41eaf7f8a20fdb8') {
+            throw "Unexpected release ZIP SHA-256 $hash."
+          }
+
+          New-Item -ItemType Directory -Force build/browser-check | Out-Null
+          $log = 'build/browser-check/acceptance.log'
+          "OS $((Get-CimInstance Win32_OperatingSystem).Caption)" | Tee-Object -FilePath $log
+          "Published ZIP SHA-256 $hash" | Tee-Object -FilePath $log -Append
+          $external = @(Get-Command python.exe, python3.exe -CommandType Application -All -ErrorAction SilentlyContinue)
+          foreach ($root in $roots) {
+            if (Test-Path -LiteralPath $root) {
+              Remove-Item -LiteralPath $root -Recurse -Force
+              "Removed standalone interpreter directory $root" | Tee-Object -FilePath $log -Append
+            }
+          }
+          $remaining = @($external | Where-Object {
+            $_.Source -notlike '*\Microsoft\WindowsApps\*' -and (Test-Path -LiteralPath $_.Source)
+          })
+          if ($remaining.Count) { throw "An external interpreter remains available: $($remaining.Source -join ', ')" }
+          $launcher = Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue
+          if ($launcher) {
+            foreach ($line in @(& $launcher.Source -0p 2>$null)) {
+              if ($line -match '([A-Za-z]:\\.+python(?:3)?\.exe)\s*$' -and (Test-Path -LiteralPath $Matches[1])) {
+                throw "The Python launcher can still find an external interpreter: $($Matches[1])"
+              }
+            }
+          }
+          "No standalone Python remains on PATH or registered with the Python launcher." |
+            Tee-Object -FilePath $log -Append
+          "SCIEXTRACT_RELEASE_ZIP=$($published[0].FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Prepare the isolated test controller with the ZIP's Python
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'SciExtract test controller'
+          [System.IO.Compression.ZipFile]::ExtractToDirectory($env:SCIEXTRACT_RELEASE_ZIP, $stage)
+          $engine = Join-Path $stage 'engine\python.exe'
+          $deps = Join-Path $env:RUNNER_TEMP 'SciExtract test dependencies'
+          & $engine -I -X utf8 -m pip install --target $deps 'playwright>=1.51,<2' cryptography
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $installBrowser = 'import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); sys.argv += ["install", "chromium"]; runpy.run_module("playwright", run_name="__main__")'
+          & $engine -I -X utf8 -c $installBrowser $deps
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "SCIEXTRACT_TEST_ENGINE=$engine" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "SCIEXTRACT_TEST_DEPS=$deps" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Run browser and raster PDF acceptance using only the ZIP's interpreter
+        shell: pwsh
+        run: |
+          $verify = 'import runpy, sys; sys.path[:0] = sys.argv[1:3]; sys.argv[1:] = sys.argv[3:]; runpy.run_module("tests.browser_windows", run_name="__main__")'
+          & $env:SCIEXTRACT_TEST_ENGINE -I -u -X utf8 -c $verify $env:GITHUB_WORKSPACE $env:SCIEXTRACT_TEST_DEPS $env:SCIEXTRACT_RELEASE_ZIP 2>&1 |
+            Tee-Object -FilePath build/browser-check/acceptance.log -Append
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload the clean Windows acceptance log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SciExtract-Clean-Windows-Verification
+          path: build/browser-check/
+          if-no-files-found: error
