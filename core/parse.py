@@ -37,7 +37,9 @@ PARSER_SCHEMA = 1  # увеличивать при изменении форма
 # 3 — без отсечения MuPDF по mediabox (слова, которые видит pypdf, но MuPDF отбрасывал);
 # 4 — без отсечения только как запасной путь для пустых блоков/ячеек (text_source=pdf_unclipped);
 # 5 — слой PDF не заменяется OCR-словами на страницах с текстом (в т. ч. при --ocr on и пустом OCR).
-TEXT_VERSION = 5
+# 6 — связи без Docling (link_structure): метки подписей по text_pdf, подписи «TABLE I» без связи
+#     у Docling — по геометрии, строка-заголовок таблицы, ссылки из текста (mention_ids), числа графика.
+TEXT_VERSION = 6
 
 KIND_LETTER = {
     "text": "x", "paragraph": "x", "list_item": "x", "footnote": "x", "code": "x", "reference": "x",
@@ -366,8 +368,184 @@ def refresh_pdf_text(parsed: dict) -> dict:
         fill(b, b["page"])
         for c in b.get("cells", []):
             fill(c, b["page"])
+    link_structure(parsed, page_text)
     doc.close()
     parsed["text_version"] = TEXT_VERSION
+    return parsed
+
+
+# ------------------------------------------------------------------ связи подписей, ссылок и рисунков
+# Docling связывает подпись с таблицей/рисунком не всегда (IEEE: «TABLE I» над таблицей отдельным
+# блоком). Связи достраиваются детерминированно по геометрии страницы; block_id не меняются.
+
+CAPTION_GAP = 30.0  # pt: подпись не дальше этого от края таблицы/рисунка
+TITLE_GAP = 12.0  # pt: строка-заголовок между подписью и таблицей («LABELS FOR TOPIC CLUSTERS»)
+MAX_MENTIONS = 3
+_NUMBER_RE = re.compile(r"^[(\[]?[-+−]?\d[\d.,]*%?[)\]]?$")
+_KIND_OF_LABEL = {"table": "t", "tab": "t", "таблица": "t", "figure": "f", "fig": "f", "рисунок": "f", "рис": "f"}
+
+
+def _label_parts(label: str | None) -> tuple[str, str] | None:
+    """«Fig. 6» -> ('f', '6'); «TABLE I» -> ('t', 'I'); «Table 3b» -> ('t', '3')."""
+    m = re.match(r"\s*(table|tab|figure|fig|таблица|рисунок|рис)\.?\s*([A-Z]?\d+|[IVXLC]+)",
+                 unspace_caps(label or ""), re.I)
+    if not m:
+        return None
+    num = m.group(2)
+    return _KIND_OF_LABEL[m.group(1).lower()], num.upper() if re.fullmatch(r"[IVXLC]+", num, re.I) else num
+
+
+def _caption_label(b: dict) -> str | None:
+    """Метка подписи: сначала по text_pdf (в text Docling к подписи иногда приклеивает подписи осей
+    графика: «Questions Correct … Fig. 7.»), затем по text."""
+    for text in (b.get("text_pdf"), b.get("text")):
+        m = _LABEL_RE.match(unspace_caps(text or ""))
+        if m:
+            return m.group(1)
+    return None
+
+
+def _hoverlap(a: list[float], b: list[float]) -> float:
+    """Доля горизонтального перекрытия относительно более узкого блока."""
+    inter = min(a[2], b[2]) - max(a[0], b[0])
+    return max(0.0, inter) / max(1e-6, min(a[2] - a[0], b[2] - b[0]))
+
+
+def _vgap(a: list[float], b: list[float]) -> float:
+    return max(0.0, max(a[1], b[1]) - min(a[3], b[3]))
+
+
+def _mention_re(kind: str, num: str) -> re.Pattern:
+    word = r"(?:tables?|tabs?\.?|таблиц[аеыу]?)" if kind == "t" else r"(?:figures?|figs?\.?|рис\.?|рисун[а-я]*)"
+    tail = r"(?![IVXLC\w])" if re.fullmatch(r"[IVXLC]+", num) else r"(?!\d)"
+    return re.compile(rf"(?<!\w){word}\s*{re.escape(num)}{tail}", re.I)
+
+
+def _letter(b: dict) -> str:
+    return b["block_id"].split("_", 1)[1][:1]
+
+
+def link_structure(parsed: dict, page_text=None) -> dict:
+    """Достроить связи, которых не дал Docling (идемпотентно, без Docling, block_id не меняются):
+
+    * `label` подписи — по text_pdf, затем text; у таблицы/рисунка — метка связанной подписи;
+    * подпись без связи (нет caption_of) привязывается к ближайшей по вертикали таблице/рисунку того же
+      типа без подписи на той же странице (перекрытие по горизонтали, зазор до CAPTION_GAP);
+      у цели `caption_link = "layout"`, у связанных Docling — `"docling"`;
+    * строка-заголовок между подписью и таблицей (IEEE: «TABLE I» / «LABELS FOR …») добавляется в
+      caption_ids (у неё caption_of = таблица; kind и block_id прежние);
+    * `mention_ids` таблицы/рисунка — абзацы со ссылкой на метку («Figure 6», «Table I»), сначала с той же
+      страницы: текст с числами можно передать в Results вместе со ссылкой на рисунок;
+    * `chart_numbers` рисунка — числа слоя PDF внутри рамки (кроме подписи) с координатами. Связь числа со
+      столбцом, группой и легендой не восстанавливается, поэтому рисунок получает флаг `chart_unstructured`:
+      значения с него требуют ручной проверки (статус visual_only, не verified).
+    """
+    blocks = [b for b in parsed["blocks"] if b.get("block_id") and "_" in b["block_id"]]
+    by_id = {b["block_id"]: b for b in blocks}
+    order = {b["block_id"]: i for i, b in enumerate(blocks)}
+    # сброс достроенного прошлым запуском: результат зависит только от разбора Docling
+    for b in blocks:
+        if b.pop("caption_link", None) == "layout":
+            for cid in b.get("caption_ids", []):
+                by_id.get(cid, {}).pop("caption_of", None)
+            b["caption_ids"] = []
+            b["label"] = None
+        for cid in b.pop("title_ids", []):
+            by_id.get(cid, {}).pop("caption_of", None)
+            if cid in b.get("caption_ids", []):
+                b["caption_ids"].remove(cid)
+
+    for b in blocks:
+        if _letter(b) == "c":
+            b["label"] = _caption_label(b)
+    for b in blocks:
+        if _letter(b) in ("t", "f"):
+            b.setdefault("caption_ids", [])
+            if b["caption_ids"]:
+                b["caption_link"] = "docling"
+                if not b.get("label"):
+                    b["label"] = next((by_id[c]["label"] for c in b["caption_ids"]
+                                       if c in by_id and by_id[c].get("label")), None)
+
+    # подписи без связи -> ближайшая по вертикали цель того же типа
+    pairs = []
+    for c in blocks:
+        parts = _label_parts(c.get("label")) if _letter(c) == "c" else None
+        if not parts or c.get("caption_of") or not c.get("bbox"):
+            continue
+        for t in blocks:
+            if not t.get("bbox") or t.get("page") != c.get("page") or _letter(t) != parts[0] or t["caption_ids"]:
+                continue
+            gap = _vgap(c["bbox"], t["bbox"])
+            if gap <= CAPTION_GAP and _hoverlap(c["bbox"], t["bbox"]) >= 0.5:
+                pairs.append((gap, order[c["block_id"]], c["block_id"], t["block_id"]))
+    for _gap, _o, cid, tid in sorted(pairs):
+        c, t = by_id[cid], by_id[tid]
+        if c.get("caption_of") or t["caption_ids"]:
+            continue
+        c["caption_of"] = tid
+        t["caption_ids"] = [cid]
+        t["caption_link"] = "layout"
+        t["label"] = t.get("label") or c["label"]
+
+    # строка-заголовок таблицы между подписью (над таблицей) и самой таблицей
+    for t in blocks:
+        if _letter(t) != "t" or not t["caption_ids"]:
+            continue
+        cap = by_id.get(t["caption_ids"][0])
+        if cap is None or not cap.get("bbox") or not t.get("bbox") or cap["bbox"][3] > t["bbox"][1]:
+            continue
+        titles = [x for x in blocks
+                  if x.get("bbox") and x.get("page") == t.get("page") and x["block_id"] not in t["caption_ids"] and not x.get("caption_of")
+                  and x.get("kind") in ("section_header", "text", "paragraph")
+                  and cap["bbox"][3] - 1 <= x["bbox"][1] and x["bbox"][3] <= t["bbox"][1] + 1
+                  and _vgap(cap["bbox"], x["bbox"]) <= TITLE_GAP and _vgap(x["bbox"], t["bbox"]) <= TITLE_GAP
+                  and _hoverlap(x["bbox"], t["bbox"]) >= 0.5 and len(x.get("text") or "") <= 150]
+        for x in titles:
+            x["caption_of"] = t["block_id"]
+            t["caption_ids"].append(x["block_id"])
+        if titles:
+            t["title_ids"] = [x["block_id"] for x in titles]
+
+    # ссылки из текста на таблицы и рисунки
+    texts = [b for b in blocks if b.get("kind") in ("text", "paragraph", "list_item") and not b.get("caption_of")]
+    for t in blocks:
+        if _letter(t) not in ("t", "f"):
+            continue
+        t.pop("mention_ids", None)
+        parts = _label_parts(t.get("label"))
+        if not parts:
+            continue
+        rx = _mention_re(*parts)
+        hits = [x for x in texts if rx.search(x.get("text_pdf") or x.get("text") or "")]
+        hits.sort(key=lambda x: (abs(x.get("page", 0) - t.get("page", 0)), order[x["block_id"]]))
+        if hits:
+            t["mention_ids"] = [x["block_id"] for x in hits[:MAX_MENTIONS]]
+
+    # числа внутри рисунков
+    for f in blocks:
+        if _letter(f) != "f":
+            continue
+        f.pop("chart_numbers", None)
+        flags = [x for x in f.get("flags", []) if x != "chart_unstructured"]
+        pt = page_text(f["page"]) if page_text and f.get("bbox") else None
+        if pt is not None:
+            caps = [by_id[c]["bbox"] for c in f["caption_ids"] if c in by_id and by_id[c].get("bbox")]
+            nums = []
+            for i in pt.words_in(Rect(f["page"], *f["bbox"]), pad=-1.0):
+                w = pt.words[i]
+                box = [round(w.x0, 2), round(w.y0, 2), round(w.x1, 2), round(w.y1, 2)]
+                cy = (w.y0 + w.y1) / 2
+                in_caption = any(_hoverlap(box, cb) > 0 and cb[1] <= cy <= cb[3] for cb in caps)
+                if not in_caption and _NUMBER_RE.match(w.text.strip()):
+                    nums.append({"text": w.text.strip(), "bbox": box})
+            if nums:
+                f["chart_numbers"] = nums
+                flags.append("chart_unstructured")
+        if flags:
+            f["flags"] = flags
+        else:
+            f.pop("flags", None)
     return parsed
 
 
