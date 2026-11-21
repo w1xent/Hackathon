@@ -239,7 +239,7 @@ class ExtractTests(unittest.TestCase):
             "markdown": "| PCE | unit |\n" + "| 22.4 | % |\n" * 5000,
         })
         calls = []
-        result = Extractor("solar").extract(parsed, decision(), mock_client(answers(), calls))
+        result = Extractor("solar").extract(parsed, decision(), mock_client(answers(), calls), split=False)
         self.assertTrue(result.links_valid)
         self.assertIn("context_limit", [item.code for item in result.diagnostics])
         self.assertNotIn("p3_t2", {b["block_id"] for _, request, _ in calls for b in request["blocks"]})

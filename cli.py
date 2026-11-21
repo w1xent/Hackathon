@@ -34,6 +34,7 @@ def _args(argv):
                         help="replay reference annotations from dev_gold for an integration run")
     run.add_argument("--cache-dir", type=Path, default=Path("data/cache/viniti"))
     run.add_argument("--max-part-requests", type=int, help="maximum new result-part requests per PDF")
+    run.add_argument("--max-requests", type=int, help="maximum new model requests across all passes per PDF")
     run.add_argument("--ocr-language", help="Tesseract language for the dev_gold replay")
     run.add_argument("--failed-only", action="store_true", help="retry failures and PDFs with newly supplied reviews")
     run.add_argument("--reviews", type=Path, help="JSON of manual scope decisions keyed by publication ID")

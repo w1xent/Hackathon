@@ -26,6 +26,7 @@ criteria:
       - '\b(?:solar cells?|cells|devices|modules) (?:were|was) (?:successfully )?(?:fabricated|manufactured|assembled)\b'
       - '\bsolar cells? (?:were|was) completed by (?:the )?deposition\b'
       - '\b(?:j\s*[-–]?\s*v|current density\s*-\s*voltage) characteristics\b[^.!?;]{0,65}\b(?:were|was) measured\b[^.!?;]{0,45}\bsolar simulator\b'
+      - '\b(?:these|our|the fabricated) devices (?:have been|were) characterized\b[^.!?;]{0,64}\bj\s*-?\s*v measurements? (?:have been|were) (?:carried out|performed)\b'
       - '\b(?:device|solar cell) fabrication\b[^.!?;]{0,120}\b(?:were cleaned|were deposited|was deposited|is carried out|was carried out)\b'
       - '\b(?:j\s*-\s*v|current density\s*-\s*voltage)\b[^.!?;]{0,60}\b(?:were|was) measured\b'
       - '\bexperimental results show(?:ed)?(?: that)?\b[^.!?;]{0,90}\b(?:power conversion efficiency|efficiency of (?:the )?(?:cells|pscs|devices))\b'
@@ -35,7 +36,9 @@ criteria:
     reason: Найден признак однопереходной архитектуры.
     patterns:
       - '\bsingle[- ]junction (?:thin[- ]film )?(?:solar cells?|devices?|modules?|architecture)\b'
-      - '\b(?:planar )?(?:n\s*-\s*i\s*-\s*p|p\s*-\s*i\s*-\s*n)\b[- ]+(?:(?:planar|inverted)[- ]+)?(?:configuration|structure|architecture|solar cells?|devices?|pscs)\b'
+      - '\b(?:planar )?(?:n\s*-\s*i\s*-\s*p|p\s*-\s*i\s*-\s*n)\b(?:\s*\([^)]{1,55}\))?[- ]+(?:(?:planar|inverted)[- ]+)?(?:configuration|structure|architecture|solar cells?|devices?|pscs)\b'
+      - '\b(?:photovoltaic devices?|solar cells?) (?:were|was) fabricated\b[^.!?;]{0,90}\b(?:structure|stack)\b[^.!?;]{0,60}\b(?:CdS\s*/\s*(?:Sb2Se3|CIGS|CdTe)|(?:Sb2Se3|CIGS|CdTe)\s*/\s*CdS)\b'
+      - '\b(?:planar )?device (?:structure|stack) (?:of|is)\b[^.!?;]{0,90}\b(?:CdS\s*/\s*(?:Sb2Se3|CdTe|CZTSSe)|(?:Sb2Se3|CdTe|CZTSSe)\s*/\s*CdS)\b[^.!?;]{0,60}\b(?:were fabricated|monofacial device)\b'
     adjacent_methods:
       - '\bCdS\)? buffer layer\b[^.!?;]{0,120}\bCIGS thin films?\b'
       - '\bsolar cells? (?:were|was) completed by (?:the )?deposition\b[^.!?;]{0,100}\bZnO\b'

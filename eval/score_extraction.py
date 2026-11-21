@@ -127,7 +127,14 @@ def variant(value):
 
 
 def label_key(value):
-    return variant(value) or (("label", token(value)) if token(value) else None)
+    explicit = variant(value)
+    if explicit:
+        return explicit
+    label = clean(value)
+    sample = re.match(r"^([A-Z]{1,2}\d{1,3})(?=\s*(?:$|[(:–—]))", label)
+    if sample:
+        return "sample_code", sample[1]
+    return ("label", token(label)) if token(label) else None
 
 
 def references(value):
@@ -211,7 +218,7 @@ class SolarEvidence:
         for document in documents:
             for block in document["blocks"]:
                 cells = block.get("cells", ())
-                labels = {cell["row"]: cell.get("text") or cell.get("text_pdf", "")
+                labels = {cell["row"]: cell.get("text_pdf") or cell.get("text", "")
                           for cell in cells if cell["col"] == 0}
                 headers = {cell["col"]: cell.get("text") or cell.get("text_pdf", "")
                            for cell in cells if cell["row"] == 0}
@@ -259,7 +266,7 @@ def identity_rank(row, gold, actual, expected, evidence):
         return 0
     device, direction, cell = result_scope(row, actual, evidence)
     gold_device, gold_direction, _ = result_scope(gold, expected, SolarEvidence())
-    source_table = locator(cell[0] if cell else row.get("source_table"))
+    source_table = locator((cell[0] if cell else None) or row.get("source_table"))
     source_figure = locator(row.get("source_figure"))
     tables = source_table, locator(gold.get("source_table"))
     figures = source_figure, locator(gold.get("source_figure"))
@@ -674,16 +681,17 @@ def rag_metric(value):
 
 def rag_fields(row):
     values = {field: token(row.get(field)) for field in RAG_FIELDS}
+    evidence = row.get("provenance") or {}
     values["metric_name"] = rag_metric(row.get("metric_name"))
     cutoff = re.search(r"@\s*(\d+)\s*$", clean(row.get("metric_name")))
     values["metric_k"] = number(row.get("metric_k")) if clean(row.get("metric_k")) else (
         number(cutoff[1]) if cutoff else None
     )
-    for field in ("source_page", "sample_size"):
-        values[field] = number(row.get(field))
+    values["source_page"] = number(row.get("source_page") or evidence.get("source_page"))
+    values["sample_size"] = number(row.get("sample_size"))
     values["baseline_value"] = quantity(row.get("baseline_value"), row.get("metric_unit") or row.get("raw_unit"))
     for field in ("source_table", "source_figure"):
-        values[field] = locator(row.get(field))
+        values[field] = locator(row.get(field) or evidence.get(field))
     return values
 
 
@@ -693,6 +701,51 @@ def rag_link(index, row, field):
     return tuple(number(target.get(name)) if name in {"chunk_size", "chunk_overlap", "top_k", "sample_size"}
                  else " ".join(clean(target.get(name)).casefold().split()) or None
                  for name in fields) if target else ()
+
+
+TOPIC_TABLE_METRICS = {
+    "docs": "count", "documentcount": "count", "documentsintopiccluster": "count",
+    "percent": "percent", "documentpercentage": "percent", "corpuspercentageintopiccluster": "percent",
+}
+
+
+def rag_topic_cells(documents):
+    """Keep physical topic-cluster cells with an unambiguous printed table label."""
+    cells = {}
+    for document in documents:
+        blocks = document["blocks"]
+        captions = [block for block in blocks if block.get("kind") == "caption" and block.get("bbox")
+                    and re.fullmatch(r"table\s+(?:[ivxlcdm]+|\d+)", clean(block.get("label")), re.I)]
+        for block in blocks:
+            entries = {(cell["row"], cell["col"]): cell for cell in block.get("cells", ())}
+            values = {position: clean(cell.get("text_pdf") or cell.get("text")) for position, cell in entries.items()}
+            if [values.get((0, index)) for index in range(2)] != ["#", "Label"]:
+                continue
+            label = block.get("label")
+            if not label and block.get("bbox"):
+                x0, y0, x1, _ = block["bbox"]
+                nearby = [caption for caption in captions if caption["page"] == block["page"]
+                          and not caption.get("caption_of") and 0 <= y0 - caption["bbox"][3] <= 36
+                          and x0 <= (caption["bbox"][0] + caption["bbox"][2]) / 2 <= x1]
+                label = nearby[0]["label"] if len(nearby) == 1 else None
+            if not label:
+                continue
+            for (row, column), cell in entries.items():
+                kind = TOPIC_TABLE_METRICS.get(token(values.get((0, column))))
+                index, topic = values.get((row, 0), ""), token(values.get((row, 1)))
+                if row and kind and index.isdecimal() and topic:
+                    cells[document["publication_id"], cell["cell_id"]] = (
+                        block["page"], locator(label), index, topic, kind,
+                    )
+    return cells
+
+
+def rag_topic_key(row, fields):
+    variant = re.fullmatch(r"cluster\s*(\d+)\s*:\s*(.+)", clean(row.get("metric_variant")), re.I)
+    kind = TOPIC_TABLE_METRICS.get(fields["metric_name"])
+    if variant and kind and fields["source_page"] and fields["source_table"]:
+        return fields["source_page"], fields["source_table"], variant[1], token(variant[2]), kind
+    return None
 
 
 def score_rag(predictions, gold, grounding=(), documents=(), *, closed_gold=False):
@@ -706,41 +759,64 @@ def score_rag(predictions, gold, grounding=(), documents=(), *, closed_gold=Fals
     right = {key: expected.index(entity, key) for key, (entity, _) in RAG_LINKS.items()}
     pred_fields = {key: rag_fields(row) for key, row in pred.items()}
     gold_fields = {key: rag_fields(row) for key, row in ref.items()}
+    key_fields = ("metric_name", "result_origin", "metric_k")
+    buckets, topic_buckets = defaultdict(list), defaultdict(list)
+    topic_cells = rag_topic_cells(documents)
+    for key, fields in gold_fields.items():
+        buckets[(key[0], *(fields[field] for field in key_fields))].append(key)
+        topic_key = rag_topic_key(ref[key], fields)
+        if topic_key:
+            topic_buckets[key[0], fields["result_origin"], fields["metric_k"], topic_key].append(key)
+    left_context = {key: {field: rag_link(left[field], row, field) for field in RAG_LINKS}
+                    for key, row in pred.items()}
+    right_context = {key: {field: rag_link(right[field], row, field) for field in RAG_LINKS}
+                     for key, row in ref.items()}
     edges, checks = {}, {}
+    candidate_ids = defaultdict(list)
     for p, row in pred.items():
         a = pred_fields[p]
-        for g, target in ref.items():
+        if not a["metric_name"] or a["result_origin"] not in {"primary", "cited"}:
+            continue
+        source_ids = (row.get("provenance") or {}).get("source_block_ids", ())
+        topic_candidates = {topic_cells[p[0], key] for key in source_ids if (p[0], key) in topic_cells}
+        physical = ()
+        if len(topic_candidates) == 1:
+            topic_key = next(iter(topic_candidates))
+            if TOPIC_TABLE_METRICS.get(a["metric_name"]) == topic_key[-1]:
+                physical = topic_buckets[p[0], a["result_origin"], a["metric_k"], topic_key]
+        for g in dict.fromkeys([*physical, *buckets[(p[0], *(a[field] for field in key_fields))]]):
+            target = ref[g]
             b = gold_fields[g]
-            if p[0] != g[0] or not a["metric_name"] or a["result_origin"] not in {"primary", "cited"} or any(a[x] != b[x] for x in
-                    ("metric_name", "result_origin", "metric_k")):
-                continue
-            if any(a[x] and b[x] and a[x] != b[x] for x in
-                   ("metric_variant", "metric_group", "aggregation", "cited_publication_id", "source_table", "source_figure")):
+            if g not in physical and any(a[x] and b[x] and a[x] != b[x] for x in
+                                        ("metric_variant", "metric_group", "aggregation", "cited_publication_id",
+                                         "source_table", "source_figure")):
                 continue
             relations, shared, conflicting = {}, 0, False
             for field in RAG_LINKS:
-                x, y = rag_link(left[field], row, field), rag_link(right[field], target, field)
+                x, y = left_context[p][field], right_context[g][field]
                 if row.get(field) or target.get(field):
                     relations[field] = bool(x and x == y and any(x))
                 if any(i is not None and j is not None and i != j for i, j in zip(x, y)):
                     conflicting = True
                 shared += relations.get(field, False)
-            if conflicting:
+            if conflicting and g not in physical:
                 continue
             same_locator = any(a[x] and a[x] == b[x] for x in ("source_table", "source_figure"))
             same_citation = a["result_origin"] == "cited" and a["cited_publication_id"] and (
                 a["cited_publication_id"] == b["cited_publication_id"]
             )
             strong = same_citation or a["result_origin"] == "primary" and shared and (shared >= 2 or same_locator)
-            edges[p, g] = (3 + int(bool(same_locator)) if strong else 1)
-            checks[p, g] = relations
+            candidate_ids[p].append(g[1])
+            if strong or g in physical:
+                edges[p, g] = 5 if g in physical else 3 + int(bool(same_locator))
+                checks[p, g] = relations
     pairs = one_to_one(edges)
     matched, unmatched, ambiguous = [], [], []
     for p, row in sorted(pred.items()):
         status = ground.get(p, ground.get((None, p[1])) if id_counts[p[1]] == 1 else None) or "not_checked"
         item = {"prediction": row, "grounding": status}
         if p not in pairs:
-            candidates = [g[1] for key, g in edges if key == p]
+            candidates = candidate_ids[p]
             item.update(status="ambiguous" if candidates else "unmatched", candidate_gold_ids=sorted(candidates))
             (ambiguous if candidates else unmatched).append(item)
             continue
@@ -759,12 +835,29 @@ def score_rag(predictions, gold, grounding=(), documents=(), *, closed_gold=Fals
         strict = status == "verified" and all(fields.values()) and all(relation.values()) and numeric is not False
         item.update(gold=target, status="strict_match" if strict else "partial_match",
                     fields=fields, relations=relation, numeric=numeric, strict=strict,
-                    reason="aligned by RAG metric, cutoff and experimental context or citation")
+                    reason=("aligned by printed topic-cluster row and metric column" if edges[p, g] == 5
+                            else "aligned by RAG metric, cutoff and experimental context or citation"))
         matched.append(item)
     used = set(pairs.values())
     missing = [{"gold": row, "annotated_extractable": token(row.get("extraction_status")) not in
                 {"absent", "presentnotextractable"}} for g, row in ref.items() if g not in used]
     counts = Counter(item["grounding"] for item in matched + unmatched + ambiguous)
+    entities = {}
+    for field, (entity, _) in RAG_LINKS.items():
+        def identities(index):
+            keys = Counter()
+            for row in index.values():
+                signature = rag_link(index, row, field)
+                if any(signature):
+                    keys[row["publication_id"], signature] += 1
+            return keys
+
+        candidate, reference = identities(left[field]), identities(right[field])
+        aligned = sum(count == 1 and reference.get(key) == 1 for key, count in candidate.items())
+        entities[entity] = {"predicted": len(left[field]), "gold": len(right[field]), "aligned": aligned,
+                            "ambiguous_identities": sum(
+                                candidate[key] > 1 or reference[key] > 1 for key in candidate.keys() & reference.keys()
+                            )}
     metrics = {
         "result_detection": {"predicted": len(pred), "gold": len(ref), "aligned": len(pairs),
                              "unmatched_extractable_gold": sum(item["annotated_extractable"] for item in missing),
@@ -775,6 +868,7 @@ def score_rag(predictions, gold, grounding=(), documents=(), *, closed_gold=Fals
                                                     if field in item["relations"]) for field in RAG_LINKS},
         "numeric_accuracy": count_accuracy(item["numeric"] for item in matched if item["numeric"] is not None),
         "provenance": dict(counts), "strict_matches": sum(item["strict"] for item in matched),
+        "entities": entities,
         "statuses": dict(Counter(item["status"] for item in matched + unmatched + ambiguous)),
     }
     return {"metrics": metrics, "matched_records": matched, "unmatched_gold": missing,
@@ -944,6 +1038,7 @@ def main():
     raw_records = defaultdict(list)
     grounding = []
     archive_ids = set()
+    run_metadata = {}
     if args.grounding and len(args.records) != 1:
         parser.error("Use embedded grounding when scoring multiple archives")
     for path in args.records:
@@ -960,6 +1055,9 @@ def main():
         if archive_ids & ids:
             parser.error(f"Repeated publication archive: {sorted(archive_ids & ids)}")
         archive_ids.update(ids)
+        run_metadata.update({pid: {key: archive.get(key) for key in (
+            "status", "incomplete", "model", "pdf_type", "requests_used", "passes",
+        ) if key in archive} for pid in ids})
         for entity, rows in rows_by_entity.items():
             raw_records[entity].extend(rows)
         grounding.extend(archive.get("grounding", []))
@@ -977,6 +1075,39 @@ def main():
         grounding = read_json(args.grounding)
     scorer = {"solar": score_solar, "rag": score_rag}[args.domain]
     result = scorer(records, gold, grounding, documents, closed_gold=args.closed_gold)
+    parsed_types = {doc["publication_id"]: "scan_or_mixed" if doc.get("ocr_pages") else
+                    "tables" if any(b["kind"] == "table" for b in doc["blocks"]) else "text"
+                    for doc in documents}
+
+    def profile(ids, output):
+        matched = output["matched_records"]
+        value_fields = ("raw_value", "metric_value", "normalized_value")
+        return {
+            "publications": sorted(ids), "metrics": output["metrics"],
+            "result_pass_not_started": sorted(pid for pid in ids
+                                              if run_metadata.get(pid, {}).get("passes", {}).get("results")
+                                              == "not_started"),
+            "null_agreement_on_pairs": count_accuracy(
+                any(clean(item["prediction"].get(field)) for field in value_fields)
+                == any(clean(item["gold"].get(field)) for field in value_fields)
+                for item in matched
+            ),
+        }
+
+    def evaluate(ids):
+        actual = {name: [row for row in items if row["publication_id"] in ids] for name, items in records.items()}
+        expected = {name: [row for row in items if row["publication_id"] in ids] for name, items in gold.items()}
+        return scorer(actual, expected, [item for item in grounding if item.get("publication_id") in ids
+                                        or len(publications) == 1],
+                      [doc for doc in documents if doc["publication_id"] in ids], closed_gold=args.closed_gold)
+
+    pdf_types = defaultdict(set)
+    for pid in sorted(publications):
+        kind = parsed_types.get(pid) or run_metadata.get(pid, {}).get("pdf_type") or "unknown"
+        pdf_types[kind].add(pid)
+    result["profiles"] = {"overall": profile(publications, result), "by_publication": {
+        pid: {**profile({pid}, evaluate({pid})), **run_metadata.get(pid, {})} for pid in sorted(publications)
+    }, "by_pdf_type": {kind: profile(ids, evaluate(ids)) for kind, ids in sorted(pdf_types.items())}}
     if args.domain == "rag":
         args.output.mkdir(parents=True, exist_ok=True)
         for name, value in result.items():

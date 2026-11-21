@@ -92,6 +92,8 @@ def _records(document, schema, extraction):
                 fields[column] = value
             if table == "results" and fields.get("extraction_status") is None and fields.get("raw_value"):
                 fields["extraction_status"] = "extracted"
+            validation = (row.get("provenance") or {}).get("validation") or {}
+            fields.update({name: value for name, value in validation.items() if value is not None})
             ground = extraction.grounding.get((name, record_id), {}).get("_ground", {})
             sources = (_source(row, ground, document),) if table == "results" else ()
             field_status = {key: "not_reported" for key, value in fields.items() if value is None}
@@ -127,8 +129,11 @@ def _validation_input(document, records):
             context = adapt_record({**configuration, **dataset, **experiment, **fields})["context"]
         sources = [{**asdict(s), "source_page": s.page, "source_fragment": s.fragment,
                     "grounding_status": s.status} for s in record.sources]
-        yield {**fields, "record_id": record.record_id, "publication_id": document.article.publication_id,
-               "context": context, "sources": sources}
+        payload = {**fields, "record_id": record.record_id, "publication_id": document.article.publication_id,
+                   "context": context, "sources": sources}
+        if fields.get("scale") and fields.get("scale_evidence_text") and fields.get("scale_evidence_kind"):
+            payload["scale_evidence"] = {"kind": fields["scale_evidence_kind"], "text": fields["scale_evidence_text"]}
+        yield payload
 
 
 def _normalize(document, records):
@@ -261,6 +266,7 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
         result = extractor.extract(
             document.parsed, classify(document), client,
             verify_pdf=True, stop_on_llm_error=True, max_part_requests=max_part_requests,
+            max_requests=max_requests,
         )
         processing = result.processing(spec.id for spec, _, _ in extractor.stages)
         return extraction_handoff(document, schema, result, processing)

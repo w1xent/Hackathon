@@ -86,7 +86,7 @@ def main():
     parser.add_argument("--provider", required=True, choices=["kie", "mock"])
     parser.add_argument("--model")
     parser.add_argument("--max-requests", type=int, default=0)
-    parser.add_argument("--max-output-tokens", type=int, default=4096)
+    parser.add_argument("--max-output-tokens", type=int)
     parser.add_argument("--pass-max-tokens", action="append", default=[], metavar="PASS=TOKENS")
     parser.add_argument("--cache-dir", required=True, type=Path)
     parser.add_argument("--cache-namespace", help="Keep the exact namespace used to populate the cache.")
@@ -97,7 +97,7 @@ def main():
     parser.add_argument("--pdf-dir", type=Path, help="Match parsed PDF hashes against files in this directory.")
     parser.add_argument("--db", type=Path, help="Persist the same run in SQLite for cli status and export.")
     args = parser.parse_args()
-    if args.max_requests < 0 or args.max_output_tokens <= 0:
+    if args.max_requests < 0 or (args.max_output_tokens is not None and args.max_output_tokens <= 0):
         parser.error("Use a nonnegative request budget and a positive output token limit")
     docs = [json.loads(path.read_bytes()) for path in args.parsed]
     ids = [doc["publication_id"] for doc in docs]

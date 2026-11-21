@@ -40,6 +40,15 @@ class _StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
 
 
+class ValidationEvidence(_StrictModel):
+    tokenizer: str | None = None
+    query_set_id: str | None = None
+    relevance_definition: str | None = None
+    scale: Literal["fraction", "percent"] | None = None
+    scale_evidence_kind: Literal["text", "header"] | None = None
+    scale_evidence_text: str | None = None
+
+
 class Provenance(_StrictModel):
     """Internal evidence for a record, separate from the CSV columns."""
 
@@ -57,6 +66,7 @@ class Provenance(_StrictModel):
         WithJsonSchema({"enum": ["verified", "needs_review"], "type": "string"}),
     ] | None = None
     result_origin: Literal["primary", "cited"] | None = None
+    validation: ValidationEvidence | None = None
 
 
 class _Record(_StrictModel):

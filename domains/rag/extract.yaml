@@ -16,6 +16,8 @@ forbidden_links:
   Result: [result_origin, cited, [experiment_id, config_id, dataset_id, task_id]]
 passes:
   - id: publication_datasets_tasks
+    part_input_bytes: 32000
+    max_output_tokens: 6144
     prompt: publication_datasets_tasks.md
     entities: [Publication, Dataset, Task]
     sections: [abstract, 'data|task|benchmark|experiment|evaluat']
@@ -24,6 +26,8 @@ passes:
     table_boost: 8
     kinds: [title, section_header, text, paragraph, table, caption, list_item]
   - id: configurations
+    part_input_bytes: 30000
+    max_output_tokens: 8192
     prompt: configurations.md
     entities: [Configuration]
     sections: ['method|system|framework|implementation|experiment']
@@ -31,6 +35,12 @@ passes:
     table_boost: 8
     kinds: [text, paragraph, table, caption, list_item]
   - id: experiments
+    part_input_bytes: 28000
+    max_output_tokens: 6144
+    input_prior_fields:
+      Dataset: [dataset_name, dataset_version, data_split]
+      Task: [task_type]
+      Configuration: [rag_variant, retrieval_method, retriever_model, generator_model, top_k]
     prompt: experiments.md
     entities: [Experiment]
     sections: ['experiment|evaluat|protocol|implementation|result']
@@ -38,6 +48,7 @@ passes:
     table_boost: 8
     kinds: [text, paragraph, table, caption, list_item]
   - id: results
+    max_output_tokens: 8192
     prompt: results.md
     entities: [Result]
     sections: ['result|evaluat|experiment|ablation|abstract|conclusion']
@@ -47,4 +58,10 @@ passes:
     part_input_bytes: 24000
     include_captioned_figures: true
     part_prior_entities: [Dataset, Task, Configuration, Experiment]
+    input_prior_sources: [Dataset, Configuration, Experiment]
+    input_prior_fields:
+      Dataset: [dataset_name, dataset_version, data_split]
+      Task: [task_type]
+      Configuration: [rag_variant, retrieval_method, retriever_model, embedding_model, generator_model, top_k, reranker_model, chunk_size, chunk_overlap, chunk_unit]
+      Experiment: [evaluation_protocol, baseline_name, sample_size]
     kinds: [text, paragraph, table, caption, picture, chart, list_item]
