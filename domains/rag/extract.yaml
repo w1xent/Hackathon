@@ -28,11 +28,13 @@ passes:
     kinds: [title, section_header, text, paragraph, table, caption, list_item]
   - id: configurations
     part_input_bytes: 30000
+    part_selection: context
     max_output_tokens: 8192
     prompt: configurations.md
     entities: [Configuration]
-    sections: ['method|system|framework|implementation|experiment']
-    terms: ['retriev|embed|rerank|generator', 'chunk|top[- ]?k|index|vector store|baseline']
+    sections: ['method|system|framework|implementation|experiment|benchmarking|grounded in context|end.to.end evaluation']
+    priority_sections: ['experimental setup|benchmarking|grounded in context|end.to.end evaluation']
+    terms: ['retriev|embed|rerank|generator', 'chunk|top[- ]?k|index|vector store|baseline', 'we compar|comparison|evaluation (?:system|framework)|faithfulness']
     table_boost: 8
     kinds: [text, paragraph, table, caption, list_item]
   - id: experiments
@@ -52,9 +54,9 @@ passes:
     max_output_tokens: 8192
     prompt: results.md
     entities: [Result]
-    sections: ['result|evaluat|experiment|ablation|abstract|conclusion']
+    sections: ['result|evaluat|experiment|ablation|abstract|conclusion|benchmarking']
     terms: ['recall|precision|f1|mrr|ndcg|accuracy|exact match|rouge|bleu', 'performance|score|latency|baseline|table|ablation', '\b(?:fig\.?|figure)\s*\d+\b']
-    priority_table_terms: ['recall|precision|f1|mrr|ndcg|accuracy|performance|ablation']
+    priority_table_terms: ['recall|precision|f1|mrr|ndcg|accuracy|performance|ablation|roc[-\s–]*auc']
     table_boost: 12
     part_input_bytes: 24000
     include_captioned_figures: true
