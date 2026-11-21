@@ -33,7 +33,9 @@ def _source(row, ground, document):
     page = payload["page"]
     reasons = tuple(payload["reasons"])
     if page not in {p.number for p in document.pages}:
-        return Source(None, status="needs_review", reasons=(*reasons, "source_page_unavailable"))
+        return Source(None, status="needs_review", reasons=(*reasons, "source_page_unavailable"),
+                      checker_ok=payload["checker_ok"], rapidocr_found=payload["rapidocr_found"],
+                      tesseract_found=payload["tesseract_found"])
     page_shape = document.pages[page - 1]
 
     def clip(coords):
@@ -52,7 +54,11 @@ def _source(row, ground, document):
     if block_id and not any(block.block_id == block_id and block.page == page for block in document.blocks):
         block_id = None
     return Source(
-        page, fragment=ground.get("fragment") if status == "verified" else None,
+        # Выгружается только текст, который проверил ground (_ground.fragment), и только если чекер его
+        # засчитает. Для visual_only это подпись рисунка («Figure 7»): место подтверждено, значение с
+        # графика — нет (это отражает status). source_fragment записи (LLM) НЕ подставляется никогда.
+        page, fragment=ground.get("fragment")
+        if status in ("verified", "visual_only") and payload["checker_ok"] is True else None,
         block_id=block_id, bboxes=boxes, section=payload["section"],
         table=payload["table"], figure=payload["figure"], method=payload["method"], status=status,
         field_name=payload["field_name"], detail="; ".join(reasons) or None,
@@ -61,6 +67,7 @@ def _source(row, ground, document):
         bbox_precision=payload["bbox_precision"] if boxes else None, reasons=reasons,
         bbox_exact=bool(boxes) and payload["bbox_exact"], value_bboxes=value_boxes, region=region,
         fragment_source=payload["fragment_source"],
+        rapidocr_found=payload["rapidocr_found"], tesseract_found=payload["tesseract_found"],
     )
 
 
@@ -132,7 +139,8 @@ def _normalize(document, records):
         fields = {**record.fields, **{name: row[name] for name in names}}
         exported_fields = names[:2]
         if document.article.domain == "solar":
-            fields.update(metric_value=row["normalized_value"], metric_unit=row["normalized_unit"])
+            fields.update(metric_value=row["normalized_value"], metric_unit=row["normalized_unit"],
+                          normalized_spread=row["normalized_spread"])
             exported_fields += ("metric_value", "metric_unit")
         statuses = dict(record.field_status)
         for name in exported_fields:
@@ -191,10 +199,10 @@ def _configuration_issues(document, records):
 
 
 def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"), max_part_requests=None,
-          client=None):
+          client=None, reviews=None):
     """Build the production stages for a configured extraction domain."""
     from core.extract import Extractor
-    from core.filter import load_filter
+    from core.filter import load_filter, resolve_review
     from core.llm import create_client
     from core.models import DOMAINS_DIR, load_schema
 
@@ -205,6 +213,7 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
 
     schema = load_schema(domain)
     classifier = load_filter(domain)
+    reviews = reviews or {}
     extractor = Extractor(domain, cache_dir=cache_dir / "extract" / domain, cache_namespace=f"cli-{provider}")
     if client is None:
         client = create_client(provider)
@@ -227,16 +236,25 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
             raise ValueError(f"PDF parser status: {parsed.get('status')}")
         return _document(article, parsed)
 
+    def classify(document):
+        automatic = classifier.classify(document.parsed)
+        review = reviews.get(document.article.publication_id)
+        return resolve_review(document.parsed, automatic, **review) if review is not None else automatic
+
     def screen(document):
-        decision = classifier.classify(document.parsed)
+        decision = classify(document)
         data = bibliography(document.article.path, document.parsed)
         fields = {"title": data["title"], "year": data["year"], "DOI": data["doi"], "authors": data["authors"]}
         return Decision(decision.in_scope, decision.reason if decision.in_scope is not True else None,
-                        fields, tuple(decision.source_block_ids))
+                        fields, tuple(decision.source_block_ids),
+                        review_reason=decision.reason if "manual_review" in decision.matched_criteria else None)
+
+    refinements = {}
 
     def extract(document, _decision):
+        refinements.pop(document.article.publication_id, None)
         result = extractor.extract(
-            document.parsed, classifier.classify(document.parsed), client,
+            document.parsed, classify(document), client,
             verify_pdf=True, stop_on_llm_error=True, max_part_requests=max_part_requests,
         )
         if (not result.links_valid or len(result.passes) != len(extractor.stages)
@@ -245,8 +263,27 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
                        for d in result.diagnostics)):
             detail = "; ".join(f"{d.stage}/{d.code}: {d.detail}" for d in result.diagnostics[:5])
             raise ValueError(f"Incomplete extraction for {document.article.publication_id}: {detail or result.passes}")
+        refinements[document.article.publication_id] = result.refinements
         return _records(document, schema, result)
 
+    def verify(document, records):
+        # Post-processing reasons stay viewable after the run (SQLite, card); not_evaluable
+        # notes are not exported to issues.csv, which carries violations only.
+        found = refinements.pop(document.article.publication_id, [])
+        return Review(records, tuple(_refinement_issues(found, records)))
+
     # The extractor delegates verification to the PDF grounder before flattening candidates.
-    return Stages(f"cli-v1/{versions.hexdigest()[:16]}", parse, screen, extract,
-                  lambda _document, records: Review(records), _normalize, _validate)
+    return Stages(f"cli-v1/{versions.hexdigest()[:16]}", parse, screen, extract, verify, _normalize, _validate)
+
+
+def _refinement_issues(found, records):
+    results = {record.record_id for record in records if record.table == "results"}
+    tables = {record.record_id: record.table for record in records}
+    for item in found:
+        payload = [item.stage, item.code, item.detail, item.record_id]
+        issue_id = "postprocess-" + sha256(json.dumps(payload, ensure_ascii=False).encode()).hexdigest()[:16]
+        yield Issue(issue_id, f"postprocess.{item.code}", item.detail or item.code, "info",
+                    (item.record_id,) if item.record_id in results else (), (), "not_evaluable",
+                    {"stage": item.stage, "code": item.code, "record_id": item.record_id,
+                     "table": tables.get(item.record_id)},
+                    "core/refine.py: детерминированная постобработка роли 3")

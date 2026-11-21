@@ -21,12 +21,40 @@ def metric_parts(record: dict) -> tuple[str, int | None]:
     return metric, None
 
 
+def metric_key(name: str) -> str:
+    """Spelling-insensitive key: VOC, V_oc and V oc are one name; letters are never dropped."""
+    return re.sub(r"[\s_\-]+", "", str(name)).casefold()
+
+
+@lru_cache(maxsize=2)
+def vocabulary(domain: str) -> dict[str, str]:
+    """Spelling key -> canonical metric name from rules.yaml (canonical names follow the organizers)."""
+    names = {}
+    for canonical, spec in load_rules(domain)["fields"].items():
+        for alias in (canonical, *spec.get("aliases", [])):
+            key = metric_key(alias)
+            if names.setdefault(key, canonical) != canonical:
+                raise ValueError(f"{domain}: alias {alias!r} names both {names[key]} and {canonical}")
+    return names
+
+
 def metric_spec(record: dict, domain: str) -> dict | None:
     name, _ = metric_parts(record)
-    for canonical, spec in load_rules(domain)["fields"].items():
-        if name.casefold() in {canonical.casefold(), *(str(a).casefold() for a in spec.get("aliases", []))}:
-            return dict(spec, name=canonical)
-    return None
+    canonical = vocabulary(domain).get(metric_key(name))
+    if canonical is None:
+        return None
+    return dict(load_rules(domain)["fields"][canonical], name=canonical)
+
+
+def canonical_metric_name(name: str | None, domain: str) -> str | None:
+    """Canonical spelling of a known metric; unknown names are returned unchanged, never guessed."""
+    if not isinstance(name, str) or not name.strip():
+        return name
+    base, k = metric_parts({"metric": name})
+    canonical = vocabulary(domain).get(metric_key(base))
+    if canonical is None:
+        return name
+    return canonical if k is None and "@" not in name else f"{canonical}@{name.rsplit('@', 1)[1]}"
 
 
 def canonical_metric(record: dict, domain: str) -> str:

@@ -4,6 +4,7 @@ from copy import deepcopy
 ALIASES = {
     "configuration_id": "config_id", "protocol_id": "evaluation_protocol",
     "dataset_split": "data_split", "k": "metric_k", "statistic": "aggregation",
+    "measurement_kind": "aggregation",
 }
 CONTEXT_FIELDS = {
     "device_id", "measurement_id", "material_id", "batch_id", "scan_direction",
@@ -14,6 +15,7 @@ CONTEXT_FIELDS = {
     "metric_direction", "configuration_id", "experiment_id", "query_set_id",
     "relevance_definition", "evaluation_method", "k", "no_retrieval_ablation",
     "tokenizer", "illumination", "sample_size", "result_origin", "stability_protocol",
+    "measurement_kind", "scan_rate",
 }
 
 
@@ -113,6 +115,7 @@ class Decision:
     reason: str | None = None
     bibliography: Fields = field(default_factory=dict)
     evidence_block_ids: tuple[str, ...] = ()
+    review_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -137,6 +140,9 @@ class Source:
     value_bboxes: tuple[Box, ...] = ()
     region: Box | None = None
     fragment_source: Literal["record", "suggested"] = "record"
+    # Только для страниц-сканов, два независимых показателя (None — не скан / не проверялось):
+    rapidocr_found: bool | None = None  # нашёл ли цитату наш OCR (RapidOCR через Docling)
+    tesseract_found: bool | None = None  # нашёл ли её Tesseract — им проверяет официальный чекер --ocr
 
 
 @dataclass(frozen=True)

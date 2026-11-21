@@ -89,7 +89,8 @@ def source_payload(ground: dict, rec: dict) -> dict:
     box = lambda r: [r["x0"], r["y0"], r["x1"], r["y1"]]
     return {
         "page": page,
-        "fragment": g.get("fragment") or rec.get("source_fragment") or None,
+        # только проверенный ground текст; source_fragment записи (например, от LLM) сюда не подставляется
+        "fragment": g.get("fragment") or None,
         "block_id": g.get("block_id") or g.get("region_block_id") or (block_ids[0] if block_ids else None),
         "bboxes": [box(r) for r in rects],
         "section": rec.get("source_section") or None,
@@ -101,6 +102,8 @@ def source_payload(ground: dict, rec: dict) -> dict:
         "field_name": rec.get("field_name") or None,
         # расширение роли 2
         "checker_ok": g.get("checker_ok"),
+        "rapidocr_found": g.get("rapidocr_found"),
+        "tesseract_found": g.get("tesseract_found"),
         "engine": engine,
         "bbox_source": g.get("bbox_source") if rects else None,
         "bbox_precision": precision,
@@ -116,9 +119,10 @@ class Grounder:
     """Привязка записей одного набора с кэшем PDF и разборов."""
 
     def __init__(self, domain: str, set_name: str, packs: Path = Path("data/packs"),
-                 parsed_root: Path = Path("data/parsed"), checker: str | None = None):
+                 parsed_root: Path = Path("data/parsed"), checker: str | None = None,
+                 pdf_dir: Path | None = None):
         self.domain, self.set_name = domain, set_name
-        self.pdf_dir = packs / domain / set_name
+        self.pdf_dir = Path(pdf_dir) if pdf_dir else packs / domain / set_name  # явный каталог PDF важнее
         self.parsed_root = parsed_root
         self.checker = checker or pack_config(domain).get("checker", "nfkc")
         self._docs: dict[str, PdfDoc] = {}
@@ -146,7 +150,9 @@ class Grounder:
         doc, p = self.doc(pid), int(float(page))
         if frag:
             g = ground(doc, p, frag, raw, kind=kind, hint=hint, table=table, context=rec.get("context"))
-            out["_ground"] = {**g.to_dict(), "region_block_id": region_id}
+            # fragment — ровно тот текст, который проверял ground (для рисунка — его подпись);
+            # выгружать можно только его и только при подтверждении чекером
+            out["_ground"] = {**g.to_dict(), "region_block_id": region_id, "fragment": frag}
         else:
             out["_ground"] = {"status": "needs_review", "reasons": ["fragment_empty"], "region_block_id": region_id}
         g = out["_ground"]

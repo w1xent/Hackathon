@@ -790,10 +790,11 @@ def read_gold(directory, schema, publications):
     for name, entity in schema.entities.items():
         with (directory / entity.csv_file).open(encoding="utf-8-sig", newline="") as stream:
             reader = csv.DictReader(stream)
-            missing = set(entity.csv_columns()) - set(reader.fieldnames or ())
+            columns = entity.csv_fields()
+            missing = set(columns.values()) - set(reader.fieldnames or ())
             if missing:
                 raise ValueError(f"{entity.csv_file} is missing columns: {sorted(missing)}")
-            records[name] = [{field: row[spec.csv_name or field] for field, spec in entity.fields.items()}
+            records[name] = [{field: row[column] for field, column in columns.items()}
                              for row in reader if row["publication_id"] in publications]
     return records
 

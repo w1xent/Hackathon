@@ -18,7 +18,6 @@ t — таблица, f — рисунок, m — формула, n — коло
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import sys
@@ -28,6 +27,7 @@ from pathlib import Path
 
 import pymupdf
 
+from .filehash import sha256_file as sha256
 from .pdftext import PageText, Rect
 from .textnorm import norm_text
 
@@ -61,14 +61,6 @@ def unspace_caps(text: str) -> str:
 
 def parser_version() -> str:
     return f"viniti-parse/{PARSER_SCHEMA}+docling/{version('docling')}+pymupdf/{version('pymupdf')}"
-
-
-def sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 # ------------------------------------------------------------------ координаты

@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from core.contracts import Article, ArticleResult, Decision, Document, Issue, Record, Review, Source
+from core.filehash import sha256_file
 from core.store import Store
 from core.submission import HEADERS, REFERENCES, key_column
 
@@ -190,6 +191,7 @@ def _check_id(value: str, table: str):
 def process_article(article: Article, stages: Stages, store: Store, mode="pipeline") -> Outcome:
     stage = "parse"
     try:
+        pdf_sha256 = sha256_file(article.path)
         document = stages.parse(article)
         stage = "screen"
         decision = stages.screen(document)
@@ -217,7 +219,7 @@ def process_article(article: Article, stages: Stages, store: Store, mode="pipeli
         result = ArticleResult(document, decision, review)
         _check_result(article, result)
         stage = "store"
-        store.replace_article(result, stages.version, mode)
+        store.replace_article(result, stages.version, mode, expected_pdf_sha256=pdf_sha256)
     except Exception as exc:
         message = f"{type(exc).__name__}: {exc}"
         store.record_failure(article, stage, message, stages.version, mode)

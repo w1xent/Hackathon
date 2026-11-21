@@ -1,0 +1,817 @@
+--- a/README.md
++++ b/README.md
+@@ -1,6 +1,6 @@
+ # ВИНИТИ — обработка научных PDF
+ 
+-CLI разбирает PDF с Docling, отбирает статьи, извлекает записи по схеме домена, проверяет источники и правила, сохраняет результаты в SQLite и выгружает семь CSV по шаблону организаторов. Штатное извлечение настроено для Solar. Комплект RAG доступен для воспроизведения эталона и проверки экспорта. Для штатного извлечения RAG нужны собственные схема, фильтр и промпты.
++CLI разбирает PDF с Docling, отбирает статьи, извлекает записи по схеме домена, проверяет источники и правила, сохраняет результаты в SQLite и выгружает семь CSV по шаблону организаторов. Рабочий конвейер поддерживает Solar и RAG. Для обоих доменов доступно воспроизведение разметки `dev_gold`.
+ 
+ ## Установка
+ 
+@@ -52,7 +52,7 @@
+ Итоговый набор Solar должен содержать строку каждой из 90 статей в `publications.csv`, включая исключённые. Остальные таблицы должны ссылаться на сущности из той же публикации. В отчёте запуска проверьте, что все статьи имеют статус `ok`. Код 1 официального чекера означает ошибку. Предупреждения Solar сверяйте с исходным PDF даже при коде 0. Для RAG код 2 означает предупреждения или необходимость сверить источники. Сканы RAG проверяйте с установленным Tesseract через `--ocr --ocr-language eng`. Статус итоговой сдачи RAG уточняется у организаторов.
+ 
+ - `failed` означает ошибку этапа. После исправления повторите запуск с `--failed-only`. Возобновление использует кэш совпадающих запросов.
+-- `needs_review` означает, что фильтр не смог решить, включать ли статью. Проверьте причину в `status` или JSONL, уточните критерии и повторите выбранный PDF. Итоговая выгрузка требует успешного результата для каждой выбранной статьи.
++- `needs_review` означает, что фильтр не смог решить, включать ли статью. После проверки PDF запишите решение в JSON и повторите запуск с `--reviews`. Итоговая выгрузка требует успешного результата для каждой выбранной статьи.
+ - `--max-part-requests N` включает разбиение результатов на части и ограничивает новые запросы на части для каждого PDF. Отдельные запросы предыдущих этапов в этот лимит не входят. Для итогового прогона зафиксируйте конфигурацию и используйте одинаковый лимит при повторе.
+ - Папка экспорта предназначена для семи CSV одного домена. При обновлении конвейер сначала записывает весь новый комплект, затем заменяет каталог. При ошибке переименования восстанавливается прежний комплект, если путь свободен. Если процесс прервался между переименованиями, предыдущий комплект доступен в соседнем каталоге `.<имя>-previous-*`.
+ - В `issues.csv` попадают нарушения. Статус `not_evaluable` и причины недоступности правила доступны в SQLite.
+@@ -60,6 +60,27 @@
+ 
+ Контракты модулей описаны в [PDF и источники](docs/pdf_contract.md) и [нормализация и проверки](docs/role4.md).
+ Датасеты, PDF, виртуальное окружение и секреты в репозиторий не включаются.
++
++### Ручное решение по статье
++
++В `reviews.json` ключом служит идентификатор PDF. Укажите решение, причину и ID блоков из кэша разбора этой статьи. Кэш штатного запуска находится под `--cache-dir`, в подкаталоге `parsed`.
++
++```json
++{
++  "D002": {
++    "in_scope": true,
++    "reason": "В методике описано изготовление однопереходного прибора.",
++    "source_block_ids": ["p2_x1"]
++  }
++}
++```
++
++```bash
++python cli.py run solar "$SOLAR_PACK/dev" --provider kie --pdf D002 \
++  --db data/solar-dev.sqlite --failed-only --reviews reviews.json
++```
++
++Используйте БД исходного прогона. С `--failed-only` статья со статусом `needs_review` повторяется, если для неё передано решение. При новом запуске на пустой БД уберите `--failed-only`. Причина ручного решения и ID блоков сохраняются в SQLite. При исключении статьи её причина также попадает в `publications.csv`.
+ 
+ ### Выход Extractor роли 3
+ 
+--- a/cli.py
++++ b/cli.py
+@@ -35,7 +35,8 @@
+     run.add_argument("--cache-dir", type=Path, default=Path("data/cache/viniti"))
+     run.add_argument("--max-part-requests", type=int, help="maximum new result-part requests per PDF")
+     run.add_argument("--ocr-language", help="Tesseract language for the dev_gold replay")
+-    run.add_argument("--failed-only", action="store_true", help="retry previously failed PDFs only")
++    run.add_argument("--failed-only", action="store_true", help="retry failures and PDFs with newly supplied reviews")
++    run.add_argument("--reviews", type=Path, help="JSON of manual scope decisions keyed by publication ID")
+     run.add_argument("--report", type=Path, help="write JSONL with one outcome per attempted PDF")
+     export = commands.choices["export"]
+     export.add_argument("output", type=Path)
+@@ -57,6 +58,15 @@
+ def _run(args, directory, pdfs, store):
+     if args.max_part_requests is not None and (not args.provider or args.max_part_requests < 0):
+         raise ValueError("--max-part-requests requires --provider and a nonnegative limit")
++    reviews = {}
++    if args.reviews:
++        if not args.provider:
++            raise ValueError("--reviews requires --provider")
++        from core.filter import load_reviews
++
++        reviews = load_reviews(args.reviews)
++        if unknown := reviews.keys() - {path.stem for path in select_pdfs(directory)}:
++            raise ValueError(f"Reviews refer to unknown PDFs: {', '.join(sorted(unknown))}")
+     if args.replay_dev_gold:
+         if directory.name != "dev":
+             raise ValueError("dev_gold replay requires the participant dev/ directory")
+@@ -71,7 +81,7 @@
+             from core.llm import LLMError
+             try:
+                 stages = build(args.domain, directory, provider=args.provider, cache_dir=args.cache_dir,
+-                               max_part_requests=args.max_part_requests)
++                               max_part_requests=args.max_part_requests, reviews=reviews)
+             except LLMError as exc:
+                 raise ValueError(f"{exc.code}: {exc}") from exc
+         else:
+@@ -79,7 +89,9 @@
+         mode = "pipeline"
+     if args.failed_only:
+         attempts = store.attempts(args.domain, directory)
+-        pdfs = [path for path in pdfs if attempts.get(path.stem, {}).get("status") == "failed"]
++        retry = {pid for pid, attempt in attempts.items()
++                 if attempt["status"] == "failed" or (attempt["status"] == "needs_review" and pid in reviews)}
++        pdfs = [path for path in pdfs if path.stem in retry]
+     outcomes = []
+     failed = False
+     for path in pdfs:
+--- a/core/adapter.py
++++ b/core/adapter.py
+@@ -139,7 +139,8 @@
+         fields = {**record.fields, **{name: row[name] for name in names}}
+         exported_fields = names[:2]
+         if document.article.domain == "solar":
+-            fields.update(metric_value=row["normalized_value"], metric_unit=row["normalized_unit"])
++            fields.update(metric_value=row["normalized_value"], metric_unit=row["normalized_unit"],
++                          normalized_spread=row["normalized_spread"])
+             exported_fields += ("metric_value", "metric_unit")
+         statuses = dict(record.field_status)
+         for name in exported_fields:
+@@ -198,10 +199,10 @@
+ 
+ 
+ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"), max_part_requests=None,
+-          client=None):
++          client=None, reviews=None):
+     """Build the production stages for a configured extraction domain."""
+     from core.extract import Extractor
+-    from core.filter import load_filter
++    from core.filter import load_filter, resolve_review
+     from core.llm import create_client
+     from core.models import DOMAINS_DIR, load_schema
+ 
+@@ -212,6 +213,7 @@
+ 
+     schema = load_schema(domain)
+     classifier = load_filter(domain)
++    reviews = reviews or {}
+     extractor = Extractor(domain, cache_dir=cache_dir / "extract" / domain, cache_namespace=f"cli-{provider}")
+     if client is None:
+         client = create_client(provider)
+@@ -234,19 +236,25 @@
+             raise ValueError(f"PDF parser status: {parsed.get('status')}")
+         return _document(article, parsed)
+ 
++    def classify(document):
++        automatic = classifier.classify(document.parsed)
++        review = reviews.get(document.article.publication_id)
++        return resolve_review(document.parsed, automatic, **review) if review is not None else automatic
++
+     def screen(document):
+-        decision = classifier.classify(document.parsed)
++        decision = classify(document)
+         data = bibliography(document.article.path, document.parsed)
+         fields = {"title": data["title"], "year": data["year"], "DOI": data["doi"], "authors": data["authors"]}
+         return Decision(decision.in_scope, decision.reason if decision.in_scope is not True else None,
+-                        fields, tuple(decision.source_block_ids))
++                        fields, tuple(decision.source_block_ids),
++                        review_reason=decision.reason if "manual_review" in decision.matched_criteria else None)
+ 
+     refinements = {}
+ 
+     def extract(document, _decision):
+         refinements.pop(document.article.publication_id, None)
+         result = extractor.extract(
+-            document.parsed, classifier.classify(document.parsed), client,
++            document.parsed, classify(document), client,
+             verify_pdf=True, stop_on_llm_error=True, max_part_requests=max_part_requests,
+         )
+         if (not result.links_valid or len(result.passes) != len(extractor.stages)
+--- a/core/contracts.py
++++ b/core/contracts.py
+@@ -115,6 +115,7 @@
+     reason: str | None = None
+     bibliography: Fields = field(default_factory=dict)
+     evidence_block_ids: tuple[str, ...] = ()
++    review_reason: str | None = None
+ 
+ 
+ @dataclass(frozen=True)
+--- a/core/filter.py
++++ b/core/filter.py
+@@ -6,7 +6,7 @@
+ from typing import Annotated, Literal
+ from unicodedata import normalize
+ 
+-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
++from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
+ import yaml
+ 
+ from core.models import DOMAINS_DIR, Identifier
+@@ -37,6 +37,17 @@
+         if self.in_scope is not None and not (self.matched_criteria and self.source_block_ids):
+             raise ValueError("a final decision requires matched criteria and source blocks")
+         return self
++
++
++class _ManualReview(_StrictModel):
++    in_scope: bool
++    reason: Identifier
++    source_block_ids: Annotated[list[Identifier], Field(min_length=1)]
++
++
++def load_reviews(path: Path) -> dict[str, dict]:
++    reviews = TypeAdapter(dict[Identifier, _ManualReview]).validate_json(path.read_bytes())
++    return {publication_id: review.model_dump() for publication_id, review in reviews.items()}
+ 
+ 
+ def resolve_review(parsed: Mapping[str, object], decision: FilterResult, *, in_scope: bool,
+--- a/core/models.py
++++ b/core/models.py
+@@ -80,6 +80,7 @@
+     required: bool
+     nullable: bool
+     csv_name: Identifier | None = None
++    internal: bool = False
+     enum: Annotated[list[str], Field(min_length=1)] | None = None
+     reference: ReferenceSpec | None = None
+     description: str | None = None
+@@ -92,6 +93,8 @@
+             raise ValueError("enum requires a string field and distinct values")
+         if self.reference is not None and self.type != "id":
+             raise ValueError("reference requires an id field")
++        if self.internal and self.csv_name is not None:
++            raise ValueError("an internal field cannot have a CSV name")
+         return self
+ 
+ 
+@@ -100,9 +103,12 @@
+     id_field: Token
+     fields: dict[Token, FieldSpec]
+ 
++    def csv_fields(self) -> dict[str, str]:
++        return {name: spec.csv_name or name for name, spec in self.fields.items() if not spec.internal}
++
+     def csv_columns(self) -> tuple[str, ...]:
+         """Return official CSV names in declaration order."""
+-        return tuple(spec.csv_name or name for name, spec in self.fields.items())
++        return tuple(self.csv_fields().values())
+ 
+ 
+ class DomainSchema(_StrictModel):
+@@ -126,10 +132,12 @@
+                     or spec.type != "id"
+                     or not spec.required
+                     or spec.nullable
++                    or spec.internal
+                     or spec.reference is not None
+                 ):
+                     raise ValueError(f"{name}.{key} must be a required, non-null ID")
+-            if len(set(entity.csv_columns())) != len(entity.fields):
++            columns = entity.csv_columns()
++            if len(set(columns)) != len(columns):
+                 raise ValueError(f"{name} has duplicate CSV columns")
+             for field, spec in entity.fields.items():
+                 if field in _Record.model_fields or hasattr(_Record, field):
+--- a/core/refine.py
++++ b/core/refine.py
+@@ -16,7 +16,7 @@
+ from core.numbers import decimal_or_none, join_approx, split_reported
+ from core.rules import canonical_metric_name
+ 
+-STEPS = ("metric_names", "value_spread", "cited_reference", "unanchored_results", "shared_layers")
++STEPS = ("metric_names", "value_spread", "cited_reference", "unanchored_results")
+ 
+ # A primary value introduced only by such a hedge, without a device, is a remark rather
+ # than a measured characteristic (for example "close to 24 mA/cm2").
+@@ -27,8 +27,6 @@
+ _REF_WORD = re.compile(r"\bRefs?\.\s*\[?\s*\d+(?:\s*[–—\-,;]\s*\d+)*\s*\]?", re.I)
+ _AUTHOR_YEAR = re.compile(
+     r"\(([^()]*?[A-Z][A-Za-z'’\-]+(?:\s+et\s+al\.?|\s+(?:and|&)\s+[A-Z][A-Za-z'’\-]+)?,?\s*(?:19|20)\d{2}[a-z]?[^()]*)\)")
+-_LAYER_FIELDS = ("layer_order", "layer_function", "layer_material", "layer_thickness", "thickness_unit",
+-                 "deposition_method", "annealing_temperature", "annealing_time", "atmosphere")
+ 
+ 
+ def refine(steps, records, *, domain, publication_id, sources):
+@@ -58,8 +56,6 @@
+         elif step == "unanchored_results":
+             _, found = _unanchored(results, records.get("Measurement", []))
+             diagnostics.extend(found)
+-        elif step == "shared_layers":
+-            diagnostics.extend(_shared_layers(records, sources))
+     return records, diagnostics
+ 
+ 
+@@ -302,119 +298,3 @@
+               if hedged else "Значение не привязано к конкретному прибору")
+         diagnostics.append(("unanchored_candidate" if hedged else "unanchored_result", detail, record_id))
+     return results, diagnostics
+-
+-
+-# 7. Layers of devices that share one documented stack ------------------------------------
+-
+-def _signature(layers):
+-    """Stack without the absorber material: the shared part of the fabrication."""
+-    if not layers or any(layer.get("layer_order") is None for layer in layers):
+-        return None
+-    if [layer.get("layer_function") for layer in layers].count("absorber") != 1:
+-        return None
+-    return tuple(
+-        tuple(layer.get(name) for name in _LAYER_FIELDS if not (layer.get("layer_function") == "absorber"
+-                                                                  and name == "layer_material"))
+-        for layer in sorted(layers, key=lambda item: item["layer_order"])
+-    )
+-
+-
+-_GROUP_SCOPE = re.compile(
+-    r"\b(?:all|each|every)\s+(?:of\s+)?(?:the\s+)?(?:[\w\-]+\s+){0,3}?"
+-    r"(?:devices?|cells?|samples?|PSCs?|films?|solar\s+cells?|modules?)\b", re.I)
+-
+-
+-def _group_scoped(layer, sources):
+-    """Every evidence block of the layer states explicitly that it covers a group of devices
+-    ("all devices", "each cell"). A generic description of one device never qualifies."""
+-    ids = (layer.get("provenance") or {}).get("source_block_ids") or []
+-    if not ids:
+-        return False
+-    for block_id in ids:
+-        source = sources.get(block_id)
+-        if source is None:
+-            return False
+-        parent = sources.get(source.get("parent")) if source.get("parent") else None
+-        text = " ".join(t for item in (source, parent) if item for t in (item.get("text_pdf"), item.get("text")) if t)
+-        if not _GROUP_SCOPE.search(text):
+-            return False
+-    return True
+-
+-
+-def _shared_layers(records, sources=None):
+-    """Copy layers to a device without layers only with an explicit statement of the article.
+-
+-    Required: the extraction linked the very same stack to at least two devices, the target has
+-    the same architecture, type and substrate (supporting checks only), and each copied layer
+-    rests solely on blocks that explicitly cover a group of devices ("all devices were ...").
+-    Only such layers are copied, with that group evidence; a layer without it is not created and
+-    the reason is kept. The absorber material is the target's own Material."""
+-    sources = sources or {}
+-    devices = {row["device_id"]: row for row in records.get("Device", [])}
+-    layers = records.setdefault("Layer", [])
+-    by_device = {}
+-    for layer in layers:
+-        by_device.setdefault(layer.get("device_id"), []).append(layer)
+-    materials = {row.get("material_id"): row for row in records.get("Material", [])}
+-    shared = {}
+-    for device_id, stack in by_device.items():
+-        signature = _signature(stack)
+-        if device_id in devices and signature is not None:
+-            shared.setdefault(signature, []).append(device_id)
+-    shared = {signature: ids for signature, ids in shared.items() if len(ids) >= 2}
+-    if not shared:
+-        return []
+-
+-    def profile(device):
+-        return tuple(device.get(name) for name in ("architecture", "device_type", "substrate_type"))
+-
+-    diagnostics = []
+-    ids = {layer.get("layer_id") for layer in layers}
+-    for device_id, device in devices.items():
+-        if by_device.get(device_id):
+-            continue
+-        matching = [(signature, owners) for signature, owners in shared.items()
+-                    if {profile(devices[owner]) for owner in owners} == {profile(device)}
+-                    and all(value is not None for value in profile(device))]
+-        if len(matching) != 1:
+-            if matching:
+-                diagnostics.append(("shared_stack_ambiguous", "several shared stacks fit", device_id))
+-            continue
+-        _, owners = matching[0]
+-        template = sorted(by_device[owners[0]], key=lambda item: item["layer_order"])
+-        confirmed = [layer for layer in template if _group_scoped(layer, sources)]
+-        if not confirmed:
+-            diagnostics.append(("shared_stack_unconfirmed",
+-                                f"стек {owners[0]} не перенесён: статья явно не относит его к этому прибору", device_id))
+-            continue
+-        material = materials.get(device.get("absorber_material_id")) or {}
+-        absorber = material.get("material_name_raw") or material.get("formula_normalized")
+-        copied = 0
+-        for layer in template:
+-            if not any(layer is item for item in confirmed):
+-                diagnostics.append(("shared_layer_unconfirmed",
+-                                    f"слой {layer.get('layer_order')} ({layer.get('layer_function')}) без явного группового основания",
+-                                    device_id))
+-                continue
+-            if layer.get("layer_function") == "absorber" and not absorber:
+-                diagnostics.append(("shared_stack_no_absorber", "absorber material unknown", device_id))
+-                continue
+-            new = deepcopy(layer)
+-            new["device_id"] = device_id
+-            new_id = f"{device_id}_L{layer['layer_order']}"
+-            suffix = 1
+-            while new_id in ids:
+-                suffix += 1
+-                new_id = f"{device_id}_L{layer['layer_order']}_{suffix}"
+-            ids.add(new_id)
+-            new["layer_id"] = new_id
+-            if layer.get("layer_function") == "absorber":
+-                new["layer_material"] = absorber
+-            new["note"] = "Перенесено по явному указанию статьи на общую методику для группы приборов"
+-            context = new.setdefault("provenance", {}).setdefault("context", [])
+-            context.append("group statement covers this device")
+-            layers.append(new)
+-            copied += 1
+-        if copied:
+-            diagnostics.append(("shared_stack_applied", f"{copied} layers from {owners[0]} (group statement)", device_id))
+-    return diagnostics
+--- a/core/store.py
++++ b/core/store.py
+@@ -184,6 +184,8 @@
+             "in_scope": decision.in_scope,
+             "exclusion_reason": decision.reason,
+         }
++        if decision.review_reason is not None:
++            publication["review_reason"] = decision.review_reason
+         with self._db:
+             self._db.execute(
+                 "DELETE FROM publications WHERE domain = ? AND pdf_dir = ? AND publication_id = ?", key
+--- a/docs/role4.md
++++ b/docs/role4.md
+@@ -110,6 +110,8 @@
+ модуль нормализации не подтверждает правдивость цитаты. Grounding выполняет роль 2.
+ Числовые строки в формате float допустимы; диапазоны не превращаются в догадку.
+ Запись `21.5 ± 0.5 %` разделяется: значение 21.5, `normalized_spread` 0.5, единица %.
++В рабочем запуске Solar SQLite хранит исходный `spread_value` и отдельно `normalized_spread`
++в той же единице, что и `normalized_value`.
+ Асимметричный разброс `+a/−b` остаётся ambiguous.
+ 
+ ## Проверки и сопоставимость
+@@ -155,6 +157,8 @@
+ запросов и определения релевантности. Это явные требования предлагаемого контракта,
+ а не утверждение, что все эти ID есть в официальном шаблоне. Недостающий контекст
+ блокирует проверку. Разные эксперименты не смешиваются.
++Поля `query_set_id` и `relevance_definition` извлекаются как внутренние поля результата и
++сохраняются в SQLite. Извлекатель заполняет их при явной привязке к измерению Recall в статье.
+ 
+ Для чанков требуется 0 ≤ overlap < size при одной конфигурации. Tokens, words и
+ characters — разные единицы; неизвестное отношение не угадывается. Для токенов
+--- a/domains/rag/prompts/results.md
++++ b/domains/rag/prompts/results.md
+@@ -1,3 +1,5 @@
+ # Results
+ 
+ Return Result. Extract the source-reported observations with the original value and unit or scale. Do not infer percent versus fraction from magnitude. Keep different metrics, variants, evaluation cutoffs, aggregation, splits and experimental settings separate. Use metric_k only for an explicitly reported metric cutoff. Link primary results to known experiment, config, dataset and task IDs where supported. Leave uncertain links empty. Mark cited results separately with their citation and omit local experiment links. Cite the relevant cell and row/column context. Preserve distinct reported evidence and use duplicate_of only for a clearly repeated observation.
++
++For Recall at a cutoff, include the source-reported name of the query set (`query_set_id`) and the stated criterion for judging relevance (`relevance_definition`) if the article explicitly applies them to that observation. Reuse the same wording across cutoffs only when both use the same query set and criterion. Leave each field empty when the applicable context is unclear.
+--- a/domains/rag/schema.yaml
++++ b/domains/rag/schema.yaml
+@@ -85,6 +85,8 @@
+       metric_variant: {type: string, required: false, nullable: true}
+       metric_direction: {type: string, required: false, nullable: true}
+       metric_k: {type: integer, required: false, nullable: true}
++      query_set_id: {type: id, required: false, nullable: true, internal: true, description: "Identifier or exact label of the reported query set."}
++      relevance_definition: {type: id, required: false, nullable: true, internal: true, description: "The article's stated relevance criterion for this observation."}
+       metric_value: {type: number, required: false, nullable: true}
+       metric_unit: {type: string, required: false, nullable: true}
+       baseline_value: {type: number, required: false, nullable: true}
+--- a/domains/solar/extract.yaml
++++ b/domains/solar/extract.yaml
+@@ -2,8 +2,8 @@
+ max_input_bytes: 32000
+ grounding_checker: alnum
+ # core/refine.py: canonical metric names, value ± spread, citation markers,
+-# unanchored primary values and stacks shared by several devices.
+-postprocess: [metric_names, value_spread, cited_reference, unanchored_results, shared_layers]
++# and unanchored primary values.
++postprocess: [metric_names, value_spread, cited_reference, unanchored_results]
+ prior_fields:
+   Publication: []
+   Material: [material_name_raw, formula_normalized, additives]
+--- a/eval/run_extraction.py
++++ b/eval/run_extraction.py
+@@ -6,7 +6,7 @@
+ from pathlib import Path
+ 
+ from core.extract import Extractor, _atomic_write
+-from core.filter import load_filter, resolve_review
++from core.filter import load_filter, load_reviews, resolve_review
+ from core.llm import GenerationOptions, create_client
+ 
+ 
+@@ -54,8 +54,11 @@
+         parser.error("Publication IDs must be distinct and safe as filenames")
+     if any(doc.get("domain", args.domain) != args.domain for doc in docs):
+         parser.error("All parsed documents must belong to the selected domain")
+-    reviews = json.loads(args.reviews.read_bytes()) if args.reviews else {}
+-    if not isinstance(reviews, dict) or reviews.keys() - set(ids):
++    try:
++        reviews = load_reviews(args.reviews) if args.reviews else {}
++    except (OSError, ValueError) as exc:
++        parser.error(str(exc))
++    if reviews.keys() - set(ids):
+         parser.error("Reviews must be keyed by IDs of the submitted publications")
+     classifier, llm = load_filter(args.domain), create_client(args.provider, model=args.model)
+     extractor = Extractor(args.domain, cache_dir=args.cache_dir, cache_namespace=f"benchmark-{args.provider}")
+--- a/eval/score_extraction.py
++++ b/eval/score_extraction.py
+@@ -790,10 +790,11 @@
+     for name, entity in schema.entities.items():
+         with (directory / entity.csv_file).open(encoding="utf-8-sig", newline="") as stream:
+             reader = csv.DictReader(stream)
+-            missing = set(entity.csv_columns()) - set(reader.fieldnames or ())
++            columns = entity.csv_fields()
++            missing = set(columns.values()) - set(reader.fieldnames or ())
+             if missing:
+                 raise ValueError(f"{entity.csv_file} is missing columns: {sorted(missing)}")
+-            records[name] = [{field: row[spec.csv_name or field] for field, spec in entity.fields.items()}
++            records[name] = [{field: row[column] for field, column in columns.items()}
+                              for row in reader if row["publication_id"] in publications]
+     return records
+ 
+--- a/tests/test_audit_fixes.py
++++ b/tests/test_audit_fixes.py
+@@ -53,43 +53,18 @@
+     return fixture
+ 
+ 
+-def extract_layers(evidence_text):
+-    result = Extractor("solar").extract(layer_document(evidence_text), decision(), mock_client(layer_answers(), []))
+-    layers = {row.layer_id: row for row in result.records["Layer"]}
+-    return layers, {(d.code, d.record_id) for d in result.refinements}
+-
+-
+-def test_same_architecture_without_group_statement_gets_no_layers():
+-    layers, notes = extract_layers(GENERIC)
+-    assert not any(row.device_id == "DV3" for row in layers.values())
+-    assert ("shared_stack_unconfirmed", "DV3") in notes
+-
+-
+-def test_explicit_group_statement_transfers_only_confirmed_layers_through_extractor():
+-    layers, notes = extract_layers(GROUP)
+-    copied = sorted((row.layer_order, row.layer_function, row.layer_material) for row in layers.values()
+-                    if row.device_id == "DV3")
+-    assert copied == [(1, "front_contact", "FTO"), (2, "ETL", "TiO2"), (3, "absorber", "CsFAPbI3"), (4, "HTL", "Spiro")]
+-    absorber = layers["DV3_L3"]
+-    assert absorber.provenance.source_block_ids == ["p2_x8"]  # group evidence, never DV3's own block
+-    assert "group statement covers this device" in absorber.provenance.context
+-    assert ("shared_stack_applied", "DV3") in notes
+-
+-
+-def test_mixed_evidence_layer_is_not_transferred():
+-    records = {
+-        "Device": [{"device_id": d, "absorber_material_id": "M", "device_type": "cell", "architecture": "n-i-p",
+-                    "substrate_type": "rigid"} for d in ("A", "B", "C")],
+-        "Material": [{"material_id": "M", "material_name_raw": "MAPbI3"}],
+-        "Layer": [{"layer_id": f"{d}{o}", "device_id": d, "layer_order": o, "layer_function": f,
+-                   "layer_material": "x", "provenance": {"source_block_ids": ["g", "own"] if f == "absorber" else ["g"]}}
+-                  for d in ("A", "B") for o, f in ((1, "ETL"), (2, "absorber"))],
+-    }
+-    sources = {"g": {"text": GROUP}, "own": {"text": GENERIC}}
+-    out, notes = refine(["shared_layers"], records, domain="solar", publication_id="P", sources=sources)
+-    copied = [(row["layer_order"], row["layer_function"]) for row in out["Layer"] if row["device_id"] == "C"]
+-    assert copied == [(1, "ETL")]
+-    assert ("shared_layer_unconfirmed", "C") in {(c, r) for c, _, r in notes}
++@pytest.mark.parametrize("evidence", [
++    GENERIC,
++    GROUP,
++    "All A-series devices had a 500 nm spin-coated perovskite layer.",
++    "All devices were measured under AM1.5G. Only devices A and B used a 500 nm spin-coated layer.",
++])
++def test_extractor_keeps_only_layers_assigned_to_their_device(evidence):
++    extracted = Extractor("solar").extract(layer_document(evidence), decision(), mock_client(layer_answers(), []))
++    assert extracted.links_valid
++    assert {row.device_id for row in extracted.records["Layer"]} == {"DV1", "DV2"}
++    assert len(extracted.records["Layer"]) == 8
++    assert all(row.layer_thickness == "500" for row in extracted.records["Layer"] if row.layer_function == "absorber")
+ 
+ 
+ # --- 1.2 Results linked through a measurement are kept; reasons reach SQLite --------------------------
+--- a/tests/test_core_integration.py
++++ b/tests/test_core_integration.py
+@@ -1,4 +1,5 @@
+ import csv
++import json
+ from pathlib import Path
+ 
+ import pytest
+@@ -168,7 +169,7 @@
+ @pytest.mark.parametrize("pce", ["15", "18"])
+ def test_solar_validation_uses_extracted_measurement_power(tmp_path, monkeypatch, pce):
+     raw = document()
+-    metrics = [("Voc", "1000", "mV"), ("Jsc", "20", "mA/cm2"),
++    metrics = [("Voc", "1000 ± 20", "mV"), ("Jsc", "20", "mA/cm2"),
+                ("FF", "75", "%"), ("PCE", pce, "%")]
+     fixture = answers()
+     fixture["measurements"]["Measurement"][0].update(light_intensity=1000, intensity_unit="W/m2")
+@@ -191,6 +192,8 @@
+         card = store.get_card("solar", "DUMMY", "Voc")
+         assert card["fields"]["raw_value"] == "1000"
+         assert card["fields"]["normalized_value"] == 1
++        assert card["fields"]["spread_value"] == 20
++        assert card["fields"]["normalized_spread"] == pytest.approx(0.020)
+         issues = store.list_issues("solar", "DUMMY", check_name="solar.pce_consistency")
+         if pce == "15":
+             assert not issues
+@@ -202,8 +205,12 @@
+             assert any("PCE = 18" in (source["fragment"] or "") for source in issue["sources"])
+ 
+ 
+-@pytest.mark.parametrize("overlap", [32, 256])
+-def test_rag_validation_uses_extracted_configuration_and_protocol(tmp_path, monkeypatch, overlap):
++@pytest.mark.parametrize(("overlap", "query_sets"), [(32, None), (256, ("Questions v1", "Questions v1")),
++                                                     (32, ("Questions v1", "Questions v2"))])
++def test_rag_validation_uses_extracted_configuration_and_protocol(tmp_path, monkeypatch, overlap, query_sets):
++    from core.models import load_schema
++    from eval.score_extraction import read_gold
++
+     raw = dict(domain="rag", publication_id="DUMMY", parser_version="fixture-1", sha256="synthetic",
+                blocks=[dict(block_id="p1_x1", kind="text", page=1, section="Evaluation", text=(
+                    "We evaluate retrieval-augmented generation on a benchmark dataset. "
+@@ -225,6 +232,15 @@
+                                     metric_k=5, metric_variant="document", result_origin="primary",
+                                     source_fragment="Recall@5 is 75%.", provenance=proof("p1_x2"))]},
+     }
++    if query_sets is not None:
++        raw["blocks"].append(dict(block_id="p1_x3", kind="text", page=1, section="Evaluation",
++                                  text="Recall@10 is 70%."))
++        first, = fixture["results"]["Result"]
++        first.update(query_set_id=query_sets[0], relevance_definition="Evidence-bearing documents")
++        fixture["results"]["Result"].append(
++            dict(first, result_id="R2", metric_k=10, raw_value="70", query_set_id=query_sets[1],
++                 source_fragment="Recall@10 is 70%.", provenance=proof("p1_x3"))
++        )
+     pdf_path = tmp_path / "DUMMY.pdf"
+     _stage_fixture_pdf(raw, pdf_path, monkeypatch)
+     stages = adapter.build("rag", tmp_path, cache_dir=tmp_path / "cache", client=mock_client(fixture, []))
+@@ -235,8 +251,18 @@
+         card = store.get_card("rag", "DUMMY", "R1")
+         assert card["fields"]["normalized_value"] == 0.75
+         assert card["sources"][0]["status"] == "verified"
+-        recall, = store.list_issues("rag", "DUMMY", check_name="rag.recall_monotonicity")
+-        assert set(recall["details"]["missing_context"]) == {"query_set_id", "relevance_definition"}
++        recall = store.list_issues("rag", "DUMMY", check_name="rag.recall_monotonicity")
++        if query_sets is None:
++            assert set(recall[0]["details"]["missing_context"]) == {"query_set_id", "relevance_definition"}
++        else:
++            assert card["fields"]["query_set_id"] == query_sets[0]
++            assert card["fields"]["relevance_definition"] == "Evidence-bearing documents"
++            violations = [issue for issue in recall if issue["status"] == "violation"]
++            if query_sets[0] == query_sets[1]:
++                assert len(violations) == 1
++                assert set(violations[0]["record_ids"]) == {"R1", "R2"}
++            else:
++                assert not violations
+         issues = store.list_issues("rag", "DUMMY", check_name="rag.chunk_overlap")
+         if overlap == 32:
+             assert not issues
+@@ -248,6 +274,8 @@
+     out = tmp_path / "csv"
+     assert main(["export", "rag", str(tmp_path), str(out), "--db", str(db)]) == 0
+     assert _csv(out / "configurations.csv")[0]["chunk_overlap"] == str(overlap)
++    result, *_ = read_gold(out, load_schema("rag"), {"DUMMY"})["Result"]
++    assert {"query_set_id", "relevance_definition"}.isdisjoint(result)
+     if overlap == 256:
+         issue, = [row for row in _csv(out / "issues.csv") if row["check_name"] == "rag.chunk_overlap"]
+         assert "C1" in issue["description"]
+@@ -273,3 +301,44 @@
+     out = tmp_path / "csv"
+     assert main(["export", "solar", str(tmp_path), str(out), "--db", str(db)]) == 1
+     assert not out.exists()
++
++
++@pytest.mark.parametrize("in_scope", [True, False])
++def test_cli_retries_reviewed_scope_decisions_and_exports(tmp_path, monkeypatch, in_scope):
++    from core import llm
++
++    raw = document()
++    raw["blocks"].append(dict(block_id="p3_x5", kind="text", page=3, section="Results",
++                              text="This is a simulation-only study."))
++    pdf_path = tmp_path / "DUMMY.pdf"
++    _stage_fixture_pdf(raw, pdf_path, monkeypatch)
++    fixture = answers()
++    fixture[PASS_NAMES[3]]["Result"][-1]["extraction_status"] = "present_not_extractable"
++    calls = []
++    monkeypatch.setattr(llm, "create_client", lambda _provider: mock_client(fixture, calls))
++    db = tmp_path / "results.sqlite"
++    run = ["run", "solar", str(tmp_path), "--provider", "kie", "--db", str(db),
++           "--cache-dir", str(tmp_path / "cache")]
++    assert main(run) == 1
++    with Store(db) as store:
++        assert store.attempts("solar", tmp_path)["DUMMY"]["status"] == "needs_review"
++    assert not calls
++
++    reviews = tmp_path / "reviews.json"
++    reason = "Reviewed the methods and results"
++    reviews.write_text(json.dumps({"DUMMY": {
++        "in_scope": in_scope, "reason": reason, "source_block_ids": ["p2_x1"],
++    }}), encoding="utf-8")
++    assert main([*run, "--failed-only", "--reviews", str(reviews)]) == 0
++    with Store(db) as store:
++        publication, = store.list_publications("solar", tmp_path)
++        assert publication["fields"]["review_reason"] == reason
++        assert publication["decision_blocks"] == ["p2_x1"]
++    assert bool(calls) is in_scope
++
++    out = tmp_path / "csv"
++    assert main(["export", "solar", str(tmp_path), str(out), "--db", str(db)]) == 0
++    publication, = _csv(out / "publications.csv")
++    assert publication["in_scope"] == ("true" if in_scope else "false")
++    assert publication["exclusion_reason"] == ("" if in_scope else reason)
++    assert "review_reason" not in publication
+--- a/tests/test_refine.py
++++ b/tests/test_refine.py
+@@ -225,113 +225,10 @@
+         ("unanchored_candidate", "hedge"), ("unanchored_result", "plain"), ("unanchored_candidate", "kept_hedge")]
+ 
+ 
+-# 6. Shared layer stacks -----------------------------------------------------------------
+-
+-NIP = [("substrate", "FTO glass"), ("ETL", "SnO2"), ("absorber", None), ("HTL", "Spiro-OMeTAD"), ("electrode", "Au")]
+-PIN = [("substrate", "ITO glass"), ("HTL", "PTAA"), ("absorber", None), ("ETL", "C60"), ("electrode", "Ag")]
+-
+-
+-def stack(device_id, absorber, template=NIP):
+-    return [{"layer_id": f"{device_id}-{i}", "device_id": device_id, "layer_order": i, "layer_function": fn,
+-             "layer_material": material or absorber, "layer_thickness": 500 if fn == "absorber" else 50,
+-             "thickness_unit": "nm", "deposition_method": "spin coating",
+-             "provenance": {"source_block_ids": ["group"]}}
+-            for i, (fn, material) in enumerate(template, 1)]
+-
+-
+-# Explicit statement that the fabrication covers the group (required for any transfer).
+-GROUP = {"group": {"text": "All devices were fabricated with the same stack and conditions.", "page": 2}}
+-
+-
+-def device(device_id, material_id=None, architecture="n-i-p"):
+-    return {"device_id": device_id, "absorber_material_id": material_id, "architecture": architecture,
+-            "device_type": "cell", "substrate_type": "glass"}
+-
+-
+-def material(material_id, name):
+-    return {"material_id": material_id, "material_name_raw": name}
+-
+-
+-def article(**overrides):
+-    records = {
+-        "Device": [device("D1", "M1"), device("D2", "M2"), device("D3", "M3"), device("D4", "M4"),
+-                   device("D5", "M5", architecture="p-i-n"), device("D6", "M_unknown")],
+-        "Material": [material(f"M{i}", name) for i, name in
+-                     enumerate(["MAPbI3", "FAPbI3", "CsFAPbI3", "Cs0.05FA0.95PbI3", "MAPbBr3"], 1)],
+-        "Layer": stack("D1", "MAPbI3") + stack("D2", "FAPbI3"),
+-    }
+-    records.update(overrides)
+-    return records
+-
+-
+-def layers_of(records, device_id):
+-    return sorted((l for l in records["Layer"] if l["device_id"] == device_id), key=lambda l: l["layer_order"])
+-
+-
+-def test_shared_layers_applied():
+-    records = article()
+-    out, diagnostics = run(["shared_layers"], records, GROUP)
+-    for device_id, absorber in (("D3", "CsFAPbI3"), ("D4", "Cs0.05FA0.95PbI3")):
+-        new = layers_of(out, device_id)
+-        assert [(l["layer_function"], l["layer_material"]) for l in new] == [
+-            (fn, material or absorber) for fn, material in NIP]
+-        assert all(l["note"] and l["layer_thickness"] in (50, 500) for l in new)
+-    assert layers_of(out, "D5") == []
+-    # D6: confirmed shared layers only; its absorber material is unknown, so no absorber layer.
+-    assert [l["layer_function"] for l in layers_of(out, "D6")] == ["substrate", "ETL", "HTL", "electrode"]
+-    assert layers_of(out, "D1") == records["Layer"][:5] and layers_of(out, "D2") == records["Layer"][5:]
+-    ids = [l["layer_id"] for l in out["Layer"]]
+-    assert len(ids) == len(set(ids)) == 24
+-    template = {l["layer_function"] for l in records["Layer"]}
+-    assert {l["layer_function"] for l in out["Layer"]} <= template
+-    assert [(c, rid) for c, _, rid in diagnostics] == [
+-        ("shared_stack_applied", "D3"), ("shared_stack_applied", "D4"),
+-        ("shared_stack_no_absorber", "D6"), ("shared_stack_applied", "D6")]
+-    assert len(records["Layer"]) == 10  # input untouched
+-
+-
+-def test_shared_layers_new_ids_do_not_collide():
+-    records = article(Layer=stack("D1", "MAPbI3") + stack("D2", "FAPbI3"))
+-    records["Layer"][0]["layer_id"] = "D3_L1"
+-    out, _ = run(["shared_layers"], records, GROUP)
+-    ids = [l["layer_id"] for l in out["Layer"]]
+-    assert len(ids) == len(set(ids))
+-
+-
+-@pytest.mark.parametrize("layers", [
+-    stack("D1", "MAPbI3"),                                                       # only one documented stack
+-    stack("D1", "MAPbI3") + [dict(l, layer_thickness=80) if l["layer_function"] == "ETL" else l
+-                             for l in stack("D2", "FAPbI3")],                     # stacks differ beyond absorber
+-    [],
+-])
+-def test_shared_layers_needs_two_identical_stacks(layers):
+-    out, diagnostics = run(["shared_layers"], article(Layer=deepcopy(layers)), GROUP)
+-    assert len(out["Layer"]) == len(layers) and diagnostics == []
+-
+-
+-def test_shared_layers_multi_architecture():
+-    records = {
+-        "Device": [device("N1", "M1"), device("N2", "M2"), device("N3", "M3"),
+-                   device("P1", "M1", "p-i-n"), device("P2", "M2", "p-i-n"), device("P3", "M4", "p-i-n")],
+-        "Material": [material("M1", "MAPbI3"), material("M2", "FAPbI3"), material("M3", "CsPbI3"),
+-                     material("M4", "CsFAPbI3")],
+-        "Layer": stack("N1", "MAPbI3") + stack("N2", "FAPbI3")
+-        + stack("P1", "MAPbI3", PIN) + stack("P2", "FAPbI3", PIN),
+-    }
+-    out, diagnostics = run(["shared_layers"], records, GROUP)
+-    assert [(l["layer_function"], l["layer_material"]) for l in layers_of(out, "N3")] == [
+-        (fn, material or "CsPbI3") for fn, material in NIP]
+-    assert [(l["layer_function"], l["layer_material"]) for l in layers_of(out, "P3")] == [
+-        (fn, material or "CsFAPbI3") for fn, material in PIN]
+-    assert codes(diagnostics) == ["shared_stack_applied", "shared_stack_applied"]
+-
+-
+ def test_all_steps_together():
+     rows = {"Result": [result("r1", metric_name="V_oc", raw_value="1.12 ± 0.01 V", raw_unit=None, device_id="D1"),
+-                       result("r2", metric_name="pce", raw_value="close to 24 %", raw_unit=None, result_origin="primary")],
+-            **article()}
+-    out, diagnostics = run(["metric_names", "value_spread", "cited_reference", "unanchored_results", "shared_layers"],
+-                           rows, GROUP)
++                       result("r2", metric_name="pce", raw_value="close to 24 %", raw_unit=None, result_origin="primary")]}
++    out, diagnostics = run(["metric_names", "value_spread", "cited_reference", "unanchored_results"], rows)
+     assert [(r["result_id"], r["metric_name"], r["raw_value"], r["raw_unit"]) for r in out["Result"]] == [
+         ("r1", "Voc", "1.12", "V"), ("r2", "PCE", "close to 24", "%")]
+     assert out["Result"][0]["spread_value"] == 0.01
+@@ -343,12 +240,3 @@
+     out, diagnostics = run(["cited_reference"], {"Result": [cited("r1", None, ["b"])]}, sources)
+     assert out["Result"][0]["cited_publication_id"] is None and "note" in out["Result"][0]
+     assert codes(diagnostics) == ["cited_reference_ambiguous"]
+-
+-
+-def test_shared_layers_two_fitting_stacks_ambiguous():
+-    other = [dict(l, deposition_method="blade coating") for l in stack("D3", "CsFAPbI3") + stack("D4", "X")]
+-    records = article(Layer=stack("D1", "MAPbI3") + stack("D2", "FAPbI3") + other)
+-    records["Device"].append(device("D7", "M1"))
+-    out, diagnostics = run(["shared_layers"], records)
+-    assert layers_of(out, "D7") == []
+-    assert ("shared_stack_ambiguous", "D7") in [(c, rid) for c, _, rid in diagnostics]

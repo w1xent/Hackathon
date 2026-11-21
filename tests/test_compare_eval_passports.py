@@ -58,7 +58,7 @@ def test_evaluation_exact_record_matching():
 @pytest.mark.parametrize('domain', ['solar', 'rag'])
 def test_generated_passport_is_current(domain):
     expected = Path(__file__).parents[1] / 'docs' / f'fields_{domain}.md'
-    assert expected.read_text() == generate_passport(domain)
+    assert expected.read_text(encoding='utf-8') == generate_passport(domain)
 
 
 def test_cross_publication_ids_are_not_global():
