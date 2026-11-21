@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from core.contracts import Block, Decision, Document, Issue, Page, Record, Review, Source, adapt_record
-from core.pipeline import SOURCE_COLUMNS, Stages
+from core.pipeline import Extraction, SOURCE_COLUMNS, Stages
 from core.submission import key_column
 
 
@@ -97,6 +97,13 @@ def _records(document, schema, extraction):
             field_status = {key: "not_reported" for key, value in fields.items() if value is None}
             out.append(Record(table, record_id, fields, sources, field_status))
     return tuple(out)
+
+
+def extraction_handoff(document, schema, result, processing):
+    if processing["incomplete"]:
+        return Extraction(Review(()), processing)
+    records = _records(document, schema, result)
+    return Extraction(Review(records, tuple(_refinement_issues(result.refinements, records))), processing)
 
 
 def _validation_input(document, records):
@@ -248,38 +255,30 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
         return resolve_review(document.parsed, automatic, **review) if review is not None else automatic
 
     def screen(document):
-        decision = classify(document)
-        data = bibliography(document.article.path, document.parsed)
-        fields = {"title": data["title"], "year": data["year"], "DOI": data["doi"], "authors": data["authors"]}
-        return Decision(decision.in_scope, decision.reason if decision.in_scope is not True else None,
-                        fields, tuple(decision.source_block_ids),
-                        review_reason=decision.reason if "manual_review" in decision.matched_criteria else None)
-
-    refinements = {}
+        return screen_document(document, classify(document), bibliography)
 
     def extract(document, _decision):
-        refinements.pop(document.article.publication_id, None)
         result = extractor.extract(
             document.parsed, classify(document), client,
             verify_pdf=True, stop_on_llm_error=True, max_part_requests=max_part_requests,
         )
-        if (not result.links_valid or len(result.passes) != len(extractor.stages)
-                or any(status not in {"completed", "cached"} for status in result.passes.values())
-                or any(d.code in {"wrong_publication", "invalid_record_id", "invalid_record"}
-                       for d in result.diagnostics)):
-            detail = "; ".join(f"{d.stage}/{d.code}: {d.detail}" for d in result.diagnostics[:5])
-            raise ValueError(f"Incomplete extraction for {document.article.publication_id}: {detail or result.passes}")
-        refinements[document.article.publication_id] = result.refinements
-        return _records(document, schema, result)
-
-    def verify(document, records):
-        # Post-processing reasons stay viewable after the run (SQLite, card); not_evaluable
-        # notes are not exported to issues.csv, which carries violations only.
-        found = refinements.pop(document.article.publication_id, [])
-        return Review(records, tuple(_refinement_issues(found, records)))
+        processing = result.processing(spec.id for spec, _, _ in extractor.stages)
+        return extraction_handoff(document, schema, result, processing)
 
     # The extractor delegates verification to the PDF grounder before flattening candidates.
-    return Stages(f"cli-v1/{versions.hexdigest()[:16]}", parse, screen, extract, verify, _normalize, _validate)
+    return assembled_stages(f"cli-v1/{versions.hexdigest()[:16]}", parse, screen, extract)
+
+
+def screen_document(document, decision, bibliography):
+    data = bibliography(document.article.path, document.parsed)
+    fields = {"title": data["title"], "year": data["year"], "DOI": data["doi"], "authors": data["authors"]}
+    return Decision(decision.in_scope, decision.reason if decision.in_scope is not True else None,
+                    fields, tuple(decision.source_block_ids),
+                    review_reason=decision.reason if "manual_review" in decision.matched_criteria else None)
+
+
+def assembled_stages(version, parse, screen, extract):
+    return Stages(version, parse, screen, extract, lambda _document, records: Review(records), _normalize, _validate)
 
 
 def _refinement_issues(found, records):

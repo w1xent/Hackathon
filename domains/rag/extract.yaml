@@ -45,5 +45,6 @@ passes:
     priority_table_terms: ['recall|precision|f1|mrr|ndcg|accuracy|performance|ablation']
     table_boost: 12
     part_input_bytes: 24000
+    include_captioned_figures: true
     part_prior_entities: [Dataset, Task, Configuration, Experiment]
     kinds: [text, paragraph, table, caption, picture, chart, list_item]

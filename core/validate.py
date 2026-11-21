@@ -17,7 +17,8 @@ def _groups(records, keys, domain, rule, issues):
         if absent:
             issues.append(make_issue(domain, rule, [record],
                                      "Проверка невозможна: отсутствует контекст " + ", ".join(absent),
-                                     status="not_evaluable", details={"missing_context": absent}))
+                                     status="not_evaluable", details={"reason": "missing_context",
+                                                                     "missing_context": absent}))
             continue
         key = json.dumps([record["publication_id"], *[context(record)[k] for k in keys]], sort_keys=True)
         groups[key].append(record)
@@ -288,9 +289,13 @@ def _rag(records, rules, issues):
     for group in _groups(rows, rules["checks"][rule]["group_by"], "rag", rule, issues):
         usable = [r for r in group if valid_k(r) and _ready([r]) and 0 <= r["normalized"]["value"] <= 1]
         if len(usable) != len(group):
-            issues.append(make_issue("rag", rule, group, "Не все значения Recall имеют известную допустимую шкалу и k.", status="not_evaluable"))
+            issues.append(make_issue("rag", rule, group, "Не все значения Recall имеют известную допустимую шкалу и k.",
+                                     status="not_evaluable", details={"reason": "invalid_recall_inputs",
+                                                                     "invalid_records": [r["record_id"] for r in group
+                                                                                         if r not in usable]}))
         if len({effective_k(r) for r in usable}) < 2:
-            issues.append(make_issue("rag", rule, group, "Нужны как минимум два разных k для одного протокола и конфигурации.", status="not_evaluable"))
+            issues.append(make_issue("rag", rule, group, "Нужны как минимум два разных k для одного протокола и конфигурации.",
+                                     status="not_evaluable", details={"reason": "insufficient_cutoffs"}))
         for a, b in combinations(sorted(usable, key=effective_k), 2):
             if effective_k(a) < effective_k(b) and a["normalized"]["value"] > b["normalized"]["value"]:
                 issues.append(make_issue("rag", rule, [a, b],
@@ -301,12 +306,14 @@ def _rag(records, rules, issues):
         sizes = [r for r in group if r["canonical_metric"] == "chunk_size"]
         overlaps = [r for r in group if r["canonical_metric"] == "chunk_overlap"]
         if not sizes or not overlaps or not _ready(group) or len(_values(sizes)) != 1 or len(_values(overlaps)) != 1:
-            issues.append(make_issue("rag", rule, group, "Нужны однозначные chunk_size и chunk_overlap с известными единицами.", status="not_evaluable"))
+            issues.append(make_issue("rag", rule, group, "Нужны однозначные chunk_size и chunk_overlap с известными единицами.",
+                                     status="not_evaluable", details={"reason": "missing_or_ambiguous_chunk_sizes"}))
             continue
         size, overlap = sizes[0], overlaps[0]
         unit = size["normalized"]["unit"]
         if unit != overlap["normalized"]["unit"] or (unit == "token" and (missing(context(size).get("tokenizer")) or context(size).get("tokenizer") != context(overlap).get("tokenizer"))):
-            issues.append(make_issue("rag", rule, group, "Единицы длины или токенизаторы неизвестны/различаются; токены не переводятся в слова.", status="not_evaluable"))
+            issues.append(make_issue("rag", rule, group, "Единицы длины или токенизаторы неизвестны/различаются; токены не переводятся в слова.",
+                                     status="not_evaluable", details={"reason": "incompatible_chunk_units_or_tokenizers"}))
         elif not 0 <= overlap["normalized"]["value"] < size["normalized"]["value"]:
             issues.append(make_issue("rag", rule, group, "Требуется 0 ≤ chunk_overlap < chunk_size."))
 

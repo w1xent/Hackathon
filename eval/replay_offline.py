@@ -18,19 +18,13 @@ import sys
 from core.adapter import build
 from core.contracts import Article
 from core.export import export_csv
-from core.llm import LLMError, create_client
+from core.llm import create_client
 from core.pipeline import process_article, select_pdfs
 from core.store import Store
 
 
 def offline_client(provider: str = "kie"):
-    client = create_client(provider)
-
-    def refuse(*_args, **_kwargs):
-        raise LLMError("offline_cache_miss", "Offline replay: the answer is not cached; no request was sent.")
-
-    client._transport = refuse
-    return client
+    return create_client(provider, offline=True)
 
 
 def main(argv=None) -> int:
