@@ -39,7 +39,7 @@ class Corpus:
 
     def pdf_for(self, stored_path: str, expected_hash: str | None = None) -> Path:
         path = Path(stored_path).resolve()
-        if not path.is_relative_to(self.pdf_dir) or path.suffix.lower() != ".pdf":
+        if not path.is_relative_to(self.pdf_dir.resolve()) or path.suffix.lower() != ".pdf":
             raise ValueError("Источник находится вне подключённой папки PDF.")
         if not path.is_file():
             raise ValueError("PDF источника больше не доступен по сохранённому пути.")
