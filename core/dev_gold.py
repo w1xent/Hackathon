@@ -129,15 +129,14 @@ def _ground_sources(document, items, dev_dir, publication_records):
     для сканов. None — нет кэша разбора Docling (тогда работает упрощённая проверка _check_sources)."""
     from core.adapter import _source
     from core.batch import Grounder
-    from core.parse import load_parsed
 
     article = document.article
-    if load_parsed(article.domain, dev_dir.name, article.publication_id) is None:
-        return None
-    by_key = {(r.table, r.record_id): r.fields for r in publication_records}
     grounder = Grounder(article.domain, dev_dir.name, pdf_dir=dev_dir)
     out = []
     try:
+        if grounder.parsed(article.publication_id) is None:
+            return None
+        by_key = {(r.table, r.record_id): r.fields for r in publication_records}
         for item in items:
             if not item.sources:
                 out.append(item)

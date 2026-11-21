@@ -15,6 +15,7 @@ import argparse
 import json
 from pathlib import Path
 
+from .filehash import sha256_file
 from .ground import PdfDoc, ground, parse_locator
 from .parse import find_block, find_labeled, load_parsed, ocr_pages_of
 from .pdftext import Rect
@@ -130,7 +131,12 @@ class Grounder:
 
     def parsed(self, pid: str) -> dict | None:
         if pid not in self._parsed:
-            self._parsed[pid] = load_parsed(self.domain, self.set_name, pid, self.parsed_root)
+            parsed = load_parsed(self.domain, self.set_name, pid, self.parsed_root)
+            pdf = self.pdf_dir / f"{pid}.pdf"
+            if parsed is not None and (not parsed.get("sha256") or not pdf.is_file()
+                                       or parsed["sha256"] != sha256_file(pdf)):
+                parsed = None
+            self._parsed[pid] = parsed
         return self._parsed[pid]
 
     def doc(self, pid: str) -> PdfDoc:

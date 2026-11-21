@@ -290,17 +290,24 @@ def cache_path(out_root: Path, domain: str, set_name: str, pub_id: str) -> Path:
 def parse_cached(path: Path, *, domain: str, set_name: str, out_root: Path = Path("data/parsed"),
                  ocr: str = "auto", force: bool = False) -> dict:
     path = Path(path)
+    digest = sha256(path)
     cp = cache_path(out_root, domain, set_name, path.stem)
+    parsed = None
     if cp.exists() and not force:
         cached = json.loads(cp.read_text(encoding="utf-8"))
-        if cached.get("sha256") == sha256(path) and cached.get("parser_version") == parser_version() \
+        if cached.get("sha256") == digest and cached.get("parser_version") == parser_version() \
                 and cache_ocr_ok(cached, path, ocr):
+            cached["pdf"] = str(path)
             if cached.get("text_version") == TEXT_VERSION:
                 return cached
-            parsed = refresh_pdf_text(cached)  # структура Docling та же, обновляем только text_pdf
-            _save(cp, parsed)
-            return parsed
-    parsed = refresh_pdf_text(parse_pdf(path, domain=domain, set_name=set_name, ocr=ocr))
+            parsed = cached  # структура Docling та же, обновляем только text_pdf
+    if parsed is None:
+        parsed = parse_pdf(path, domain=domain, set_name=set_name, ocr=ocr)
+    if parsed["sha256"] != digest:
+        raise OSError(f"PDF changed during parsing: {path}")
+    parsed = refresh_pdf_text(parsed)
+    if sha256(path) != digest:
+        raise OSError(f"PDF changed while updating the parse cache: {path}")
     _save(cp, parsed)
     return parsed
 

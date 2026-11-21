@@ -183,6 +183,8 @@ def _stage_fixture_pdf(raw, pdf_path, monkeypatch):
 
 
 def test_production_adapter_runs_grounding_normalization_and_export(tmp_path, monkeypatch):
+    from core import llm
+    from core.filehash import sha256_file
     from core.filter import load_filter
 
     raw = document()
@@ -193,11 +195,13 @@ def test_production_adapter_runs_grounding_normalization_and_export(tmp_path, mo
     candidates = fixture[PASS_NAMES[3]]["Result"]
     candidates[-1]["extraction_status"] = "present_not_extractable"
     candidates[1]["raw_unit"] = "%"
-    stages = adapter.build("solar", tmp_path, cache_dir=tmp_path / "cache", client=mock_client(fixture, []))
+    monkeypatch.setattr(llm, "create_client", lambda _provider: mock_client(fixture, []))
     db = tmp_path / "results.sqlite"
+    assert main(["run", "solar", str(tmp_path), "--provider", "kie", "--db", str(db),
+                 "--cache-dir", str(tmp_path / "cache")]) == 0
     with Store(db) as store:
-        outcome = process_article(Article("solar", pdf_path), stages, store)
-        assert outcome.status == "ok", outcome
+        publication, = store.list_publications("solar", tmp_path)
+        assert publication["pdf_sha256"] == sha256_file(pdf_path)
         card = store.get_card("solar", "DUMMY", "R2")
         assert card["fields"]["normalized_value"] == 21.1
         assert card["sources"][0]["status"] == "verified"
