@@ -3,6 +3,7 @@
 from dataclasses import asdict, replace
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 
 from core.contracts import Block, Decision, Document, Issue, Page, Record, Review, Source, adapt_record
@@ -102,7 +103,8 @@ def _records(document, schema, extraction):
 
 
 def extraction_handoff(document, schema, result, processing):
-    if processing["incomplete"]:
+    # терпимый режим (VINITI_TOLERANT=1): неполное извлечение тоже передаётся дальше, с пометкой в processing
+    if processing["incomplete"] and os.environ.get("VINITI_TOLERANT") != "1":
         return Extraction(Review(()), processing)
     records = _records(document, schema, result)
     return Extraction(Review(records, tuple(_refinement_issues(result.refinements, records))), processing)
@@ -126,7 +128,8 @@ def _validation_input(document, records):
             dataset = entities.get(("datasets", fields.get("dataset_id")), {})
             experiment = entities.get(("experiments", fields.get("experiment_id")), {})
             configuration = entities.get(("configurations", fields.get("config_id")), {})
-            context = adapt_record({**configuration, **dataset, **experiment, **fields})["context"]
+            task = entities.get(("tasks", fields.get("task_id")), {})
+            context = adapt_record({**configuration, **dataset, **experiment, **task, **fields})["context"]
         sources = [{**asdict(s), "source_page": s.page, "source_fragment": s.fragment,
                     "grounding_status": s.status} for s in record.sources]
         payload = {**fields, "record_id": record.record_id, "publication_id": document.article.publication_id,
@@ -137,7 +140,7 @@ def _validation_input(document, records):
 
 
 def _normalize(document, records):
-    from core.normalize import normalize_records, normalize_illumination
+    from core.normalize import normalize_records, normalize_illumination, reported_numeric_pair
 
     normalized = {row["record_id"]: row for row in normalize_records(
         list(_validation_input(document, records)), document.article.domain
@@ -150,12 +153,18 @@ def _normalize(document, records):
             continue
         names = ("normalized_value", "normalized_unit", "normalization_status", "normalization_note")
         fields = {**record.fields, **{name: row[name] for name in names},
-                  "validation_context": row["context"],
+                  "validation_context": row["context"], "canonical_metric": row.get("canonical_metric"),
                   "normalization_input": record.fields.get("normalization_input",
                       {key: record.fields.get(key) for key in ("metric_value", "metric_unit")})}
-        # Official CSV fields must describe the same value/unit as normalization,
-        # for both domains. Original extraction numbers remain available above.
-        fields.update(metric_value=row["normalized_value"], metric_unit=row["normalized_unit"])
+        # Successful normalization exports the canonical pair. Otherwise preserve
+        # an unambiguous finite source number without inventing its scale.
+        if row["normalization_status"] == "normalized":
+            fields.pop("numeric_preservation_reason", None)
+            fields.update(metric_value=row["normalized_value"], metric_unit=row["normalized_unit"])
+        else:
+            reported = reported_numeric_pair(row)
+            fields.update(metric_value=reported["value"], metric_unit=reported["unit"],
+                          numeric_preservation_reason=reported["reason"])
         exported_fields = (*names[:2], "metric_value", "metric_unit")
         if document.article.domain == "solar":
             fields["illumination_normalization"] = normalize_illumination(row)
@@ -245,6 +254,13 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
                                 client.generation_options().model_dump(mode="json"), max_part_requests],
                                sort_keys=True).encode())
 
+    from core.charts import enrich as read_charts, mode_from_env
+
+    charts = mode_from_env()  # VINITI_CHARTS: off | cache | on — значения с графиков (роль 2)
+    if charts != "off":
+        versions.update(json.dumps(["charts", charts]).encode())
+    if os.environ.get("VINITI_TOLERANT") == "1":
+        versions.update(b"tolerant")
     corpus = sha256(str(pdf_dir.resolve()).encode()).hexdigest()[:16]
 
     def parse(article):
@@ -252,6 +268,7 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
                               out_root=cache_dir / "parsed" / corpus)
         if parsed.get("status") != "success":
             raise ValueError(f"PDF parser status: {parsed.get('status')}")
+        read_charts(parsed, article.path, domain=domain, mode=charts)
         return _document(article, parsed)
 
     def classify(document):
@@ -265,7 +282,8 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
     def extract(document, _decision):
         result = extractor.extract(
             document.parsed, classify(document), client,
-            verify_pdf=True, stop_on_llm_error=True, max_part_requests=max_part_requests,
+            verify_pdf=True, stop_on_llm_error=os.environ.get("VINITI_TOLERANT") != "1",
+            max_part_requests=max_part_requests,
             max_requests=max_requests,
         )
         processing = result.processing(spec.id for spec, _, _ in extractor.stages)

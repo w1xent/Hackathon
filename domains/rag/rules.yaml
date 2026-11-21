@@ -23,7 +23,7 @@ fields:
     required_for: [rag.scale]
     comparison_context: [task_id, dataset_id, dataset_split, protocol_id, metric_variant, k]
   F1:
-    aliases: [f1]
+    aliases: [f1, F1-Score]
     purpose: Гармоническое среднее precision и recall
     unit: dimensionless
     scale: fraction
@@ -32,7 +32,7 @@ fields:
     required_for: [rag.scale]
     comparison_context: [task_id, dataset_id, dataset_split, protocol_id, metric_variant, k]
   MRR:
-    aliases: [mrr]
+    aliases: [mrr, Mean Reciprocal Rank]
     purpose: Средний обратный ранг
     unit: dimensionless
     scale: fraction
@@ -41,7 +41,7 @@ fields:
     required_for: [rag.scale]
     comparison_context: [task_id, dataset_id, dataset_split, protocol_id, metric_variant, k]
   nDCG:
-    aliases: [ndcg]
+    aliases: [ndcg, Normalized Discounted Cumulative Gain]
     purpose: Нормализованный дисконтированный накопленный выигрыш
     unit: dimensionless
     scale: fraction
@@ -49,6 +49,15 @@ fields:
     require_scale_evidence: true
     required_for: [rag.scale]
     comparison_context: [task_id, dataset_id, dataset_split, protocol_id, metric_variant, k]
+  Accuracy:
+    aliases: []
+    purpose: Доля правильных ответов в явно заданной задаче и варианте оценки
+    unit: dimensionless
+    scale: fraction
+    bounds: [0, 1]
+    require_scale_evidence: true
+    required_for: [rag.scale]
+    comparison_context: [task_id, metric_variant, configuration_id, k, statistic]
   chunk_size:
     aliases: []
     purpose: Размер чанка в явно указанной единице
@@ -87,3 +96,15 @@ comparison:
   required: [task_id, dataset_id, dataset_version, dataset_split, protocol_id, metric_variant, metric_direction]
   optional_match: [query_set_id, relevance_definition, evaluation_method]
   contradiction_context: [task_id, dataset_id, dataset_version, dataset_split, protocol_id, metric_variant, configuration_id, experiment_id, query_set_id, relevance_definition]
+
+# These are semantic aliases only with explicit task and variant evidence.
+conditional_aliases:
+  Classification accuracy:
+    canonical: Accuracy
+    context:
+      task_type: [classification, text classification, document classification]
+      metric_variant: [classification, classification accuracy]
+# Evaluation score and Evaluator accuracy intentionally remain distinct/unsupported:
+# a name does not establish the evaluator definition or its numerical scale.
+
+definition_required_aliases: [Evaluation score, Evaluator accuracy]

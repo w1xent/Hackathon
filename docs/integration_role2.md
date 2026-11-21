@@ -56,3 +56,52 @@ python -m eval.checker_agreement <папка CSV> --domain rag --set dev --ocr \
 только результаты с источником `verified` попадают в `results.csv`. Результаты `visual_only` перечисляются
 в отчёте экспорта. В выгрузке Solar подпись рисунка попадает в `source_fragment`, если `checker_ok = true`.
 Воспроизведение `dev_gold` сохраняет эталонные строки и подписи организаторов.
+
+## Значения с графиков (core.charts) — что нужно от ролей 1 и 3
+
+Роль 2 читает значения с изображений рисунков и кладёт их в `chart_values` блока рисунка
+(`docs/pdf_contract.md`, раздел «Значения, прочитанные с изображения рисунка»). По умолчанию выключено
+(`VINITI_CHARTS=off`): разбор, запросы извлечения и их кэш не меняются. Чтобы значения дошли до
+результатов, нужны три небольшие правки в чужих зонах:
+
+**Роль 1 — `core/adapter.py`, `build()`:** вызвать чтение после разбора и учесть режим в версии прогона
+(только когда он не `off`, чтобы прежние прогоны оставались сопоставимыми):
+
+```python
+from core.charts import enrich as read_charts, mode_from_env
+charts = mode_from_env()
+if charts != "off":
+    versions.update(json.dumps(["charts", charts]).encode())
+...
+def parse(article):
+    parsed = parse_cached(...)
+    ...
+    read_charts(parsed, article.path, domain=domain, mode=charts)
+    return _document(article, parsed)
+```
+
+То же для бенчмарка — `eval/run_extraction.py`, сразу после загрузки `docs`:
+`for doc in docs: read_charts(doc, domain=args.domain)`.
+
+**Роль 3 — `core/extract.py`, `_Document.context()`:** рисунок с `chart_values` считать свидетельством для
+этапа с `Result` и передавать значения модели в данных блока:
+
+```python
+captioned_figure = captioned_figure or bool(block.get("chart_values") and "Result" in spec.entities)
+...
+if block.get("chart_values") and "Result" in spec.entities:
+    payload["chart_values"] = [{k: v for k, v in item.items() if v is not None}
+                               for item in block["chart_values"]]
+```
+
+**Роль 3 — промпты `domains/*/prompts/results.md`:** одно правило, например: «`chart_values` у рисунка —
+значения, прочитанные с изображения. Их можно записывать как результаты: `source_figure` = метка рисунка,
+`source_block_ids` = ID рисунка, `raw_value` как в `value`; если `printed` = false, добавьте к `raw_value`
+префикс `~`. Такие значения подтверждаются только как `visual_only`».
+
+Привязка к источнику уже готова: результат с `source_figure` получает `visual_only` с рамкой рисунка, цитата
+в CSV — проверенная подпись рисунка. При включении в существующих статьях меняется вход этапа `results` для
+частей с рисунками — эти части будут запрошены заново (платно), остальные возьмутся из кэша.
+
+Порядок запуска: заполнить кэш графиков (`python -m core.charts <pdf_dir> --domain <d> --set <s> --mode on`),
+затем конвейер с `VINITI_CHARTS=cache` — чтение графиков не повторяется.

@@ -1,0 +1,371 @@
+{
+ "publication_id": "D021",
+ "pdf": "data/packs/rag/dev/D021.pdf",
+ "parse_text_version": 7,
+ "note": "Скан: подписи таблиц восстановлены по Tesseract (caption_link=tesseract). Метка нормализована, текст подписи дословно как у Tesseract (им проверяет чекер --ocr).",
+ "how_to_find": "core.parse.find_labeled(parsed, page, 'Table 1', 't') -> блок таблицы; core.parse.find_block(parsed, cell_id) -> ячейка",
+ "tables": [
+  {
+   "block_id": "p11_t1",
+   "page": 11,
+   "label": "Table 1",
+   "caption_link": "tesseract",
+   "bbox": [
+    203.1,
+    472.3,
+    419.03,
+    550.13
+   ],
+   "captions": [
+    {
+     "block_id": "p11_c1",
+     "label": "Table 1",
+     "text": "Table 1. Performance of Deepchecks, RAGAS, and Langsuu",
+     "bbox": [
+      153.36,
+      551.04,
+      384.24,
+      561.6
+     ],
+     "origin": "tesseract",
+     "text_source": "tesseract"
+    }
+   ],
+   "mention_ids": [],
+   "n_rows": 4,
+   "n_cols": 4,
+   "cells": [
+    {
+     "cell_id": "p11_t1_r0c0",
+     "row": 0,
+     "col": 0,
+     "header": true,
+     "text": "Dataset",
+     "text_pdf": "Dataset"
+    },
+    {
+     "cell_id": "p11_t1_r0c1",
+     "row": 0,
+     "col": 1,
+     "header": true,
+     "text": "Deepchecks Grounded in Context",
+     "text_pdf": "Deepchecks Grounded in Context"
+    },
+    {
+     "cell_id": "p11_t1_r0c2",
+     "row": 0,
+     "col": 2,
+     "header": true,
+     "text": "RAGAS Faithfulness (GPT-4o)",
+     "text_pdf": "RAGAS Faithfulness (GPT-4o)"
+    },
+    {
+     "cell_id": "p11_t1_r0c3",
+     "row": 0,
+     "col": 3,
+     "header": true,
+     "text": "Langsmith Answer Faithfulness (GPT-40)",
+     "text_pdf": "Langsmith Answer Faithfulness (GPT-40)"
+    },
+    {
+     "cell_id": "p11_t1_r1c0",
+     "row": 1,
+     "col": 0,
+     "header": false,
+     "text": "TRUE",
+     "text_pdf": "TRUE SQuAD"
+    },
+    {
+     "cell_id": "p11_t1_r1c1",
+     "row": 1,
+     "col": 1,
+     "header": false,
+     "text": "0.86",
+     "text_pdf": "0.86 0.92"
+    },
+    {
+     "cell_id": "p11_t1_r1c2",
+     "row": 1,
+     "col": 2,
+     "header": false,
+     "text": "0.65",
+     "text_pdf": "0.65 0.83"
+    },
+    {
+     "cell_id": "p11_t1_r1c3",
+     "row": 1,
+     "col": 3,
+     "header": false,
+     "text": "0.63",
+     "text_pdf": "0.63 0.65"
+    },
+    {
+     "cell_id": "p11_t1_r2c0",
+     "row": 2,
+     "col": 0,
+     "header": false,
+     "text": "SQuAD",
+     "text_pdf": "TRUE SQuAD PubmedQA"
+    },
+    {
+     "cell_id": "p11_t1_r2c1",
+     "row": 2,
+     "col": 1,
+     "header": false,
+     "text": "0.92",
+     "text_pdf": "0.86 0.92 0.84"
+    },
+    {
+     "cell_id": "p11_t1_r2c2",
+     "row": 2,
+     "col": 2,
+     "header": false,
+     "text": "0.83",
+     "text_pdf": "0.65 0.83 0.80"
+    },
+    {
+     "cell_id": "p11_t1_r2c3",
+     "row": 2,
+     "col": 3,
+     "header": false,
+     "text": "0.65",
+     "text_pdf": "0.63 0.65 0.78"
+    },
+    {
+     "cell_id": "p11_t1_r3c0",
+     "row": 3,
+     "col": 0,
+     "header": false,
+     "text": "PubmedQA",
+     "text_pdf": "SQuAD PubmedQA"
+    },
+    {
+     "cell_id": "p11_t1_r3c1",
+     "row": 3,
+     "col": 1,
+     "header": false,
+     "text": "0.84",
+     "text_pdf": "0.92 0.84"
+    },
+    {
+     "cell_id": "p11_t1_r3c2",
+     "row": 3,
+     "col": 2,
+     "header": false,
+     "text": "0.80",
+     "text_pdf": "0.83 0.80"
+    },
+    {
+     "cell_id": "p11_t1_r3c3",
+     "row": 3,
+     "col": 3,
+     "header": false,
+     "text": "0.78",
+     "text_pdf": "0.65 0.78"
+    }
+   ]
+  },
+  {
+   "block_id": "p13_t1",
+   "page": 13,
+   "label": "Table 2",
+   "caption_link": "tesseract",
+   "bbox": [
+    151.41,
+    528.16,
+    482.94,
+    593.38
+   ],
+   "captions": [
+    {
+     "block_id": "p13_c1",
+     "label": "Table 2",
+     "text": "Fable 2. Performance comparison of Dee pchecks Vic and client datasets, measured by accuracy s, RAGAS, and Langsmith across pub-",
+     "bbox": [
+      155.52,
+      591.36,
+      474.72,
+      616.56
+     ],
+     "origin": "tesseract",
+     "text_source": "tesseract"
+    }
+   ],
+   "mention_ids": [
+    "p13_x13"
+   ],
+   "n_rows": 6,
+   "n_cols": 4,
+   "cells": [
+    {
+     "cell_id": "p13_t1_r0c1",
+     "row": 0,
+     "col": 1,
+     "header": true,
+     "text": "Deepchecks RAGAS (GPT-4o) Langsmith (GPT-40)",
+     "text_pdf": "Deepchecks RAGAS (GPT-4o) Langsmith (GPT-40) 0.96 0.65 0.96"
+    },
+    {
+     "cell_id": "p13_t1_r1c0",
+     "row": 1,
+     "col": 0,
+     "header": true,
+     "text": "Dataset",
+     "text_pdf": "Dataset"
+    },
+    {
+     "cell_id": "p13_t1_r1c1",
+     "row": 1,
+     "col": 1,
+     "header": true,
+     "text": "0.96",
+     "text_pdf": "Deepchecks RAGAS (GPT-4o) Langsmith (GPT-40) 0.96 0.94"
+    },
+    {
+     "cell_id": "p13_t1_r1c2",
+     "row": 1,
+     "col": 2,
+     "header": true,
+     "text": "0.65",
+     "text_pdf": "Deepchecks RAGAS (GPT-4o) Langsmith (GPT-40) 0.65 0.78"
+    },
+    {
+     "cell_id": "p13_t1_r1c3",
+     "row": 1,
+     "col": 3,
+     "header": true,
+     "text": "0.96",
+     "text_pdf": "Deepchecks RAGAS (GPT-4o) Langsmith (GPT-40) 0.96 0.93"
+    },
+    {
+     "cell_id": "p13_t1_r2c0",
+     "row": 2,
+     "col": 0,
+     "header": false,
+     "text": "RAG-dataset-12000",
+     "text_pdf": "RAG-dataset-12000"
+    },
+    {
+     "cell_id": "p13_t1_r2c1",
+     "row": 2,
+     "col": 1,
+     "header": false,
+     "text": "0.94",
+     "text_pdf": "0.96 0.94 0.94"
+    },
+    {
+     "cell_id": "p13_t1_r2c2",
+     "row": 2,
+     "col": 2,
+     "header": false,
+     "text": "0.78",
+     "text_pdf": "0.65 0.78 0.59"
+    },
+    {
+     "cell_id": "p13_t1_r2c3",
+     "row": 2,
+     "col": 3,
+     "header": false,
+     "text": "0.93",
+     "text_pdf": "0.96 0.93 0.84"
+    },
+    {
+     "cell_id": "p13_t1_r3c0",
+     "row": 3,
+     "col": 0,
+     "header": false,
+     "text": "SQUAD",
+     "text_pdf": "SQUAD"
+    },
+    {
+     "cell_id": "p13_t1_r3c1",
+     "row": 3,
+     "col": 1,
+     "header": false,
+     "text": "0.94",
+     "text_pdf": "0.94 0.94 0.70"
+    },
+    {
+     "cell_id": "p13_t1_r3c2",
+     "row": 3,
+     "col": 2,
+     "header": false,
+     "text": "0.59",
+     "text_pdf": "0.78 0.59 0.55"
+    },
+    {
+     "cell_id": "p13_t1_r3c3",
+     "row": 3,
+     "col": 3,
+     "header": false,
+     "text": "0.84",
+     "text_pdf": "0.93 0.84 0.58"
+    },
+    {
+     "cell_id": "p13_t1_r4c0",
+     "row": 4,
+     "col": 0,
+     "header": false,
+     "text": "HAGRID",
+     "text_pdf": "HAGRID"
+    },
+    {
+     "cell_id": "p13_t1_r4c1",
+     "row": 4,
+     "col": 1,
+     "header": false,
+     "text": "0.70",
+     "text_pdf": "0.94 0.70 0.81"
+    },
+    {
+     "cell_id": "p13_t1_r4c2",
+     "row": 4,
+     "col": 2,
+     "header": false,
+     "text": "0.55",
+     "text_pdf": "0.59 0.55 0.46"
+    },
+    {
+     "cell_id": "p13_t1_r4c3",
+     "row": 4,
+     "col": 3,
+     "header": false,
+     "text": "0.58",
+     "text_pdf": "0.84 0.58 0.54"
+    },
+    {
+     "cell_id": "p13_t1_r5c0",
+     "row": 5,
+     "col": 0,
+     "header": false,
+     "text": "Client 1 (Tech Support)",
+     "text_pdf": "Client 1 (Tech Support)"
+    },
+    {
+     "cell_id": "p13_t1_r5c1",
+     "row": 5,
+     "col": 1,
+     "header": false,
+     "text": "0.81",
+     "text_pdf": "0.70 0.81"
+    },
+    {
+     "cell_id": "p13_t1_r5c2",
+     "row": 5,
+     "col": 2,
+     "header": false,
+     "text": "0.46",
+     "text_pdf": "0.55 0.46"
+    },
+    {
+     "cell_id": "p13_t1_r5c3",
+     "row": 5,
+     "col": 3,
+     "header": false,
+     "text": "0.54",
+     "text_pdf": "0.58 0.54"
+    }
+   ]
+  }
+ ]
+}

@@ -9,9 +9,11 @@ from core.export import export_csv
 from core.extract import Extractor
 from core.extract import _Document
 from core.llm import LLMClient, LLMError
+from core.models import DomainModels
 from core.pipeline import process_article
 from core.store import Store
 from core.solar_records import table_record_value
+from core.result_records import refine_results
 from eval.score_extraction import label_key
 
 from .test_role3_extract import answers, decision, document, mock_client
@@ -213,3 +215,25 @@ def test_sample_code_matches_the_same_variant_with_a_longer_description():
     assert label_key("B4") == label_key("B4 (RFMS 1100 nm / PED 100 nm)")
     assert label_key("B4 — bilayer") != label_key("B3 (RFMS 1000 nm / PED 200 nm)")
     assert label_key("0.01 M NiCl2") != label_key("0.01 M SrCl2")
+
+
+def test_solar_prefers_device_cell_to_identical_abstract_result():
+    models = DomainModels("solar")
+    doc = _Document({"blocks": [
+        {"block_id": "abstract", "kind": "text", "page": 1, "section": "Abstract"},
+        {"block_id": "table", "kind": "table", "page": 2, "cells": [{"cell_id": "cell", "row": 2, "col": 3}]},
+    ]})
+
+    def result(key, metric, value, source, measurement="M"):
+        return models.validate_record("Result", {"publication_id": "D", "result_id": key, "metric_name": metric,
+            "raw_value": value, "device_id": "D1", "measurement_id": measurement, "result_origin": "primary",
+            "aggregation": "champion", "provenance": {"source_block_ids": [source]}})
+
+    rows = [result("A", "PCE", "22.4", "abstract"), result("T", "PCE", "22.40", "cell"),
+            result("other", "PCE", "22.4", "cell", "M2"), result("conflict", "PCE", "22.5", "abstract"),
+            result("wavelength", "λmax", "388", "cell"), result("orbital", "HOMO", "−5.13", "cell"),
+            result("gap", "Eg", "2.94", "cell")]
+    kept, dropped = refine_results(rows, "solar", doc)
+    assert [r.result_id for r in kept] == ["T", "other", "conflict"]
+    assert dropped == {"A": "abstract_or_duplicate_with_table_source", "wavelength": "material_property",
+                       "orbital": "material_property", "gap": "material_property"}

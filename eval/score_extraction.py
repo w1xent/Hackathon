@@ -672,17 +672,16 @@ RAG_FIELDS = ("metric_name", "metric_group", "metric_variant", "metric_direction
               "source_figure", "extraction_status", "sample_size", "baseline_value")
 
 
-def rag_metric(value):
+def rag_metric(value, context=None):
+    from core.rules import resolved_metric_base
     value = re.sub(r"@\s*\d+\s*$", "", clean(value))
-    key = token(value)
-    return {"f1score": "f1", "meanreciprocalrank": "mrr", "normalizeddiscountedcumulativegain": "ndcg",
-            "latencyms": "latency"}.get(key, key)
+    return token(resolved_metric_base(value, "rag", context) or value)
 
 
-def rag_fields(row):
+def rag_fields(row, context=None):
     values = {field: token(row.get(field)) for field in RAG_FIELDS}
     evidence = row.get("provenance") or {}
-    values["metric_name"] = rag_metric(row.get("metric_name"))
+    values["metric_name"] = rag_metric(row.get("metric_name"), context)
     cutoff = re.search(r"@\s*(\d+)\s*$", clean(row.get("metric_name")))
     values["metric_k"] = number(row.get("metric_k")) if clean(row.get("metric_k")) else (
         number(cutoff[1]) if cutoff else None
@@ -757,8 +756,12 @@ def score_rag(predictions, gold, grounding=(), documents=(), *, closed_gold=Fals
     id_counts = Counter(row["result_id"] for row in pred.values())
     left = {key: actual.index(entity, key) for key, (entity, _) in RAG_LINKS.items()}
     right = {key: expected.index(entity, key) for key, (entity, _) in RAG_LINKS.items()}
-    pred_fields = {key: rag_fields(row) for key, row in pred.items()}
-    gold_fields = {key: rag_fields(row) for key, row in ref.items()}
+    def metric_context(row, links):
+        task = links["task_id"].get((row["publication_id"], row.get("task_id")), {})
+        return {**((row.get("provenance") or {}).get("validation") or {}),
+                "task_type": task.get("task_type"), "metric_variant": row.get("metric_variant")}
+    pred_fields = {key: rag_fields(row, metric_context(row, left)) for key, row in pred.items()}
+    gold_fields = {key: rag_fields(row, metric_context(row, right)) for key, row in ref.items()}
     key_fields = ("metric_name", "result_origin", "metric_k")
     buckets, topic_buckets = defaultdict(list), defaultdict(list)
     topic_cells = rag_topic_cells(documents)

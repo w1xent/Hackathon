@@ -41,6 +41,9 @@ class _StrictModel(BaseModel):
 
 
 class ValidationEvidence(_StrictModel):
+    metric_canonical: str | None = None
+    metric_definition_kind: Literal["text", "header"] | None = None
+    metric_definition_text: str | None = None
     tokenizer: str | None = None
     query_set_id: str | None = None
     relevance_definition: str | None = None

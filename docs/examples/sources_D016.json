@@ -1,0 +1,381 @@
+{
+ "publication_id": "D016",
+ "pdf": "data/packs/rag/dev/D016.pdf",
+ "parse_text_version": 8,
+ "how_to_read": {
+  "caption_ids": "подписи таблицы/рисунка; у таблицы I первая — «TABLE I», вторая — строка-заголовок (title_ids)",
+  "mention_ids": "абзацы со ссылкой на метку; у рисунка 6 числа 29/99/65 напечатаны только там",
+  "chart_numbers": "числа слоя PDF внутри рисунка с bbox; axis=true — подпись шкалы, не значение",
+  "chart_unstructured": "связь числа со столбцом/группой/легендой не восстановлена — значение с такого рисунка только visual_only или needs_review"
+ },
+ "blocks": {
+  "p5_t1": {
+   "kind": "table",
+   "page": 5,
+   "label": "TABLE I",
+   "bbox": [
+    315.89,
+    77.54,
+    558.37,
+    313.27
+   ],
+   "caption_ids": [
+    "p5_c1",
+    "p5_h4"
+   ],
+   "caption_link": "layout",
+   "title_ids": [
+    "p5_h4"
+   ],
+   "mention_ids": [
+    "p5_x8"
+   ],
+   "flags": [],
+   "captions": {
+    "p5_c1": "TABLE I",
+    "p5_h4": "LABELS FOR TOPIC CLUSTERS"
+   },
+   "mentions": {
+    "p5_x8": "decomposition, post-processing refined and defined clusters for the topics, which are listed in Table I."
+   },
+   "header": [
+    [
+     "p5_t1_r0c0",
+     "#"
+    ],
+    [
+     "p5_t1_r0c1",
+     "Label"
+    ],
+    [
+     "p5_t1_r0c2",
+     "# Docs."
+    ],
+    [
+     "p5_t1_r0c3",
+     "Percent"
+    ]
+   ],
+   "row_1": [
+    [
+     "p5_t1_r1c0",
+     "0"
+    ],
+    [
+     "p5_t1_r1c1",
+     "Malware Behavioral Analysis"
+    ],
+    [
+     "p5_t1_r1c2",
+     "158"
+    ],
+    [
+     "p5_t1_r1c3",
+     "1.80"
+    ]
+   ]
+  },
+  "p6_f1": {
+   "kind": "picture",
+   "page": 6,
+   "label": "Fig. 6",
+   "bbox": [
+    48.28,
+    319.37,
+    300.53,
+    493.42
+   ],
+   "caption_ids": [
+    "p6_c1"
+   ],
+   "caption_link": "docling",
+   "title_ids": null,
+   "mention_ids": [
+    "p6_x2"
+   ],
+   "flags": null,
+   "captions": {
+    "p6_c1": "Fig. 6. Keyword ’cybercrime’ graph search. A single keyword (green), along with linked documents (light blue) are returned. The documents also link affiliated institutions (yellow), and the country of the institutions (red)."
+   },
+   "mentions": {
+    "p6_x2": "all this can answer the question, “which countries have published papers that mention cybercrime?” The question’s retrieved nodes in Figure 6 has 29 countries in red, 99 affiliated institutions in yellow, and 65 published documents in blue."
+   }
+  },
+  "p6_f2": {
+   "kind": "picture",
+   "page": 6,
+   "label": "Fig. 7",
+   "bbox": [
+    316.7,
+    292.62,
+    545.44,
+    444.44
+   ],
+   "caption_ids": [
+    "p6_c2"
+   ],
+   "caption_link": "docling",
+   "title_ids": null,
+   "mention_ids": null,
+   "flags": [
+    "chart_unstructured"
+   ],
+   "captions": {
+    "p6_c2": "Fig. 7. Two question types, document and topic, showing LLM percent attempts and correct with SMART-SLIC RAG and without RAG."
+   },
+   "mentions": {},
+   "chart_numbers": [
+    {
+     "text": "0",
+     "bbox": [
+      336.49,
+      416.96,
+      340.92,
+      428.79
+     ],
+     "axis": true
+    },
+    {
+     "text": "20",
+     "bbox": [
+      332.05,
+      394.87,
+      340.92,
+      406.7
+     ],
+     "axis": true
+    },
+    {
+     "text": "40",
+     "bbox": [
+      332.05,
+      372.77,
+      340.92,
+      384.6
+     ],
+     "axis": true
+    },
+    {
+     "text": "60",
+     "bbox": [
+      332.05,
+      350.68,
+      340.92,
+      362.51
+     ],
+     "axis": true
+    },
+    {
+     "text": "80",
+     "bbox": [
+      332.05,
+      328.59,
+      340.92,
+      340.41
+     ],
+     "axis": true
+    },
+    {
+     "text": "100",
+     "bbox": [
+      327.62,
+      306.49,
+      340.92,
+      318.32
+     ],
+     "axis": true
+    },
+    {
+     "text": "100.00",
+     "bbox": [
+      351.42,
+      304.9,
+      369.71,
+      313.77
+     ]
+    },
+    {
+     "text": "97.67",
+     "bbox": [
+      400.89,
+      307.48,
+      415.86,
+      316.35
+     ]
+    },
+    {
+     "text": "100.00",
+     "bbox": [
+      447.03,
+      304.9,
+      465.33,
+      313.77
+     ]
+    },
+    {
+     "text": "92.00",
+     "bbox": [
+      496.5,
+      313.74,
+      511.47,
+      322.61
+     ]
+    },
+    {
+     "text": "60.00",
+     "bbox": [
+      369.82,
+      349.09,
+      384.78,
+      357.96
+     ]
+    },
+    {
+     "text": "20.00",
+     "bbox": [
+      417.62,
+      393.28,
+      432.59,
+      402.15
+     ]
+    },
+    {
+     "text": "36.00",
+     "bbox": [
+      465.43,
+      375.6,
+      480.4,
+      384.47
+     ]
+    },
+    {
+     "text": "27.77",
+     "bbox": [
+      513.24,
+      384.69,
+      528.21,
+      393.56
+     ]
+    }
+   ]
+  }
+ },
+ "grounding_examples": [
+  {
+   "case": "Таблица I, строка 0, «# Docs.»",
+   "record": {
+    "source_page": "5",
+    "raw_value": "158",
+    "source_block_ids": "p5_t1_r1c2",
+    "source_table": "TABLE I"
+   },
+   "ground": {
+    "status": "verified",
+    "fragment": "Analysis 158",
+    "reasons": [],
+    "block_id": null,
+    "region_block_id": "p5_t1_r1c2",
+    "bbox_precision": "word",
+    "checker_ok": true
+   }
+  },
+  {
+   "case": "Таблица I, строка 0, «Percent»",
+   "record": {
+    "source_page": "5",
+    "raw_value": "1.80",
+    "source_block_ids": "p5_t1_r1c3",
+    "source_table": "TABLE I"
+   },
+   "ground": {
+    "status": "verified",
+    "fragment": "Analysis 158 1.80",
+    "reasons": [],
+    "block_id": null,
+    "region_block_id": "p5_t1_r1c3",
+    "bbox_precision": "word",
+    "checker_ok": true
+   }
+  },
+  {
+   "case": "Рисунок 6: счётчик стран в тексте",
+   "record": {
+    "source_page": "6",
+    "raw_value": "29",
+    "source_block_ids": "p6_x2",
+    "source_fragment": "29 countries in red"
+   },
+   "ground": {
+    "status": "verified",
+    "fragment": "29 countries in red",
+    "reasons": [],
+    "block_id": null,
+    "region_block_id": "p6_x2",
+    "bbox_precision": "word",
+    "checker_ok": true
+   }
+  },
+  {
+   "case": "Рисунок 6: счётчик документов в тексте",
+   "record": {
+    "source_page": "6",
+    "raw_value": "65",
+    "source_block_ids": "p6_x2",
+    "source_fragment": "65 published documents in blue"
+   },
+   "ground": {
+    "status": "verified",
+    "fragment": "65 published documents in blue",
+    "reasons": [],
+    "block_id": null,
+    "region_block_id": "p6_x2",
+    "bbox_precision": "word",
+    "checker_ok": true
+   }
+  },
+  {
+   "case": "Рисунок 7: столбец 92.00",
+   "record": {
+    "source_page": "6",
+    "raw_value": "92.00",
+    "source_block_ids": "p6_f2",
+    "source_figure": "Fig. 7",
+    "source_fragment": "Fig. 7"
+   },
+   "ground": {
+    "status": "visual_only",
+    "fragment": "Fig. 7",
+    "reasons": [
+     "figure_visual_only"
+    ],
+    "block_id": null,
+    "region_block_id": "p6_f2",
+    "bbox_precision": "word",
+    "checker_ok": true
+   },
+   "note": "как в core/extract.py (_ground_figure): цитата — метка рисунка; без неё needs_review (fragment_empty)"
+  },
+  {
+   "case": "Рисунок 7: столбец 27.77",
+   "record": {
+    "source_page": "6",
+    "raw_value": "27.77",
+    "source_block_ids": "p6_f2",
+    "source_figure": "Fig. 7",
+    "source_fragment": "Fig. 7"
+   },
+   "ground": {
+    "status": "visual_only",
+    "fragment": "Fig. 7",
+    "reasons": [
+     "figure_visual_only"
+    ],
+    "block_id": null,
+    "region_block_id": "p6_f2",
+    "bbox_precision": "word",
+    "checker_ok": true
+   },
+   "note": "как в core/extract.py (_ground_figure): цитата — метка рисунка; без неё needs_review (fragment_empty)"
+  }
+ ]
+}

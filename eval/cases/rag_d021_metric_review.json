@@ -1,0 +1,136 @@
+{
+  "pdf_sha256": "3968b5e6c80ec3a90fbd54360bf9a329034b3fe2278b87e7a73a167ce31645f9",
+  "definition_page": 12,
+  "table_page": 13,
+  "note": "Manual visual review: section 5.1 defines accuracy as correct predictions / total samples; Table 2 caption says measured by accuracy. Only metric meaning/scale annotated. Dataset links and Grounder status unchanged.",
+  "evidence": {
+    "metric_canonical": "Accuracy",
+    "metric_definition_kind": "text",
+    "metric_definition_text": "accuracy metric (number of correct predictions / total number of samples)",
+    "scale": "fraction",
+    "scale_evidence_kind": "text",
+    "scale_evidence_text": "number of correct predictions / total number of samples"
+  },
+  "records": [
+    {
+      "result_id": "result_a434743bd3fefbd5890f1ed8",
+      "metric_name": "Evaluation score",
+      "raw_value": "0.96",
+      "raw_unit": "score",
+      "source_page": 13,
+      "source_table": "p13_t1"
+    },
+    {
+      "result_id": "result_5dbf0b5bc6a03c76f10a1eb2",
+      "metric_name": "Evaluation score",
+      "raw_value": "0.65",
+      "raw_unit": "score",
+      "source_page": 13,
+      "source_table": "p13_t1"
+    },
+    {
+      "result_id": "result_66dc49ef36696e61bfc826c1",
+      "metric_name": "Evaluation score",
+      "raw_value": "0.96",
+      "raw_unit": "score",
+      "source_page": 13,
+      "source_table": "p13_t1"
+    },
+    {
+      "result_id": "result_513558643f3f25d08d9d9852",
+      "metric_name": "Evaluation score",
+      "raw_value": "0.94",
+      "raw_unit": "score",
+      "source_page": 13,
+      "source_table": "p13_t1"
+    },
+    {
+      "result_id": "result_d00f2de31ff2ca58a5b581f1",
+      "metric_name": "Evaluation score",
+      "raw_value": "0.78",
+      "raw_unit": "score",
+      "source_page": 13,
+      "source_table": "p13_t1"
+    },
+    {
+      "result_id": "result_0299b2f26f0120eaebe8f68e",
+      "metric_name": "Evaluation score",
+      "raw_value": "0.93",
+      "raw_unit": "score",
+      "source_page": 13,
+      "source_table": "p13_t1"
+    },
+    {
+      "result_id": "result_ff4863b9284be950cc3d609c",
+      "metric_name": "Evaluation score",
+      "raw_value": "0.94",
+      "raw_unit": "score",
+      "source_page": 13,
+      "source_table": "p13_t1"
+    },
+    {
+      "result_id": "result_83828922f6bf606390e42ef9",
+      "metric_name": "Evaluation score",
+      "raw_value": "0.59",
+      "raw_unit": "score",
+      "source_page": 13,
+      "source_table": "p13_t1"
+    },
+    {
+      "result_id": "result_642c684283ac19a024497f17",
+      "metric_name": "Evaluation score",
+      "raw_value": "0.84",
+      "raw_unit": "score",
+      "source_page": 13,
+      "source_table": "p13_t1"
+    },
+    {
+      "result_id": "result_019924e179e880f6eacc128c",
+      "metric_name": "Evaluation score",
+      "raw_value": "0.70",
+      "raw_unit": "score",
+      "source_page": 13,
+      "source_table": "p13_t1"
+    },
+    {
+      "result_id": "result_ce558929ce21213fcb268e82",
+      "metric_name": "Evaluation score",
+      "raw_value": "0.55",
+      "raw_unit": "score",
+      "source_page": 13,
+      "source_table": "p13_t1"
+    },
+    {
+      "result_id": "result_a1bdbd3a7f0703f7265974c4",
+      "metric_name": "Evaluation score",
+      "raw_value": "0.58",
+      "raw_unit": "score",
+      "source_page": 13,
+      "source_table": "p13_t1"
+    },
+    {
+      "result_id": "result_3de16460e05153399f1d0b22",
+      "metric_name": "Evaluation score",
+      "raw_value": "0.81",
+      "raw_unit": "score",
+      "source_page": 13,
+      "source_table": "p13_t1"
+    },
+    {
+      "result_id": "result_6679817f20ad06b54b232987",
+      "metric_name": "Evaluation score",
+      "raw_value": "0.46",
+      "raw_unit": "score",
+      "source_page": 13,
+      "source_table": "p13_t1"
+    },
+    {
+      "result_id": "result_5ad038f3548ecf33a6926954",
+      "metric_name": "Evaluation score",
+      "raw_value": "0.54",
+      "raw_unit": "score",
+      "source_page": 13,
+      "source_table": "p13_t1"
+    }
+  ]
+}

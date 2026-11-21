@@ -114,6 +114,9 @@ def main():
     if args.max_requests < 0 or (args.max_output_tokens is not None and args.max_output_tokens <= 0):
         parser.error("Use a nonnegative request budget and a positive output token limit")
     docs = [json.loads(path.read_bytes()) for path in args.parsed]
+    from core.charts import enrich as read_charts
+    for doc in docs:
+        read_charts(doc, domain=args.domain)
     ids = [doc["publication_id"] for doc in docs]
     if len(set(ids)) != len(ids) or any(not isinstance(pid, str) or not pid.isascii()
                                       or not pid.replace("-", "").replace("_", "").isalnum() for pid in ids):
