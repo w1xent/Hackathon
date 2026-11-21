@@ -82,6 +82,13 @@ class CorpusAccessTest(unittest.TestCase):
             options = store.result_filter_options("rag", self.corpus.pdf_dir, publication_id="D001")
             self.assertEqual(set(options), {"metric_name", "metric_k", "dataset_id", "config_id"})
 
+    def test_pdf_source_uses_resolved_directory_of_a_demo_corpus(self):
+        with Store(self.db) as store:
+            path = self.insert(store, self.corpus, "D001", "Example")
+            aliased = Corpus(self.db, self.other.pdf_dir / ".." / "solar")
+            card = store.get_card("solar", "D001", "R1", pdf_dir=aliased.pdf_dir)
+            self.assertEqual(aliased.pdf_for(card["pdf_path"], card["pdf_sha256"]), path.resolve())
+
 
 class PdfDisplayTest(unittest.TestCase):
     def test_display_bounds_follow_size_and_clip_to_page(self):

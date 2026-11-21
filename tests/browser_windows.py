@@ -66,6 +66,7 @@ def check_solar(page: Page) -> None:
 
 
 def check_rag(page: Page) -> None:
+    page.get_by_role("button", name=re.compile("Открыть демо")).click()
     page.get_by_role("button", name="RAG", exact=True).click()
     page.locator(".st-key-navlink_compare button").click()
     left = page.locator(".st-key-match_left").get_by_role("combobox")
@@ -132,18 +133,25 @@ def main() -> None:
                     route.continue_() if route.request.url.startswith(url + "/") else route.abort()
                 ))
                 context.tracing.start(screenshots=True, snapshots=True)
-                page = context.new_page()
+                failures = []
                 try:
-                    page.goto(url)
-                    expect(page).to_have_title("SciExtract")
                     for check in (check_solar, check_rag, check_pdf_upload):
-                        check(page)
-                        expect(page.get_by_test_id("stException")).to_have_count(0)
-                        print(f"{check.__name__}: OK", flush=True)
-                except Exception:
-                    page.screenshot(path=output / "failure.png", full_page=True)
-                    context.tracing.stop(path=output / "trace.zip")
-                    raise
+                        page = context.new_page()
+                        try:
+                            page.goto(url)
+                            expect(page).to_have_title("SciExtract")
+                            check(page)
+                            expect(page.get_by_test_id("stException")).to_have_count(0)
+                            print(f"{check.__name__}: OK", flush=True)
+                        except Exception as error:
+                            error.add_note(check.__name__)
+                            failures.append(error)
+                            page.screenshot(path=output / f"{check.__name__}.png", full_page=True)
+                        finally:
+                            page.close()
+                    if failures:
+                        context.tracing.stop(path=output / "trace.zip")
+                        raise ExceptionGroup("SciExtract browser checks failed", failures)
                 finally:
                     browser.close()
         finally:
