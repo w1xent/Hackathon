@@ -101,7 +101,7 @@ def test_role1_records_partial_as_failed_and_refuses_export(tmp_path, monkeypatc
     with Store(tmp_path / "test.sqlite") as store:
         result = process_article(Article("solar", pdf), stages, store)
         assert result.status == "failed" and result.stage == "extract"
-        assert "unprocessed_blocks" in result.message
+        assert result.incomplete and result.processing["unprocessed_blocks"]
         assert store.attempts("solar", tmp_path)["DUMMY"]["status"] == "failed"
         with pytest.raises(ValueError, match="Missing or failed"):
             export_csv(store, "solar", tmp_path, [pdf], tmp_path / "out")
@@ -190,6 +190,16 @@ def test_record_value_requires_physical_match_and_caption_on_continued_table():
     assert table_record_value(row, _Document({"blocks": [table]})) is None
     assert table_record_value({**row, "raw_value": "48.8 ± 3.5 (43.2)"},
                               _Document({"blocks": [caption, table]})) is None
+
+    parsed = document()
+    parsed["blocks"].extend([caption, table])
+    fixture = answers()
+    fixture["results"]["Result"] = [{**row, "result_id": "FF", "metric_name": "FF", "raw_unit": "%",
+                                     "device_id": "DV1", "measurement_id": "MS1"}]
+    extraction = Extractor("solar").extract(parsed, decision(), mock_client(fixture, []))
+    values = {row.aggregation: row.raw_value for row in extraction.records["Result"]}
+    assert values["champion"] == "42.2"
+    assert "mean" in values and not extraction.incomplete
 
 
 def test_sample_code_matches_the_same_variant_with_a_longer_description():

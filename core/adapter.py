@@ -217,7 +217,7 @@ def _configuration_issues(document, records):
 
 
 def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"), max_part_requests=None,
-          client=None, reviews=None):
+          max_requests=None, client=None, reviews=None):
     """Build the production stages for a configured extraction domain."""
     from core.extract import Extractor
     from core.filter import load_filter, resolve_review
@@ -234,7 +234,7 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
     reviews = reviews or {}
     extractor = Extractor(domain, cache_dir=cache_dir / "extract" / domain, cache_namespace=f"cli-{provider}")
     if client is None:
-        client = create_client(provider)
+        client = create_client(provider, offline=True) if max_requests == 0 else create_client(provider)
     config = DOMAINS_DIR / domain
     versions = sha256()
     files = [*config.glob("*.yaml"), *config.glob("prompts/*.md")]

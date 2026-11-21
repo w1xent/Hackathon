@@ -125,6 +125,20 @@ def test_rag_only_consolidates_unambiguous_table_wide_copies():
                  [literal, observation("also-cell", "Topic A", ("r1c2",)), copy]):
         assert without_topic_table_copies(rows, document) == (rows, {})
 
+    def transport(_model, _messages, schema, _options):
+        candidates = {entity: [] for entity in schema["properties"]}
+        if "Publication" in candidates:
+            candidates["Publication"] = [{"provenance": {"source_block_ids": ["p1_x1"]}}]
+        if "Result" in candidates:
+            candidates["Result"] = [row.model_dump(exclude_unset=True) for row in (literal, copy)]
+        return json.dumps(candidates)
+
+    parsed = {**RAG_PAPER, "blocks": [*RAG_PAPER["blocks"], table]}
+    result = Extractor("rag").extract(parsed, load_filter("rag").classify(parsed), LLMClient("mock", transport))
+    assert [row.result_id for row in result.records["Result"]] == ["cell"]
+    assert any(note.code == "table_copy" and note.record_id == "copy" for note in result.refinements)
+    assert not result.incomplete
+
 
 def test_oversized_table_keeps_headers_and_original_cell_ids():
     cells = [{"row": i, "col": 0, "cell_id": f"t_r{i}", "text": "words " * 18} for i in range(5)]
