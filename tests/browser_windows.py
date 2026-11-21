@@ -216,7 +216,6 @@ def check_portable_upload(page, mock, user_dir):
     submit_pdf(page, "Обработать PDF")
     expect(page.get_by_text("Записей для ручной сверки источника: 1.", exact=False)).to_be_visible(timeout=300000)
     successful_upload(page)
-    select_first_row(page)
     expect(page.get_by_text("Нужна ручная сверка", exact=True)).to_be_visible()
     page.get_by_role("button", name="Открыть PDF").click()
     expect(page.get_by_role("img", name="Страница 1 PDF")).to_be_visible()
@@ -282,8 +281,8 @@ def verify_browser(executable, directory, output):
                 failures = []
                 try:
                     for name, check in (
-                        ("portable_upload", lambda page: check_portable_upload(page, mock, profile)),
                         ("solar_demo", check_solar), ("rag_demo", check_rag),
+                        ("portable_upload", lambda page: check_portable_upload(page, mock, profile)),
                     ):
                         page = context.new_page()
                         page.on("pageerror", lambda error: print(f"Browser error: {error}", flush=True))
