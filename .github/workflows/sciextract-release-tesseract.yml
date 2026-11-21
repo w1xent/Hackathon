@@ -1,0 +1,68 @@
+name: SciExtract release Tesseract check
+
+on:
+  push:
+    branches: [role5/tesseract-check]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Download the published Windows ZIP
+        uses: actions/download-artifact@v4
+        with:
+          name: SciExtract-Windows
+          run-id: 44933005340
+          github-token: ${{ github.token }}
+          path: release
+      - name: Install Tesseract with English support
+        shell: pwsh
+        run: |
+          choco install tesseract -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify detection and a citation on a scan with the bundled engine
+        shell: pwsh
+        run: |
+          $zip = (Resolve-Path release/SciExtract-Windows.zip).Path
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne '849536294ac3e6b8b2030c9b84b7c8c7db03d0108ec083691acb7ec66344f788') {
+            throw "Unexpected distribution SHA-256 $hash"
+          }
+          $work = Join-Path $env:RUNNER_TEMP 'SciExtract published ZIP'
+          [IO.Compression.ZipFile]::ExtractToDirectory($zip, $work)
+          $env:VINITI_TESSERACT_CACHE = Join-Path $env:RUNNER_TEMP 'tesseract-release-check'
+          $env:PATH = "$env:SystemRoot\System32"
+          Remove-Item Env:TESSERACT_CMD -ErrorAction SilentlyContinue
+          $script = @'
+          from pathlib import Path
+          import os
+          import subprocess
+          import tempfile
+          import pymupdf
+          from core import tesseract
+
+          detected = tesseract.executable()
+          assert detected and tesseract.available(), "Tesseract was not autodetected"
+          version = tesseract.version()
+          assert version and version.lower().startswith("tesseract"), version
+          langs = subprocess.check_output([detected, "--list-langs"], text=True)
+          assert "eng" in langs.splitlines(), langs
+          print(f"PASS native Tesseract detection: {detected} ({version})")
+          with tempfile.TemporaryDirectory() as folder:
+              pdf = Path(folder) / "scan.pdf"
+              with pymupdf.open() as original, pymupdf.open() as scan:
+                  original.new_page().insert_text((45, 75), "Verified citation from a raster PDF", fontsize=23)
+                  page = scan.new_page()
+                  page.insert_image(page.rect, pixmap=original[0].get_pixmap(dpi=200))
+                  assert not page.get_text().strip()
+                  scan.save(pdf)
+              assert "verified citation" in (tesseract.page_text(pdf, 1) or "").lower()
+          print("PASS the published engine verified an English citation via Tesseract on a raster PDF")
+          '@
+          & (Join-Path $work 'engine/python/python.exe') -X utf8 -c $script
+          exit $LASTEXITCODE
