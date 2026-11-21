@@ -170,7 +170,7 @@ def render_workspace(domain, screen, corpus, store):
                 "Выбери папку, с которой запускалась обработка.")
     if screen == "records":
         if st.session_state.get("show_export"):
-            export_panel(store, domain, corpus, publications)
+            export_panel(store, domain, corpus, publications, attempts)
         results_view(store, domain, corpus, publications, attempts)
     elif screen == "issues":
         issues_view(corpus_issues(store, domain, corpus, publications),

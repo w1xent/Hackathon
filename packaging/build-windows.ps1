@@ -15,6 +15,7 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw "PyInstaller exited with code $LASTEXITCODE."
     }
+    & "$PSScriptRoot/bundle-engine.ps1" -Python $Python -Destination (Join-Path $root 'dist/SciExtract')
     & (Join-Path $root 'dist/SciExtract/SciExtract.exe') --check
     if ($LASTEXITCODE -ne 0) {
         throw "The built application could not start. Exit code: $LASTEXITCODE."

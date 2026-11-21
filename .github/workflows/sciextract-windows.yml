@@ -2,7 +2,7 @@ name: SciExtract Windows
 
 on:
   push:
-    branches: [alexander-branch, branch1]
+    branches: [alexander-branch, branch1, role5/windows-engine]
     paths:
       - .github/workflows/sciextract-windows.yml
       - .streamlit/config.toml
@@ -15,6 +15,9 @@ on:
       - tests/test_desktop.py
       - tests/test_ui_*.py
       - tests/browser_windows.py
+      - tests/portable_windows.py
+      - pyproject.toml
+      - constraints.txt
   workflow_dispatch:
 
 permissions:
@@ -23,7 +26,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -37,21 +40,44 @@ jobs:
         run: ./packaging/build-windows.ps1
       - name: Install browser test dependencies
         run: |
-          python -m pip install "playwright>=1.51,<2"
+          python -m pip install "playwright>=1.51,<2" "trustme>=1,<2"
           python -m playwright install chromium
       - name: Verify packaged app in Chromium
         run: python -m tests.browser_windows dist/SciExtract/SciExtract.exe
+      - name: Create portable ZIP and record SHA-256
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/portable-check | Out-Null
+          $zip = Join-Path (Resolve-Path dist).Path 'SciExtract-Windows.zip'
+          [IO.Compression.ZipFile]::CreateFromDirectory(
+            (Resolve-Path dist/SciExtract).Path, $zip, [IO.Compression.CompressionLevel]::Fastest, $false)
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  SciExtract-Windows.zip" | Set-Content dist/SciExtract-Windows.sha256 -Encoding ascii
+          "Commit $env:GITHUB_SHA" | Set-Content build/portable-check/acceptance.log -Encoding utf8
+          "SHA-256 $hash" | Add-Content build/portable-check/acceptance.log
+      - name: Verify uploaded PDF end to end from the release ZIP
+        shell: pwsh
+        run: |
+          $env:PYTHONIOENCODING = 'utf-8'
+          python -m tests.portable_windows dist/SciExtract-Windows.zip 2>&1 |
+            Tee-Object -FilePath build/portable-check/acceptance.log -Append
+          exit $LASTEXITCODE
       - name: Upload browser diagnostics
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: SciExtract-Browser-Diagnostics
-          path: build/browser-check/
+          path: |
+            build/browser-check/
+            build/portable-check/
           if-no-files-found: ignore
       - name: Upload Windows distribution
         uses: actions/upload-artifact@v4
         with:
           name: SciExtract-Windows
-          path: dist/SciExtract/
-          include-hidden-files: true
+          path: |
+            dist/SciExtract-Windows.zip
+            dist/SciExtract-Windows.sha256
+            build/portable-check/acceptance.log
+          compression-level: 0
           if-no-files-found: error

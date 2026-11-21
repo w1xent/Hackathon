@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pymupdf
 
 from app.ingest import UploadEngine, UploadOutcome, UploadQueue, configured_engine, recorded_outcome, upload_id
-from core.contracts import Decision, Document, Page, Record, Review
+from core.contracts import Decision, Document, Page, Record, Review, Source
 from core.pipeline import Stages
 from core.store import Store
 
@@ -38,7 +38,8 @@ def fixture_stages(domain, directory):
 
     def extract(document, decision):
         return (Record("results", "R01", {"metric_name": "PCE" if domain == "solar" else "Recall",
-                                         "extraction_status": "extracted"}),)
+                                         "extraction_status": "extracted"},
+                       (Source(1, "Synthetic publication", method="native", checker_ok=True, status="verified"),)),)
 
     return Stages("offline-upload-test", parse, screen, extract,
                   lambda _doc, records: Review(records),
@@ -77,8 +78,10 @@ class UploadQueueTest(unittest.TestCase):
                                 (b"manual", UploadOutcome("needs_review", "screen"))):
             data = pdf_bytes(suffix)
             job = self.queue.submit("solar", "same-name.pdf", data)
-            self.assertEqual(job.future.result(timeout=15), outcome)
-            self.assertEqual(recorded_outcome(corpus, "solar", upload_id(data)), outcome)
+            result = job.future.result(timeout=15)
+            self.assertEqual((result.status, result.stage), (outcome.status, outcome.stage))
+            self.assertTrue(result.message)
+            self.assertEqual(recorded_outcome(corpus, "solar", upload_id(data)), result)
         with Store(corpus.db) as store:
             self.assertEqual(store.list_publications("solar", corpus.pdf_dir), [])
 

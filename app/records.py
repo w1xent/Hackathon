@@ -4,7 +4,7 @@ from hashlib import sha256
 import streamlit as st
 
 from app.data_access import Corpus, publication_labels
-from app.ingest import STAGE_LABELS
+from app.ingest import ERROR_LABELS, EXTRACTION_STAGES, STAGE_LABELS, outcome_from_status
 from app.pdf_view import open_pdf, render_page
 from app.presentation import (
     ATTEMPT, EXTRACTION, ISSUE, METHOD, NORMALIZATION, SOURCE, empty, facts,
@@ -194,7 +194,8 @@ def publications_view(store: Store, domain: str, corpus: Corpus, publications, a
             return
         event = st.dataframe(
             [{"ID": pid, "Публикация": by_id.get(pid, {}).get("fields", {}).get("title") or pid,
-              "Обработка": status_text(ATTEMPT, attempts.get(pid, {}).get("status")),
+              "Обработка": ("Неполный прогон" if attempts.get(pid, {}).get("incomplete")
+                            else status_text(ATTEMPT, attempts.get(pid, {}).get("status"))),
               "Отбор": scope_label(by_id.get(pid, {}).get("fields", {}).get("in_scope"))} for pid in ids],
             hide_index=True, row_height=45, on_select="rerun", selection_mode="single-row",
             key="publications_" + key_for(domain, corpus, ids),
@@ -213,9 +214,15 @@ def publications_view(store: Store, domain: str, corpus: Corpus, publications, a
                ("Авторы", fields.get("authors")), ("Отбор", scope_label(fields.get("in_scope")))])
         attempt = attempts.get(pid, {})
         if attempt:
-            st.html(status_chip(ATTEMPT, attempt["status"]))
-        if attempt.get("status") != "ok" and attempt.get("stage") in STAGE_LABELS:
-            facts([("Этап", STAGE_LABELS[attempt["stage"]])])
+            outcome = outcome_from_status(attempt)
+            if outcome.status == "incomplete":
+                st.warning("Неполный прогон")
+            else:
+                st.html(status_chip(ATTEMPT, outcome.status))
+            if outcome.status in {"failed", "incomplete"}:
+                facts([("Этап", STAGE_LABELS.get(outcome.stage)), ("Шаг", EXTRACTION_STAGES.get(outcome.step)),
+                       ("Часть", outcome.part)])
+                st.text(ERROR_LABELS.get(outcome.error_code) or outcome.error_code or outcome.message)
         review_reason = attempt.get("message") if attempt.get("status") == "needs_review" else None
         for message in filter(None, dict.fromkeys((fields.get("exclusion_reason"),
                                                    fields.get("review_reason"), review_reason))):

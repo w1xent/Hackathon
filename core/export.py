@@ -90,6 +90,20 @@ def _submission_issues(rows, publication_id, results, review):
             yield row
 
 
+def ready_publications(publications, attempts, pdfs):
+    ready = {}
+    pending = []
+    for path in pdfs:
+        pid = path.stem
+        record, attempt = publications.get(pid), attempts.get(pid, {})
+        if (record and record["pdf_path"] == str(path.resolve()) and attempt.get("status") == "ok"
+                and not attempt.get("incomplete")):
+            ready[pid] = record
+        else:
+            pending.append(pid)
+    return ready, pending
+
+
 def export_csv(store: Store, domain: str, pdf_dir: Path, pdfs: list[Path], output: Path, *, review=None):
     """Export current results and optionally collect RAG rows requiring source review."""
     expected = {path.stem: path for path in pdfs}
@@ -107,12 +121,8 @@ def export_csv(store: Store, domain: str, pdf_dir: Path, pdfs: list[Path], outpu
         with store.snapshot():
             publications = {p["publication_id"]: p for p in store.list_publications(domain, pdf_dir)}
             attempts = store.attempts(domain, pdf_dir)
-            ready = {
-                pid: publications[pid] for pid, path in expected.items()
-                if pid in publications and publications[pid]["pdf_path"] == str(path.resolve())
-                and pid in attempts and attempts[pid]["status"] == "ok"
-            }
-            if pending := expected.keys() - ready.keys():
+            ready, pending = ready_publications(publications, attempts, pdfs)
+            if pending:
                 raise ValueError(f"Missing or failed current results: {', '.join(sorted(pending))}")
             versions = {(p["mode"], p["pipeline_version"]) for p in ready.values()}
             if len(versions) != 1:
