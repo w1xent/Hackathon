@@ -3,7 +3,7 @@ name: SciExtract clean Windows acceptance
 on:
   push:
     branches: [release/sciextract-windows]
-    paths: [.github/workflows/sciextract-clean-windows.yml]
+    paths: [.github/workflows/sciextract-clean-windows.yml, tests/browser_windows.py]
   workflow_dispatch:
 
 permissions:

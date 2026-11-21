@@ -201,7 +201,14 @@ def check_portable_upload(page, mock, user_dir):
     expect(page.get_by_role("button", name="Сформировать ZIP")).to_be_disabled()
     expect(page.get_by_role("button", name="Скачать ZIP")).to_have_count(0)
     open_uploads(page)
-    select_option(page, page.get_by_role("combobox", name="PDF из корпуса загрузок"), r"^retry paper\.pdf")
+    picker = page.locator(".st-key-saved_pdf_solar")
+    saved = picker.get_by_role("combobox", name="PDF из корпуса загрузок")
+    retry_name = re.compile(r"^retry paper\.pdf · ")
+    expect(saved).to_be_visible()
+    if not retry_name.match(saved.input_value()):
+        picker.get_by_role("button", name="Open", exact=True).click()
+        page.get_by_role("option", name=retry_name).click()
+    expect(saved).to_have_value(retry_name)
     mock.fail_results = False
     before_retry = len(mock.calls)
     submit_pdf(page, "Повторить обработку")
