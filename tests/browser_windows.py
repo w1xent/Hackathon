@@ -130,7 +130,7 @@ def submit_pdf(page, label):
 def successful_upload(page):
     expect(page.get_by_text("Обработка завершена. Данные сохранены в SQLite.")).to_be_visible(timeout=300000)
     page.get_by_role("button", name="Открыть записи", exact=True).click()
-    expect(page.get_by_test_id("stDataFrame")).to_be_visible()
+    expect(page.get_by_role("button", name="Открыть PDF")).to_be_visible(timeout=20000)
 
 
 def check_csv(page, publication_id):
@@ -180,7 +180,6 @@ def check_portable_upload(page, mock, user_dir):
     assert 'KIE_API_KEY="synthetic-test-key"' in (user_dir / "SciExtract" / ".env").read_text(encoding="utf-8")
     submit_pdf(page, "Повторить обработку")
     successful_upload(page)
-    select_first_row(page)
     expect(page.get_by_text("Источник подтверждён", exact=True)).to_be_visible()
     expect(page.get_by_text("22.4%", exact=False).first).to_be_visible()
     page.get_by_role("button", name="Открыть PDF").click()
@@ -284,6 +283,7 @@ def verify_browser(executable, directory, output):
                 try:
                     for check in (check_solar, check_rag, lambda page: check_portable_upload(page, mock, profile)):
                         page = context.new_page()
+                        page.on("pageerror", lambda error: print(f"Browser error: {error}", flush=True))
                         try:
                             page.goto(url)
                             expect(page).to_have_title("SciExtract")

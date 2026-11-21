@@ -176,6 +176,8 @@ def results_view(store: Store, domain: str, corpus: Corpus, publications, attemp
             following.button("Далее", key="records_next", disabled=len(rows) <= PAGE_SIZE,
                              on_click=advance_page, args=(PAGE_SIZE,))
     with right, st.container(key="details"):
+        if st.session_state.result_key is None and len(keys) == 1:
+            st.session_state.result_key = keys[0]
         selected_key = st.session_state.result_key
         card = store.get_card(domain, *selected_key, pdf_dir=corpus.pdf_dir) if selected_key else None
         if card:
