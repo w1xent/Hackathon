@@ -246,3 +246,47 @@ def test_pipeline_exports_incomplete_article_only_in_tolerant_mode(tmp_path, mon
         if tolerant_mode:
             card = store.get_card("solar", "DUMMY", "R1")
             assert card["fields"].get("device_id") is None and card["fields"]["raw_value"] == "22.4"
+
+
+def test_single_pass_retry_respects_request_budget(tmp_path, tolerant):
+    calls = []
+    extractor = Extractor("solar", cache_dir=tmp_path)
+    result = extractor.extract(
+        document(), decision(),
+        _flaky_client(answers(), calls, PASS_NAMES[0], LLMError("service_unavailable", "503", status=503)),
+        max_requests=1, stop_on_llm_error=True,
+    )
+    assert calls == [PASS_NAMES[0]]
+    assert result.requests_used == 1 and result.incomplete
+
+
+def test_cli_resumes_tolerant_incomplete_attempt_and_stops_on_402(tmp_path, tolerant, monkeypatch):
+    from cli import main
+    from .test_core_integration import _stage_fixture_pdf
+
+    raw = document()
+    _stage_fixture_pdf(raw, tmp_path / "DUMMY.pdf", monkeypatch)
+    (tmp_path / "NEXT.pdf").touch()
+    calls = []
+    fixtures = answers()
+    fixtures["results"]["Result"][-1]["extraction_status"] = "present_not_extractable"
+    client = _flaky_client(fixtures, calls, PASS_NAMES[1], LLMError("billing_required", "402", status=402))
+    monkeypatch.setattr("core.llm.create_client", lambda *_args, **_kwargs: client)
+    db = tmp_path / "run.sqlite"
+    report = tmp_path / "report.jsonl"
+    run = ["run", "solar", str(tmp_path), "--provider", "kie", "--db", str(db),
+           "--cache-dir", str(tmp_path / "cache"), "--report", str(report)]
+    assert main(run) == 1
+    first = json.loads(report.read_text())
+    assert first["publication_id"] == "DUMMY" and first["incomplete"]
+    assert first["processing"]["request_log"][-1]["http_status"] == 402
+    assert calls == list(PASS_NAMES[:2])
+    export = ["export", "solar", str(tmp_path), str(tmp_path / "csv"), "--db", str(db), "--pdf", "DUMMY"]
+    assert main(export) == 1
+
+    calls.clear()
+    assert main([*run, "--failed-only"]) == 0
+    resumed = json.loads(report.read_text())
+    assert resumed["publication_id"] == "DUMMY" and not resumed["incomplete"]
+    assert calls == list(PASS_NAMES[1:])
+    assert main(export) == 0
