@@ -28,7 +28,7 @@ class ResultPartsTest(unittest.TestCase):
                 return json.dumps(base[stage])
             payload = json.loads(messages[-1]["content"])
             requests.append(payload)
-            if fail and len(requests) == 2:
+            if fail and len(requests) in {2, 3}:
                 raise LLMError("service_unavailable", "server error", status=503)
             block = payload["blocks"][0]
             first = {"result_id": "R1", "metric_name": "PCE", "raw_value": "22.4", "raw_unit": "%",
@@ -49,11 +49,14 @@ class ResultPartsTest(unittest.TestCase):
             partial = extractor.extract(parsed, decision(), client, max_part_requests=10)
             self.assertEqual(partial.passes["results"], "partial")
             self.assertEqual(partial.parts[1]["http_status"], 503)
-            self.assertTrue(all(part["status"] == "pending" for part in partial.parts[2:]))
+            self.assertEqual(partial.parts[1]["requests"], 2)
+            self.assertTrue(all(part["status"] == "completed" for part in partial.parts[2:]))
+            self.assertTrue(partial.incomplete)
             saved = partial.records["Result"][0].result_id
             archived = list(Path(folder).glob("*.part.json"))
-            self.assertEqual(len(archived), 1)
-            self.assertIn("raw_response", json.loads(archived[0].read_bytes()))
+            self.assertEqual(len(archived), len(partial.parts) - 1)
+            first_path = Path(folder) / f"{partial.parts[0]['key']}.part.json"
+            self.assertIn("raw_response", json.loads(first_path.read_bytes()))
             self.assertEqual(requests[0]["prior"]["Measurement"][0]["measurement_id"], "MS1")
             sent_table = next(b for call in requests for b in call["blocks"] if b["kind"] == "table")
             self.assertEqual(len(sent_table["cells"]), len(table["cells"]))
@@ -64,7 +67,8 @@ class ResultPartsTest(unittest.TestCase):
             resumed = extractor.extract(parsed, decision(), client, max_part_requests=10)
             self.assertEqual(resumed.passes["results"], "completed")
             self.assertTrue(resumed.parts[0]["cached"])
-            self.assertEqual(len(requests), len(resumed.parts) - 1)
+            self.assertEqual(len(requests), 1)
+            self.assertTrue(all(part["cached"] for index, part in enumerate(resumed.parts) if index != 1))
             self.assertEqual(resumed.records["Result"][0].result_id, saved)
             self.assertEqual(resumed.records["Result"][1].duplicate_of, saved)
             self.assertEqual(len(resumed.records["Result"]), 2 * len(resumed.parts))
@@ -74,10 +78,14 @@ class ResultPartsTest(unittest.TestCase):
             self.assertFalse(requests)
             self.assertTrue(all(part["cached"] for part in cached.parts))
 
-            invalid = json.loads(archived[0].read_bytes())
+            invalid = json.loads(first_path.read_bytes())
             invalid["raw_response"] = '{"Result":[{"aggregation":"typical"}]}'
-            archived[0].write_text(json.dumps(invalid), encoding="utf-8")
-            validation = extractor.extract(parsed, decision(), client, max_part_requests=10)
+            first_path.write_text(json.dumps(invalid), encoding="utf-8")
+            validation = extractor.extract(parsed, decision(), client, max_part_requests=0)
             self.assertEqual(requests, [])
             self.assertEqual(validation.parts[0]["error"], "invalid_cache")
             self.assertEqual(validation.parts[0]["issues"][0]["path"], ["Result", 0, "aggregation"])
+            self.assertTrue(all(part["cached"] for part in validation.parts[1:]))
+            repaired = extractor.extract(parsed, decision(), client, max_part_requests=1)
+            self.assertEqual(len(requests), 1)
+            self.assertFalse(repaired.incomplete)

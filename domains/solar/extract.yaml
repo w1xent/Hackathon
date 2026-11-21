@@ -25,7 +25,7 @@ passes:
     entities: [Publication, Material]
     sections: ['abstract', 'material|method|experimental', 'introduction']
     terms: ['\bdoi\b', 'perovskite|absorber|bandgap|cigs|cdte|kesterite|sb2se3|thin.film', 'abstract', 'dopant|doped|concentration|sample']
-    priority_table_terms: ['\b(?:sample|composition|concentration|stoichiometry)\b']
+    priority_table_terms: ['\b(?:sample|composition|concentration|stoichiometry|homo|bandgap)\b|λ\s*max|\behomo\b']
     table_boost: 12
     kinds: [title, section_header, text, paragraph, caption, table, list_item]
   - id: devices_layers

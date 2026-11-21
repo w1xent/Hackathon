@@ -2,11 +2,16 @@ import json
 
 import pytest
 
-from core.extract import Extractor, _Document
+from core.contracts import Article, Decision, Document, Review
+from core.export import export_csv
+from core.extract import ExtractionResult, Extractor, _Document
 from core.filter import load_filter, resolve_review
-from core.llm import LLMClient
+from core.llm import LLMClient, LLMError
 from core.models import DomainModels, Provenance
 from core.rag_records import without_topic_table_copies
+from core.result_records import refine_results
+from core.pipeline import Extraction, Stages, process_article
+from core.store import Store
 from eval.run_extraction import run_document
 from eval.score_extraction import score_rag
 
@@ -74,6 +79,82 @@ def test_review_requires_decision_and_valid_evidence():
         resolve_review(doc, result, in_scope=False, reason="Other", source_block_ids=["p1_x1"])
 
 
+@pytest.mark.parametrize("failure", ["invalid_json", "schema_validation", "billing_required", "authorization"])
+def test_middle_rag_part_failure_and_resume(tmp_path, monkeypatch, failure):
+    extractor = Extractor("rag", cache_dir=tmp_path / "cache")
+    spec, response, prompt = extractor.stages[-1]
+    blocks = [{"block_id": f"p1_x{i}", "page": 1, "kind": "text", "text_pdf": f"Recall is {i}%"}
+              for i in range(1, 4)]
+    parsed = {**RAG_PAPER, "blocks": blocks}
+    document = _Document(parsed)
+    monkeypatch.setattr(extractor, "_part_requests", lambda *args: ([[b] for b in blocks], []))
+    requests = []
+    failing = True
+
+    def transport(_model, messages, _schema, _options):
+        source = json.loads(messages[-1]["content"])["blocks"][0]["block_id"]
+        requests.append(source)
+        value = source[-1]
+        if failing and value == "2":
+            if failure == "invalid_json":
+                return '{"Result":['
+            if failure == "schema_validation":
+                return '{"Result":[{"metric_value":"wrong type"}]}'
+            raise LLMError(failure, "Gateway rejected the request", status=402 if failure == "billing_required" else 401)
+        return json.dumps({"Result": [{"metric_name": "Recall", "raw_value": value, "result_origin": "primary",
+                                      "provenance": {"source_block_ids": [source], "source_page": 1}}]})
+
+    llm = LLMClient("mock", transport)
+
+    def extract():
+        result = ExtractionResult("rag", "D999", "completed", links_valid=True)
+        extractor._extract_parts(parsed, document, spec, response, prompt, {"prior": {}}, result, llm, None, 3)
+        return result
+
+    partial = extract()
+    stopped = failure in {"billing_required", "authorization"}
+    assert requests == ["p1_x1", "p1_x2"] + ([] if stopped else ["p1_x3"])
+    assert partial.parts[1]["error"] == failure and partial.parts[1]["source_ids"] == ["p1_x2"]
+    assert partial.incomplete and "p1_x2" in partial.unprocessed_blocks["results"]
+    pdf = tmp_path / "D999.pdf"
+    pdf.touch()
+    article = Article("rag", pdf)
+    stages = Stages("fixture", lambda item: Document(item, (), ()), lambda _doc: Decision(True),
+                    lambda *_: Extraction(Review(()), partial.processing(["results"])), None, None, None)
+    with Store(tmp_path / "db.sqlite") as store:
+        outcome = process_article(article, stages, store)
+        assert outcome.incomplete and outcome.stage == "extract"
+        with pytest.raises(ValueError, match="Missing or failed"):
+            export_csv(store, "rag", tmp_path, [pdf], tmp_path / "csv")
+
+    requests.clear()
+    failing = False
+    resumed = extract()
+    assert requests == ["p1_x2"] + (["p1_x3"] if stopped else [])
+    assert not resumed.incomplete and len(resumed.records["Result"]) == 3
+
+
+@pytest.mark.parametrize("budget, expected", [(1, "failed"), (2, "completed")])
+def test_gateway_retry_is_counted_against_the_part_budget(budget, expected):
+    extractor = Extractor("rag")
+    _, model, _ = extractor.stages[-1]
+    calls = []
+
+    def transport(*_):
+        calls.append(True)
+        if len(calls) == 1:
+            raise LLMError("service_unavailable", "Gateway error", status=504)
+        return '{"Result":[]}'
+
+    entry = {"requests": 0}
+    result, halted = extractor._request_part(None, entry, LLMClient("mock", transport), model,
+                                             None, "prompt", {}, {}, budget)
+    assert len(calls) == entry["requests"] == budget
+    assert entry["status"] == expected and not halted
+    assert (result is not None) == (budget == 2)
+    assert entry["attempts"][0]["http_status"] == 504
+
+
 def test_solar_cigs_device_report_and_stack():
     blocks = [
         {"kind": "text", "section": "Abstract", "text": "CIGS thin film solar cells."},
@@ -138,6 +219,30 @@ def test_rag_only_consolidates_unambiguous_table_wide_copies():
     assert [row.result_id for row in result.records["Result"]] == ["cell"]
     assert any(note.code == "table_copy" and note.record_id == "copy" for note in result.refinements)
     assert not result.incomplete
+
+
+def test_rag_result_cleanup_keeps_equal_numbers_in_distinct_contexts():
+    source = {"block_id": "prose", "kind": "text", "page": 1, "text_pdf": "Top-k is 10. We achieved the highest recall."}
+    table = {"block_id": "table", "kind": "table", "page": 1, "cells": [
+        {"cell_id": "cell", "row": 1, "col": 1, "text_pdf": "80"},
+    ]}
+    models = DomainModels("rag")
+
+    def row(key, name="Recall", cell="cell", **changes):
+        candidate = dict(publication_id="D999", result_id=key, metric_name=name, raw_value="80", raw_unit="%",
+                         result_origin="primary", metric_k=5, config_id="C1", dataset_id="DS", experiment_id="E",
+                         provenance={"source_block_ids": [cell]})
+        return models.validate_record("Result", {**candidate, **changes})
+
+    rows = [row("main"), row("copy"), row("config", config_id="C2"), row("cutoff", metric_k=10),
+            row("dataset", dataset_id="DS2"), row("top", "top-k", "prose", raw_value="10"),
+            row("lr", "learning rate", "prose"), row("split", "train/test split", "prose"),
+            row("best", "highest recall", "prose", raw_value="10")]
+    kept, removed = refine_results(rows, "rag", _Document({"blocks": [table, source]}))
+    assert [r.result_id for r in kept] == ["main", "config", "cutoff", "dataset"]
+    assert removed == {"top": "configuration_or_split_setting", "lr": "configuration_or_split_setting",
+                       "split": "configuration_or_split_setting", "best": "qualitative_metric_without_printed_value",
+                       "copy": "same_cell_and_context"}
 
 
 def test_oversized_table_keeps_headers_and_original_cell_ids():
