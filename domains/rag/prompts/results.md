@@ -1,3 +1,5 @@
 # Results
 
 Return Result. Extract the source-reported observations with the original value and unit or scale. Do not infer percent versus fraction from magnitude. Keep different metrics, variants, evaluation cutoffs, aggregation, splits and experimental settings separate. Use metric_k only for an explicitly reported metric cutoff. Link primary results to known experiment, config, dataset and task IDs where supported. Leave uncertain links empty. Mark cited results separately with their citation and omit local experiment links. Cite the relevant cell and row/column context. Preserve distinct reported evidence and use duplicate_of only for a clearly repeated observation.
+
+For Recall at a cutoff, include the source-reported name of the query set (`query_set_id`) and the stated criterion for judging relevance (`relevance_definition`) if the article explicitly applies them to that observation. Reuse the same wording across cutoffs only when both use the same query set and criterion. Leave each field empty when the applicable context is unclear.

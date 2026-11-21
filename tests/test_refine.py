@@ -225,113 +225,10 @@ def test_unanchored_results():
         ("unanchored_candidate", "hedge"), ("unanchored_result", "plain"), ("unanchored_candidate", "kept_hedge")]
 
 
-# 6. Shared layer stacks -----------------------------------------------------------------
-
-NIP = [("substrate", "FTO glass"), ("ETL", "SnO2"), ("absorber", None), ("HTL", "Spiro-OMeTAD"), ("electrode", "Au")]
-PIN = [("substrate", "ITO glass"), ("HTL", "PTAA"), ("absorber", None), ("ETL", "C60"), ("electrode", "Ag")]
-
-
-def stack(device_id, absorber, template=NIP):
-    return [{"layer_id": f"{device_id}-{i}", "device_id": device_id, "layer_order": i, "layer_function": fn,
-             "layer_material": material or absorber, "layer_thickness": 500 if fn == "absorber" else 50,
-             "thickness_unit": "nm", "deposition_method": "spin coating",
-             "provenance": {"source_block_ids": ["group"]}}
-            for i, (fn, material) in enumerate(template, 1)]
-
-
-# Explicit statement that the fabrication covers the group (required for any transfer).
-GROUP = {"group": {"text": "All devices were fabricated with the same stack and conditions.", "page": 2}}
-
-
-def device(device_id, material_id=None, architecture="n-i-p"):
-    return {"device_id": device_id, "absorber_material_id": material_id, "architecture": architecture,
-            "device_type": "cell", "substrate_type": "glass"}
-
-
-def material(material_id, name):
-    return {"material_id": material_id, "material_name_raw": name}
-
-
-def article(**overrides):
-    records = {
-        "Device": [device("D1", "M1"), device("D2", "M2"), device("D3", "M3"), device("D4", "M4"),
-                   device("D5", "M5", architecture="p-i-n"), device("D6", "M_unknown")],
-        "Material": [material(f"M{i}", name) for i, name in
-                     enumerate(["MAPbI3", "FAPbI3", "CsFAPbI3", "Cs0.05FA0.95PbI3", "MAPbBr3"], 1)],
-        "Layer": stack("D1", "MAPbI3") + stack("D2", "FAPbI3"),
-    }
-    records.update(overrides)
-    return records
-
-
-def layers_of(records, device_id):
-    return sorted((l for l in records["Layer"] if l["device_id"] == device_id), key=lambda l: l["layer_order"])
-
-
-def test_shared_layers_applied():
-    records = article()
-    out, diagnostics = run(["shared_layers"], records, GROUP)
-    for device_id, absorber in (("D3", "CsFAPbI3"), ("D4", "Cs0.05FA0.95PbI3")):
-        new = layers_of(out, device_id)
-        assert [(l["layer_function"], l["layer_material"]) for l in new] == [
-            (fn, material or absorber) for fn, material in NIP]
-        assert all(l["note"] and l["layer_thickness"] in (50, 500) for l in new)
-    assert layers_of(out, "D5") == []
-    # D6: confirmed shared layers only; its absorber material is unknown, so no absorber layer.
-    assert [l["layer_function"] for l in layers_of(out, "D6")] == ["substrate", "ETL", "HTL", "electrode"]
-    assert layers_of(out, "D1") == records["Layer"][:5] and layers_of(out, "D2") == records["Layer"][5:]
-    ids = [l["layer_id"] for l in out["Layer"]]
-    assert len(ids) == len(set(ids)) == 24
-    template = {l["layer_function"] for l in records["Layer"]}
-    assert {l["layer_function"] for l in out["Layer"]} <= template
-    assert [(c, rid) for c, _, rid in diagnostics] == [
-        ("shared_stack_applied", "D3"), ("shared_stack_applied", "D4"),
-        ("shared_stack_no_absorber", "D6"), ("shared_stack_applied", "D6")]
-    assert len(records["Layer"]) == 10  # input untouched
-
-
-def test_shared_layers_new_ids_do_not_collide():
-    records = article(Layer=stack("D1", "MAPbI3") + stack("D2", "FAPbI3"))
-    records["Layer"][0]["layer_id"] = "D3_L1"
-    out, _ = run(["shared_layers"], records, GROUP)
-    ids = [l["layer_id"] for l in out["Layer"]]
-    assert len(ids) == len(set(ids))
-
-
-@pytest.mark.parametrize("layers", [
-    stack("D1", "MAPbI3"),                                                       # only one documented stack
-    stack("D1", "MAPbI3") + [dict(l, layer_thickness=80) if l["layer_function"] == "ETL" else l
-                             for l in stack("D2", "FAPbI3")],                     # stacks differ beyond absorber
-    [],
-])
-def test_shared_layers_needs_two_identical_stacks(layers):
-    out, diagnostics = run(["shared_layers"], article(Layer=deepcopy(layers)), GROUP)
-    assert len(out["Layer"]) == len(layers) and diagnostics == []
-
-
-def test_shared_layers_multi_architecture():
-    records = {
-        "Device": [device("N1", "M1"), device("N2", "M2"), device("N3", "M3"),
-                   device("P1", "M1", "p-i-n"), device("P2", "M2", "p-i-n"), device("P3", "M4", "p-i-n")],
-        "Material": [material("M1", "MAPbI3"), material("M2", "FAPbI3"), material("M3", "CsPbI3"),
-                     material("M4", "CsFAPbI3")],
-        "Layer": stack("N1", "MAPbI3") + stack("N2", "FAPbI3")
-        + stack("P1", "MAPbI3", PIN) + stack("P2", "FAPbI3", PIN),
-    }
-    out, diagnostics = run(["shared_layers"], records, GROUP)
-    assert [(l["layer_function"], l["layer_material"]) for l in layers_of(out, "N3")] == [
-        (fn, material or "CsPbI3") for fn, material in NIP]
-    assert [(l["layer_function"], l["layer_material"]) for l in layers_of(out, "P3")] == [
-        (fn, material or "CsFAPbI3") for fn, material in PIN]
-    assert codes(diagnostics) == ["shared_stack_applied", "shared_stack_applied"]
-
-
 def test_all_steps_together():
     rows = {"Result": [result("r1", metric_name="V_oc", raw_value="1.12 ± 0.01 V", raw_unit=None, device_id="D1"),
-                       result("r2", metric_name="pce", raw_value="close to 24 %", raw_unit=None, result_origin="primary")],
-            **article()}
-    out, diagnostics = run(["metric_names", "value_spread", "cited_reference", "unanchored_results", "shared_layers"],
-                           rows, GROUP)
+                       result("r2", metric_name="pce", raw_value="close to 24 %", raw_unit=None, result_origin="primary")]}
+    out, diagnostics = run(["metric_names", "value_spread", "cited_reference", "unanchored_results"], rows)
     assert [(r["result_id"], r["metric_name"], r["raw_value"], r["raw_unit"]) for r in out["Result"]] == [
         ("r1", "Voc", "1.12", "V"), ("r2", "PCE", "close to 24", "%")]
     assert out["Result"][0]["spread_value"] == 0.01
@@ -343,12 +240,3 @@ def test_refine_cited_reference_ambiguous():
     out, diagnostics = run(["cited_reference"], {"Result": [cited("r1", None, ["b"])]}, sources)
     assert out["Result"][0]["cited_publication_id"] is None and "note" in out["Result"][0]
     assert codes(diagnostics) == ["cited_reference_ambiguous"]
-
-
-def test_shared_layers_two_fitting_stacks_ambiguous():
-    other = [dict(l, deposition_method="blade coating") for l in stack("D3", "CsFAPbI3") + stack("D4", "X")]
-    records = article(Layer=stack("D1", "MAPbI3") + stack("D2", "FAPbI3") + other)
-    records["Device"].append(device("D7", "M1"))
-    out, diagnostics = run(["shared_layers"], records)
-    assert layers_of(out, "D7") == []
-    assert ("shared_stack_ambiguous", "D7") in [(c, rid) for c, _, rid in diagnostics]

@@ -1,4 +1,7 @@
 import csv
+import json
+import sqlite3
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -61,6 +64,99 @@ def test_same_publication_in_two_corpora_and_failed_replacement(tmp_path, monkey
     assert {p.name: p.read_bytes() for p in out.iterdir()} == before
     assert export(corpora[1]) == 0
     assert _csv(out / "results.csv")[0]["raw_value"] == "2"
+
+
+def _pdf_version_stages():
+    def parse(article):
+        return Document(article, (Page(1, 100, 100),), (), {"title": article.path.read_text()})
+
+    def screen(document):
+        return Decision(False, "out of scope", document.parsed)
+
+    return Stages("file-version", parse, screen, lambda *_: (), lambda *_: Review(()),
+                  lambda *_: (), lambda *_: ())
+
+
+@pytest.mark.parametrize("change_during_export", [False, True])
+def test_export_rejects_changed_pdf_until_reprocessed(tmp_path, monkeypatch, capsys, change_during_export):
+    pdf = tmp_path / "D001.pdf"
+    pdf.write_text("Version A")
+    article = Article("solar", pdf)
+    db = tmp_path / "data.sqlite"
+    out = tmp_path / "csv"
+    export = ["export", "solar", str(tmp_path), str(out), "--db", str(db)]
+    stages = _pdf_version_stages()
+    with Store(db) as store:
+        assert process_article(article, stages, store).status == "ok"
+    assert main(export) == 0
+    original = {path.name: path.read_bytes() for path in out.iterdir()}
+
+    def replace_pdf():
+        new_pdf = pdf.with_suffix(".new")
+        new_pdf.write_text("Version B")
+        new_pdf.replace(pdf)
+
+    with monkeypatch.context() as patch:
+        if change_during_export:
+            export_rows = Store.export_rows
+
+            def change_pdf_while_staging(store, domain, publication_id, table, **kwargs):
+                if table == "materials":
+                    replace_pdf()
+                return export_rows(store, domain, publication_id, table, **kwargs)
+
+            patch.setattr(Store, "export_rows", change_pdf_while_staging)
+        else:
+            replace_pdf()
+        assert main(export) == 1
+    assert "PDF changed or has no stored SHA-256: D001" in capsys.readouterr().err
+    assert {path.name: path.read_bytes() for path in out.iterdir()} == original
+
+    with Store(db) as store:
+        assert process_article(article, stages, store).status == "ok"
+    assert main(export) == 0
+    assert _csv(out / "publications.csv")[0]["title"] == "Version B"
+
+
+def test_processing_fails_if_pdf_changes_before_save(tmp_path):
+    pdf = tmp_path / "D001.pdf"
+    pdf.write_text("Version A")
+    article = Article("solar", pdf)
+    stages = _pdf_version_stages()
+
+    def change_pdf_while_screening(document):
+        pdf.write_text("Version B")
+        return stages.screen(document)
+
+    with Store(tmp_path / "data.sqlite") as store:
+        assert process_article(article, stages, store).status == "ok"
+        changed = replace(stages, screen=change_pdf_while_screening)
+        outcome = process_article(article, changed, store)
+        assert (outcome.status, outcome.stage) == ("failed", "store")
+        assert "PDF changed during processing" in outcome.message
+        assert store.list_publications("solar", tmp_path)[0]["fields"]["title"] == "Version A"
+
+
+def test_v2_database_keeps_results_but_requires_rerun_before_export(tmp_path, capsys):
+    pdf = tmp_path / "D001.pdf"
+    pdf.write_text("Version A")
+    db = tmp_path / "data.sqlite"
+    stages = _pdf_version_stages()
+    with Store(db) as store:
+        assert process_article(Article("solar", pdf), stages, store).status == "ok"
+    with sqlite3.connect(db) as legacy:
+        legacy.execute("ALTER TABLE publications DROP COLUMN pdf_sha256")
+        legacy.execute("PRAGMA user_version = 2")
+    pdf.write_text("Version B")
+
+    out = tmp_path / "csv"
+    assert main(["export", "solar", str(tmp_path), str(out), "--db", str(db)]) == 1
+    assert "PDF changed or has no stored SHA-256: D001" in capsys.readouterr().err
+    assert not out.exists()
+    with Store(db) as store:
+        publication, = store.list_publications("solar", tmp_path)
+        assert publication["fields"]["title"] == "Version A"
+        assert publication["pdf_sha256"] is None
 
 
 def _stage_fixture_pdf(raw, pdf_path, monkeypatch):
@@ -168,7 +264,7 @@ def test_model_marks_wrong_block_and_figure_without_confirming_values(tmp_path, 
 @pytest.mark.parametrize("pce", ["15", "18"])
 def test_solar_validation_uses_extracted_measurement_power(tmp_path, monkeypatch, pce):
     raw = document()
-    metrics = [("Voc", "1000", "mV"), ("Jsc", "20", "mA/cm2"),
+    metrics = [("Voc", "1000 ± 20", "mV"), ("Jsc", "20", "mA/cm2"),
                ("FF", "75", "%"), ("PCE", pce, "%")]
     fixture = answers()
     fixture["measurements"]["Measurement"][0].update(light_intensity=1000, intensity_unit="W/m2")
@@ -191,6 +287,8 @@ def test_solar_validation_uses_extracted_measurement_power(tmp_path, monkeypatch
         card = store.get_card("solar", "DUMMY", "Voc")
         assert card["fields"]["raw_value"] == "1000"
         assert card["fields"]["normalized_value"] == 1
+        assert card["fields"]["spread_value"] == 20
+        assert card["fields"]["normalized_spread"] == pytest.approx(0.020)
         issues = store.list_issues("solar", "DUMMY", check_name="solar.pce_consistency")
         if pce == "15":
             assert not issues
@@ -202,8 +300,12 @@ def test_solar_validation_uses_extracted_measurement_power(tmp_path, monkeypatch
             assert any("PCE = 18" in (source["fragment"] or "") for source in issue["sources"])
 
 
-@pytest.mark.parametrize("overlap", [32, 256])
-def test_rag_validation_uses_extracted_configuration_and_protocol(tmp_path, monkeypatch, overlap):
+@pytest.mark.parametrize(("overlap", "query_sets"), [(32, None), (256, ("Questions v1", "Questions v1")),
+                                                     (32, ("Questions v1", "Questions v2"))])
+def test_rag_validation_uses_extracted_configuration_and_protocol(tmp_path, monkeypatch, overlap, query_sets):
+    from core.models import load_schema
+    from eval.score_extraction import read_gold
+
     raw = dict(domain="rag", publication_id="DUMMY", parser_version="fixture-1", sha256="synthetic",
                blocks=[dict(block_id="p1_x1", kind="text", page=1, section="Evaluation", text=(
                    "We evaluate retrieval-augmented generation on a benchmark dataset. "
@@ -225,6 +327,15 @@ def test_rag_validation_uses_extracted_configuration_and_protocol(tmp_path, monk
                                     metric_k=5, metric_variant="document", result_origin="primary",
                                     source_fragment="Recall@5 is 75%.", provenance=proof("p1_x2"))]},
     }
+    if query_sets is not None:
+        raw["blocks"].append(dict(block_id="p1_x3", kind="text", page=1, section="Evaluation",
+                                  text="Recall@10 is 70%."))
+        first, = fixture["results"]["Result"]
+        first.update(query_set_id=query_sets[0], relevance_definition="Evidence-bearing documents")
+        fixture["results"]["Result"].append(
+            dict(first, result_id="R2", metric_k=10, raw_value="70", query_set_id=query_sets[1],
+                 source_fragment="Recall@10 is 70%.", provenance=proof("p1_x3"))
+        )
     pdf_path = tmp_path / "DUMMY.pdf"
     _stage_fixture_pdf(raw, pdf_path, monkeypatch)
     stages = adapter.build("rag", tmp_path, cache_dir=tmp_path / "cache", client=mock_client(fixture, []))
@@ -235,8 +346,18 @@ def test_rag_validation_uses_extracted_configuration_and_protocol(tmp_path, monk
         card = store.get_card("rag", "DUMMY", "R1")
         assert card["fields"]["normalized_value"] == 0.75
         assert card["sources"][0]["status"] == "verified"
-        recall, = store.list_issues("rag", "DUMMY", check_name="rag.recall_monotonicity")
-        assert set(recall["details"]["missing_context"]) == {"query_set_id", "relevance_definition"}
+        recall = store.list_issues("rag", "DUMMY", check_name="rag.recall_monotonicity")
+        if query_sets is None:
+            assert set(recall[0]["details"]["missing_context"]) == {"query_set_id", "relevance_definition"}
+        else:
+            assert card["fields"]["query_set_id"] == query_sets[0]
+            assert card["fields"]["relevance_definition"] == "Evidence-bearing documents"
+            violations = [issue for issue in recall if issue["status"] == "violation"]
+            if query_sets[0] == query_sets[1]:
+                assert len(violations) == 1
+                assert set(violations[0]["record_ids"]) == {"R1", "R2"}
+            else:
+                assert not violations
         issues = store.list_issues("rag", "DUMMY", check_name="rag.chunk_overlap")
         if overlap == 32:
             assert not issues
@@ -248,6 +369,8 @@ def test_rag_validation_uses_extracted_configuration_and_protocol(tmp_path, monk
     out = tmp_path / "csv"
     assert main(["export", "rag", str(tmp_path), str(out), "--db", str(db)]) == 0
     assert _csv(out / "configurations.csv")[0]["chunk_overlap"] == str(overlap)
+    result, *_ = read_gold(out, load_schema("rag"), {"DUMMY"})["Result"]
+    assert {"query_set_id", "relevance_definition"}.isdisjoint(result)
     if overlap == 256:
         issue, = [row for row in _csv(out / "issues.csv") if row["check_name"] == "rag.chunk_overlap"]
         assert "C1" in issue["description"]
@@ -273,3 +396,44 @@ def test_review_status_blocks_export(tmp_path):
     out = tmp_path / "csv"
     assert main(["export", "solar", str(tmp_path), str(out), "--db", str(db)]) == 1
     assert not out.exists()
+
+
+@pytest.mark.parametrize("in_scope", [True, False])
+def test_cli_retries_reviewed_scope_decisions_and_exports(tmp_path, monkeypatch, in_scope):
+    from core import llm
+
+    raw = document()
+    raw["blocks"].append(dict(block_id="p3_x5", kind="text", page=3, section="Results",
+                              text="This is a simulation-only study."))
+    pdf_path = tmp_path / "DUMMY.pdf"
+    _stage_fixture_pdf(raw, pdf_path, monkeypatch)
+    fixture = answers()
+    fixture[PASS_NAMES[3]]["Result"][-1]["extraction_status"] = "present_not_extractable"
+    calls = []
+    monkeypatch.setattr(llm, "create_client", lambda _provider: mock_client(fixture, calls))
+    db = tmp_path / "results.sqlite"
+    run = ["run", "solar", str(tmp_path), "--provider", "kie", "--db", str(db),
+           "--cache-dir", str(tmp_path / "cache")]
+    assert main(run) == 1
+    with Store(db) as store:
+        assert store.attempts("solar", tmp_path)["DUMMY"]["status"] == "needs_review"
+    assert not calls
+
+    reviews = tmp_path / "reviews.json"
+    reason = "Reviewed the methods and results"
+    reviews.write_text(json.dumps({"DUMMY": {
+        "in_scope": in_scope, "reason": reason, "source_block_ids": ["p2_x1"],
+    }}), encoding="utf-8")
+    assert main([*run, "--failed-only", "--reviews", str(reviews)]) == 0
+    with Store(db) as store:
+        publication, = store.list_publications("solar", tmp_path)
+        assert publication["fields"]["review_reason"] == reason
+        assert publication["decision_blocks"] == ["p2_x1"]
+    assert bool(calls) is in_scope
+
+    out = tmp_path / "csv"
+    assert main(["export", "solar", str(tmp_path), str(out), "--db", str(db)]) == 0
+    publication, = _csv(out / "publications.csv")
+    assert publication["in_scope"] == ("true" if in_scope else "false")
+    assert publication["exclusion_reason"] == ("" if in_scope else reason)
+    assert "review_reason" not in publication

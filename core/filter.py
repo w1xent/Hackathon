@@ -6,7 +6,7 @@ import re
 from typing import Annotated, Literal
 from unicodedata import normalize
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 import yaml
 
 from core.models import DOMAINS_DIR, Identifier
@@ -37,6 +37,17 @@ class FilterResult(_StrictModel):
         if self.in_scope is not None and not (self.matched_criteria and self.source_block_ids):
             raise ValueError("a final decision requires matched criteria and source blocks")
         return self
+
+
+class _ManualReview(_StrictModel):
+    in_scope: bool
+    reason: Identifier
+    source_block_ids: Annotated[list[Identifier], Field(min_length=1)]
+
+
+def load_reviews(path: Path) -> dict[str, dict]:
+    reviews = TypeAdapter(dict[Identifier, _ManualReview]).validate_json(path.read_bytes())
+    return {publication_id: review.model_dump() for publication_id, review in reviews.items()}
 
 
 def resolve_review(parsed: Mapping[str, object], decision: FilterResult, *, in_scope: bool,

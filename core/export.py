@@ -6,6 +6,7 @@ from pathlib import Path
 from shutil import rmtree
 from tempfile import TemporaryDirectory, mkdtemp
 
+from core.filehash import sha256_file
 from core.store import Store
 from core.submission import HEADERS, key_column
 
@@ -57,7 +58,7 @@ def _row(table, key, value):
 
 def export_csv(store: Store, domain: str, pdf_dir: Path, pdfs: list[Path], output: Path):
     """Export selected publications only if each has a complete current result."""
-    expected = {path.stem: str(path.resolve()) for path in pdfs}
+    expected = {path.stem: path for path in pdfs}
     if not expected:
         raise ValueError("Cannot export an empty selection")
     headers = HEADERS[domain]
@@ -73,7 +74,7 @@ def export_csv(store: Store, domain: str, pdf_dir: Path, pdfs: list[Path], outpu
             attempts = store.attempts(domain, pdf_dir)
             ready = {
                 pid: publications[pid] for pid, path in expected.items()
-                if pid in publications and publications[pid]["pdf_path"] == path
+                if pid in publications and publications[pid]["pdf_path"] == str(path.resolve())
                 and pid in attempts and attempts[pid]["status"] == "ok"
             }
             if pending := expected.keys() - ready.keys():
@@ -102,6 +103,11 @@ def export_csv(store: Store, domain: str, pdf_dir: Path, pdfs: list[Path], outpu
                             writer.writerow([_csv_value(row.get(column)) for column in columns])
                             count += 1
                 counts[table] = count
+        stale = [pid for pid, publication in ready.items()
+                 if publication["pdf_sha256"] is None or sha256_file(expected[pid]) != publication["pdf_sha256"]]
+        if stale:
+            identifiers = ", ".join(sorted(stale))
+            raise ValueError(f"PDF changed or has no stored SHA-256: {identifiers}. Reprocess these PDFs with run.")
         _publish(staging, output, headers)
     return counts
 

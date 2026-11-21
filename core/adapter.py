@@ -139,7 +139,8 @@ def _normalize(document, records):
         fields = {**record.fields, **{name: row[name] for name in names}}
         exported_fields = names[:2]
         if document.article.domain == "solar":
-            fields.update(metric_value=row["normalized_value"], metric_unit=row["normalized_unit"])
+            fields.update(metric_value=row["normalized_value"], metric_unit=row["normalized_unit"],
+                          normalized_spread=row["normalized_spread"])
             exported_fields += ("metric_value", "metric_unit")
         statuses = dict(record.field_status)
         for name in exported_fields:
@@ -198,10 +199,10 @@ def _configuration_issues(document, records):
 
 
 def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"), max_part_requests=None,
-          client=None):
+          client=None, reviews=None):
     """Build the production stages for a configured extraction domain."""
     from core.extract import Extractor
-    from core.filter import load_filter
+    from core.filter import load_filter, resolve_review
     from core.llm import create_client
     from core.models import DOMAINS_DIR, load_schema
 
@@ -212,6 +213,7 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
 
     schema = load_schema(domain)
     classifier = load_filter(domain)
+    reviews = reviews or {}
     extractor = Extractor(domain, cache_dir=cache_dir / "extract" / domain, cache_namespace=f"cli-{provider}")
     if client is None:
         client = create_client(provider)
@@ -234,19 +236,25 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
             raise ValueError(f"PDF parser status: {parsed.get('status')}")
         return _document(article, parsed)
 
+    def classify(document):
+        automatic = classifier.classify(document.parsed)
+        review = reviews.get(document.article.publication_id)
+        return resolve_review(document.parsed, automatic, **review) if review is not None else automatic
+
     def screen(document):
-        decision = classifier.classify(document.parsed)
+        decision = classify(document)
         data = bibliography(document.article.path, document.parsed)
         fields = {"title": data["title"], "year": data["year"], "DOI": data["doi"], "authors": data["authors"]}
         return Decision(decision.in_scope, decision.reason if decision.in_scope is not True else None,
-                        fields, tuple(decision.source_block_ids))
+                        fields, tuple(decision.source_block_ids),
+                        review_reason=decision.reason if "manual_review" in decision.matched_criteria else None)
 
     refinements = {}
 
     def extract(document, _decision):
         refinements.pop(document.article.publication_id, None)
         result = extractor.extract(
-            document.parsed, classifier.classify(document.parsed), client,
+            document.parsed, classify(document), client,
             verify_pdf=True, stop_on_llm_error=True, max_part_requests=max_part_requests,
         )
         if (not result.links_valid or len(result.passes) != len(extractor.stages)
