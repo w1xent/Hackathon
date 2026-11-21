@@ -17,11 +17,12 @@ forbidden_links:
 passes:
   - id: publication_datasets_tasks
     part_input_bytes: 32000
+    part_selection: context
     max_output_tokens: 6144
     prompt: publication_datasets_tasks.md
     entities: [Publication, Dataset, Task]
-    sections: [abstract, 'data|task|benchmark|experiment|evaluat']
-    terms: ['\bdoi\b', 'dataset|corpus|benchmark|test set|split|question answering']
+    sections: [abstract, 'data|task|benchmark|experiment|evaluat|question\s+answering']
+    terms: ['\bdoi\b', 'dataset|corpus|benchmark|test set|split|question answering|query set', 'document[-\s]+specific|topic[-\s]+specific|document metadata questions']
     priority_table_terms: ['\bdataset\b|\bbenchmark\b']
     table_boost: 8
     kinds: [title, section_header, text, paragraph, table, caption, list_item]
@@ -52,7 +53,7 @@ passes:
     prompt: results.md
     entities: [Result]
     sections: ['result|evaluat|experiment|ablation|abstract|conclusion']
-    terms: ['recall|precision|f1|mrr|ndcg|accuracy|exact match|rouge|bleu', 'performance|score|latency|baseline|table|ablation']
+    terms: ['recall|precision|f1|mrr|ndcg|accuracy|exact match|rouge|bleu', 'performance|score|latency|baseline|table|ablation', '\b(?:fig\.?|figure)\s*\d+\b']
     priority_table_terms: ['recall|precision|f1|mrr|ndcg|accuracy|performance|ablation']
     table_boost: 12
     part_input_bytes: 24000

@@ -20,6 +20,9 @@ from core.rag_records import without_topic_table_copies
 from core.solar_records import make_table_record, table_record_value
 
 
+_FIGURE_REFERENCE = re.compile(r"\b(?:fig\.?|figure)\s*(\d+)\b", re.I)
+
+
 class PassSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
@@ -33,6 +36,7 @@ class PassSpec(BaseModel):
     part_input_bytes: int | None = Field(default=None, gt=0)
     max_output_tokens: int | None = Field(default=None, gt=0)
     part_prior_entities: list[str] | None = None
+    part_selection: Literal["numeric", "context"] = "numeric"
     include_captioned_figures: bool = False
     input_prior_fields: dict[str, list[str]] | None = None
     input_prior_sources: list[str] = Field(default_factory=list)
@@ -214,6 +218,8 @@ class _Document:
             )
             score = 4 * sum(bool(re.search(pattern, section, re.I)) for pattern in spec.sections)
             score += sum(bool(re.search(pattern, searchable, re.I)) for pattern in spec.terms)
+            if spec.part_selection == "context" and block["kind"] == "table":
+                score += 1
             captioned_figure = spec.include_captioned_figures and block["kind"] in {"picture", "chart"} and captions
             if not (score or priority_table or captioned_figure) or not searchable.strip():
                 continue
@@ -552,19 +558,22 @@ class Extractor:
                 continue
             content = " ".join(block.get(key) or "" for key in ("text", "text_pdf", "markdown"))
             content = re.sub(r"https?://\S+", "", content)
-            if block["kind"] == "table" or (
+            if spec.part_selection == "context" or block["kind"] == "table" or (
                 spec.include_captioned_figures and block["kind"] in {"picture", "chart"} and block.get("captions")
             ) or (
                 re.search(r"\d", content) and any(re.search(term, content, re.I) for term in spec.terms)
             ):
                 candidates.append(block)
-
         base = len((instructions + json.dumps(response.model_json_schema(), ensure_ascii=False)
                     + _json(request)).encode("utf-8")) + 512
         budget = (spec.part_input_bytes or self.config.max_input_bytes) - base - 512
-        groups, oversized = [], []
+        groups = self._figure_evidence_groups(candidates, budget) if spec.include_captioned_figures else []
+        grouped = {block["block_id"] for group in groups for block in group}
+        oversized = []
         current, cost = [], 0
         for block in candidates:
+            if block["block_id"] in grouped:
+                continue
             if len(_json(block).encode("utf-8")) + 1 <= budget:
                 fragments = [block]
             elif block.get("cells"):
@@ -600,6 +609,30 @@ class Extractor:
         if current:
             groups.append(current)
         return groups, oversized
+
+    @staticmethod
+    def _figure_evidence_groups(blocks, budget):
+        """Keep figures with passages referring to them on the same page when the group fits."""
+        figures = {block["block_id"] for block in blocks
+                   if block["kind"] in {"picture", "chart"} and block.get("captions")}
+        figure_refs = {(block["page"], ref) for block in blocks if block["block_id"] in figures
+                       for evidence in [block, *block["captions"]] for field in ("label", "text", "text_pdf")
+                       for ref in _FIGURE_REFERENCE.findall(evidence.get(field) or "")}
+
+        def has_figure_evidence(block):
+            if block["block_id"] in figures:
+                return True
+            if block["kind"] not in {"text", "paragraph"}:
+                return False
+            return any((block["page"], ref) in figure_refs for field in ("text", "text_pdf")
+                       for ref in _FIGURE_REFERENCE.findall(block.get(field) or ""))
+
+        pages = {}
+        for block in blocks:
+            if has_figure_evidence(block):
+                pages.setdefault(block["page"], []).append(block)
+        return [group for group in pages.values() if len(group) > 1
+                and sum(len(_json(block).encode("utf-8")) + 1 for block in group) <= budget]
 
     @staticmethod
     def _split_text(block, budget, key):

@@ -59,6 +59,15 @@ def test_result_part_includes_figure_without_numeric_ocr():
     block, = groups[0]
     assert block["block_id"] == "p6_f7" and block["captions"][0]["block_id"] == "p6_c7"
 
+    blocks += [
+        {"block_id": "p6_x1", "page": 6, "kind": "text", "text": "Figure 7 reports accuracy of 85% on topic questions."},
+        {"block_id": "p7_x1", "page": 7, "kind": "text", "text": "Figure 7 reports accuracy of 90% in another discussion."},
+    ]
+    groups, omitted = extractor._part_requests(_Document({"blocks": blocks}), spec, response, prompt, {})
+    assert not omitted
+    assert {b["block_id"] for b in groups[0]} == {"p6_f7", "p6_x1"}
+    assert {b["block_id"] for b in groups[1]} == {"p7_x1"}
+
 
 def test_d002_resume_requires_original_count_and_next_request_key():
     first = {"stage": "experiments", "part": 4, "key": "original", "status": "pending"}
