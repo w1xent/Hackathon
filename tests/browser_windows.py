@@ -120,7 +120,8 @@ def check_pdf_upload(page: Page) -> None:
     expect(page.get_by_role("heading", name="browser-fixture.pdf")).to_have_count(0)
     page.reload()
     page.locator(".st-key-navlink_upload button").click()
-    expect(page.get_by_text(re.compile(r"^browser-fixture\.pdf · "))).to_be_visible()
+    saved_pdf = page.get_by_role("combobox", name="PDF из корпуса загрузок")
+    select_option(page, saved_pdf, r"^browser-fixture\.pdf · ")
     page.get_by_text("Разрешаю отправить данные этой публикации в KIE", exact=True).click()
     page.get_by_role("button", name="Обработать PDF").click()
     expect(page.get_by_text("Обработка завершена. Данные сохранены в SQLite.")).to_be_visible(timeout=20000)
@@ -146,6 +147,7 @@ def fixture_engine(directory: Path) -> Path:
 
 
 def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")
     executable = Path(sys.argv[1]).resolve()
     if not executable.is_file():
         raise FileNotFoundError(executable)

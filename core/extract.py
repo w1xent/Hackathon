@@ -34,13 +34,12 @@ class PassSpec(BaseModel):
     table_boost: int = Field(default=0, ge=0)
     priority_table_terms: list[str] = Field(default_factory=list)
     part_input_bytes: int | None = Field(default=None, gt=0)
+    part_selection: Literal["context"] | None = None
     max_output_tokens: int | None = Field(default=None, gt=0)
     part_prior_entities: list[str] | None = None
     input_prior_fields: dict[str, list[str]] | None = None
     input_prior_sources: list[str] = Field(default_factory=list)
     include_captioned_figures: bool = False
-    input_prior_fields: dict[str, list[str]] | None = None
-    input_prior_sources: list[str] = Field(default_factory=list)
 
 
 class ExtractionConfig(BaseModel):
@@ -95,7 +94,6 @@ class ExtractionResult:
     replayed_requests: dict[str, str] = field(default_factory=dict)
     parts: list[dict] = field(default_factory=list)
     requests_used: int = 0
-    incomplete: bool = False
     unprocessed_blocks: dict[str, list[str]] = field(default_factory=dict)
     request_log: list[dict] = field(default_factory=list)
     # Informational notes of the deterministic post-processing; they do not make a run partial.
@@ -121,7 +119,7 @@ class ExtractionResult:
             elif item.code not in {"cache_write", "table_copy"}:
                 failures.append(asdict(item))
         incomplete = self.status != "skipped" and (
-            self.incomplete or not self.links_valid or bool(failures or unprocessed)
+            not self.links_valid or bool(failures or unprocessed)
             or any(status not in {"completed", "cached", "replayed"} for status in passes.values())
         )
         return {"incomplete": incomplete, "passes": passes,
@@ -366,6 +364,7 @@ class Extractor:
             prior = self._prior(result)
             schema = response.model_json_schema()
             local = local_responses.get(spec.id)
+            retry = spec.id in (retry_passes or ())
             request_prior = self._request_prior(spec, prior, result.records) if local is None else prior
             instructions, request = self._stage_request(spec, prompt, publication_id, request_prior,
                                                         None if local else identity_reference)
@@ -381,7 +380,7 @@ class Extractor:
             )
             if split and local is None and omitted:
                 self._extract_parts(parsed, document, spec, response, instructions, request, result,
-                                    llm, stage_options, part_limit)
+                                    llm, stage_options, part_limit, retry=retry)
                 if result.passes[spec.id] != "completed":
                     break
                 continue
@@ -409,7 +408,7 @@ class Extractor:
                 "replayed_requests": result.replayed_requests,
             })
             path = self.cache_dir / f"{key}.json" if self.cache_dir is not None else None
-            answer = None if local or spec.id in (retry_passes or ()) else _read_cache(path, response)
+            answer = None if local or retry else _read_cache(path, response)
             cached = answer is not None
             if cached:
                 archived = path.parent / "responses" / path.name
@@ -466,8 +465,6 @@ class Extractor:
                     if request_event is not None:
                         request_event.update(status="failed", error=exc.code, http_status=exc.status)
                     result.passes[spec.id] = "failed"
-                    if request_event is not None:
-                        request_event.update(status="failed", error=exc.code)
                     if local is None:
                         result.unprocessed_blocks[spec.id] = sorted(allowed_ids | set(omitted_ids))
                     result.diagnostics.append(Diagnostic(
@@ -528,7 +525,7 @@ class Extractor:
                 result.unprocessed_blocks[spec.id] = sorted(ids)
         if verify_pdf and any(result.records.values()):
             self._ground(parsed, document, result)
-        if result.incomplete or result.diagnostics:
+        if result.diagnostics or result.processing(spec.id for spec, _, _ in self.stages)["incomplete"]:
             result.status = "partial"
         return result
 
@@ -713,13 +710,14 @@ class Extractor:
         return instructions, request
 
     def _extract_parts(self, parsed, document, spec, response, instructions, request, result,
-                       llm, options, limit):
+                       llm, options, limit, *, retry=False):
         instructions, request = self._part_inputs(spec, instructions, request)
         schema = response.model_json_schema()
         groups, oversized = self._part_requests(document, spec, response, instructions, request)
+        oversized_ids = {item.split(" (", 1)[0] for item in oversized}
         if oversized:
             result.diagnostics.append(Diagnostic(spec.id, "oversized_blocks", ", ".join(oversized),
-                                                 block_ids=tuple(item.split(" (row ", 1)[0] for item in oversized)))
+                                                 block_ids=tuple(sorted(oversized_ids))))
         if not groups:
             result.passes[spec.id] = "skipped"
             result.diagnostics.append(Diagnostic(spec.id, "no_context", "No evidence blocks fit a part."))
@@ -755,14 +753,14 @@ class Extractor:
             }
             result.parts.append(entry)
             path = self.cache_dir / f"{key}.part.json" if self.cache_dir is not None else None
-            if path is not None and path.is_file():
-                entry["cached"] = True
+            if not retry and path is not None and path.is_file():
                 try:
                     cached = json.loads(path.read_bytes())
-                    if cached["key"] != key:
+                    if not isinstance(cached, dict) or cached.get("key") != key:
                         raise ValueError("Cache key mismatch")
                     answer = validate_answer(cached["raw_response"], response)
-                    entry.update(status="cached", usage=cached.get("usage", {}), seconds=cached.get("seconds"))
+                    entry.update(status="cached", cached=True, usage=cached.get("usage", {}),
+                                 seconds=cached.get("seconds"))
                 except (OSError, ValueError, KeyError, LLMError) as exc:
                     entry.update(status="failed", error="invalid_cache",
                                  issues=exc.issues if isinstance(exc, LLMError) else [])
@@ -782,7 +780,7 @@ class Extractor:
                         entry.update(status="failed", error="part_locked")
                         blocked = True
                         continue
-                    if path.exists():
+                    if not retry and path.exists():
                         lock.unlink()
                         entry.update(status="failed", error="cache_written_concurrently")
                         blocked = True
@@ -792,30 +790,40 @@ class Extractor:
                 entry["requests"] = 1
                 result.requests_used += 1
                 start = perf_counter()
+                raw_response = None
 
-                def save_response(raw, usage):
-                    _atomic_write(path, _json({
-                        "key": key, "model": llm.model, "raw_response": raw, "usage": usage,
-                        "seconds": round(perf_counter() - start, 3),
-                        "schema_sha256": _digest(schema), "prompt_sha256": _digest(instructions),
-                        "block_ids": entry["block_ids"],
-                    }))
+                def capture_response(raw, _usage):
+                    nonlocal raw_response
+                    raw_response = raw
 
                 try:
                     answer = llm.generate(system_prompt=instructions, user_prompt=_json(payload),
                                           response_model=response, options=options,
-                                          on_response=save_response if path is not None else None)
-                    entry.update(status="completed", usage=llm.last_usage.copy())
+                                          on_response=capture_response if path is not None else None)
+                    usage = llm.last_usage.copy()
+                    if path is not None and raw_response is not None:
+                        _atomic_write(path, _json({
+                            "key": key, "model": llm.model, "raw_response": raw_response, "usage": usage,
+                            "seconds": round(perf_counter() - start, 3),
+                            "schema_sha256": _digest(schema), "prompt_sha256": _digest(instructions),
+                            "block_ids": entry["block_ids"],
+                        }))
+                    entry.update(status="completed", usage=usage)
                 except (LLMError, OSError) as exc:
                     entry.update(status="failed", error=exc.code if isinstance(exc, LLMError) else "cache_write",
                                  http_status=exc.status if isinstance(exc, LLMError) else None,
                                  issues=exc.issues if isinstance(exc, LLMError) else [],
                                  usage=llm.last_usage.copy())
-                    if path is not None and isinstance(exc, LLMError) and exc.code == "output_limit":
-                        _atomic_write(path.with_suffix(".failure.json"), _json({
-                            **entry, "raw_response": exc.raw_response, "model": llm.model,
-                            "source_block_ids": entry["source_ids"],
-                        }))
+                    if path is not None and isinstance(exc, LLMError) and exc.raw_response is not None:
+                        try:
+                            _atomic_write(path.with_suffix(".failure.json"), _json({
+                                **entry, "request_key": key, "raw_response": exc.raw_response, "model": llm.model,
+                                "source_block_ids": entry["source_ids"],
+                            }))
+                        except OSError:
+                            result.diagnostics.append(Diagnostic(
+                                spec.id, "cache_write", "Could not save rejected part response.",
+                            ))
                     blocked = True
                     continue
                 finally:
@@ -839,8 +847,8 @@ class Extractor:
                                          "publication_conflict"}
                        for issue in item.get("record_issues", ())
                    ) for source in item["source_ids"]}
-        if pending or oversized:
-            result.unprocessed_blocks[spec.id] = sorted({item.split(" (", 1)[0] for item in oversized} | pending)
+        if pending or oversized_ids:
+            result.unprocessed_blocks[spec.id] = sorted(oversized_ids | pending)
         self._check_links(result, spec.id, only=spec.entities)
         completed = not pending and not oversized and (
             self.publication not in spec.entities or len(accepted[self.publication]) == 1

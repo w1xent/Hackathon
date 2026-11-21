@@ -17,7 +17,8 @@ from eval.score_extraction import label_key
 from .test_role3_extract import answers, decision, document, mock_client
 
 
-def test_all_passes_partition_and_resume_after_truncation(tmp_path):
+@pytest.mark.parametrize("failure_code", ["output_limit", "invalid_json"])
+def test_all_passes_partition_and_resume_after_invalid_response(tmp_path, failure_code):
     parsed = document()
     parsed["blocks"].append({"block_id": "p3_x99", "kind": "text", "page": 3,
                              "section": "Experimental methods and results",
@@ -34,6 +35,8 @@ def test_all_passes_partition_and_resume_after_truncation(tmp_path):
         number = payload.get("part", {}).get("number", len([call for call in calls if call[0] == stage]) + 1)
         calls.append((stage, number))
         if truncated and stage == "devices_layers" and number == 2:
+            if failure_code == "invalid_json":
+                return '{"Device": ['
             error = LLMError("output_limit", "fixture truncation")
             error.raw_response = '{"Device": ['
             raise error
@@ -63,6 +66,9 @@ def test_all_passes_partition_and_resume_after_truncation(tmp_path):
     assert partial.status == "partial" and partial.incomplete
     assert "devices_layers" in partial.unprocessed_blocks
     assert "measurements" not in partial.passes
+    failed = next(part for part in partial.parts if part["status"] == "failed")
+    assert failed["error"] == failure_code
+    assert not (tmp_path / f"{failed['key']}.part.json").exists()
     assert partial.records["Layer"][0].device_id == partial.records["Device"][0].device_id
     assert any(json.loads(p.read_bytes())["raw_response"] == '{"Device": ['
                for p in tmp_path.glob("*.failure.json"))
