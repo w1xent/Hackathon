@@ -12,10 +12,10 @@ CONTEXT_FIELDS = {
     "area_definition", "certified", "measurement_type", "measurement_method",
     "architecture", "material_class", "device_type", "statistic", "task_id",
     "dataset_id", "dataset_version", "dataset_split", "protocol_id", "metric_variant",
-    "metric_direction", "configuration_id", "experiment_id", "query_set_id",
+    "task_type", "metric_direction", "configuration_id", "experiment_id", "query_set_id",
     "relevance_definition", "evaluation_method", "k", "no_retrieval_ablation",
     "tokenizer", "illumination", "sample_size", "result_origin", "stability_protocol",
-    "measurement_kind", "scan_rate",
+    "measurement_kind", "scan_rate", "metric_canonical", "metric_definition_kind", "metric_definition_text",
 }
 
 

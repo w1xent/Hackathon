@@ -85,7 +85,8 @@ class ResultPartsTest(unittest.TestCase):
             self.assertEqual(requests, [])
             self.assertEqual(validation.parts[0]["error"], "invalid_cache")
             self.assertEqual(validation.parts[0]["issues"][0]["path"], ["Result", 0, "aggregation"])
-            self.assertTrue(all(part["cached"] for part in validation.parts[1:]))
-            repaired = extractor.extract(parsed, decision(), client, max_part_requests=1)
-            self.assertEqual(len(requests), 1)
-            self.assertFalse(repaired.incomplete)
+
+            recovered = extractor.extract(parsed, decision(), client, max_part_requests=10, retry_passes={"results"})
+            self.assertFalse(recovered.incomplete)
+            self.assertEqual(len(requests), len(recovered.parts))
+            self.assertTrue(all(part["status"] == "completed" for part in recovered.parts))

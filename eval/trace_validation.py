@@ -16,6 +16,7 @@ from core.extract import ExtractionResult
 from core.models import create_models, load_schema
 from core.store import Store
 from core.rules import context
+from eval.context_lineage import skipped_diagnostic
 
 
 def trace(domain, pdf, bundle, db, csv_output=None):
@@ -37,6 +38,7 @@ def trace(domain, pdf, bundle, db, csv_output=None):
     linked = {r['record_id']: r for r in adapter._validation_input(document, records)}
     normalized = adapter._normalize(document, records)
     issues = adapter._validate(document, normalized)
+    normalized_fields = {r.record_id: r.fields for r in normalized if r.table == 'results'}
     result = ArticleResult(document, Decision(True, 'Offline review of supplied extraction'), Review(normalized, issues))
     rows = []
     with Store(db) as store:
@@ -58,22 +60,14 @@ def trace(domain, pdf, bundle, db, csv_output=None):
             for issue in card['issues']:
                 if issue['status'] != 'not_evaluable':
                     continue
-                detail = issue['details']
-                absent = detail.get('missing_context', [])
-                # A missing reference is a linking failure; absent source fields are
-                # an extraction-input gap, not proof that the PDF omits them.
-                diagnoses.append({'rule_id': issue['check_name'], 'reason': detail.get('reason'),
-                                  'missing_context': absent, 'missing_inputs': detail.get('missing_inputs', []),
-                                  'stage': 'linking' if missing_links else
-                                           'normalization' if detail.get('reason') == 'incompatible_units' else
-                                           'extraction_input_or_context',
-                                  'message': issue['description']})
+                diagnoses.append(skipped_diagnostic(issue, record.record_id, bundle, linked, normalized_fields))
             rows.append({'record_id': record.record_id, 'metric': record.fields.get('metric_name'),
                          'adapter_context': context(linked[record.record_id]),
                          'sqlite_context': card['fields']['validation_context'],
                          'context_preserved': context(linked[record.record_id]) == card['fields']['validation_context'],
                          'normalization_status': card['fields']['normalization_status'],
-                         'illumination': card['fields'].get('illumination'),
+                         'illumination': card['fields'].get('illumination_normalization'),
+                         'numeric': {k: card['fields'].get(k) for k in ('raw_value','raw_unit','metric_value','metric_unit','normalized_value','normalized_unit','numeric_preservation_reason')},
                          'missing_links': missing_links, 'skipped_rules': diagnoses})
         if csv_output is not None:
             from core.export import export_csv

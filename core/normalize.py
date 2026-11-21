@@ -92,6 +92,8 @@ def normalize_record(record: dict, domain: str) -> dict:
         source_unit = "percent"
     spec = metric_spec(record, domain)
     if spec is None:
+        if source_unit == "score":
+            return finish("ambiguous", "Для score нужны определение метрики и шкала из источника; по величине числа они не определяются.")
         return finish("unsupported", "Метрика отсутствует в словаре: единица, шкала и пределы не предполагаются.")
     out["canonical_metric"] = spec["name"]
     target_unit = spec.get("unit")
@@ -105,6 +107,10 @@ def normalize_record(record: dict, domain: str) -> dict:
             return finish("ambiguous", "Неизвестная шкала: ожидается fraction или percent.")
         if explicit_scale and evidenced_scale and explicit_scale != evidenced_scale:
             return finish("ambiguous", "Единица и подтверждение шкалы противоречат друг другу.")
+        if source_unit == "score":
+            if not evidenced_scale:
+                return finish("ambiguous", "Шкала score неизвестна: требуется явное подтверждение из текста или заголовка.")
+            source_unit = None  # 'score' itself never defines percent or fraction.
         if source_unit and not explicit_scale:
             return finish("invalid", "Единица не соответствует безразмерной метрике.")
         if not explicit_scale and not evidenced_scale:
@@ -165,3 +171,33 @@ def normalize_illumination(record: dict) -> dict:
     else:
         result["status"] = "normalized"
     return result
+
+
+def reported_numeric_pair(record: dict) -> dict:
+    """Preserve a finite reported scalar without claiming a normalized scale.
+
+    A number/unit conflict, interval or ambiguous separator is not resolved by
+    choosing the model's preferred value. Zero is a valid reported number.
+    """
+    record = adapt_record(record)
+    raw = record['raw']
+    value, unit = raw.get('value'), raw.get('unit')
+    if value is None or value == '':
+        value, unit = record.get('metric_value'), record.get('metric_unit')
+    parts = split_reported(value)
+    if parts and parts.get('asymmetric'):
+        return {'value': None, 'unit': unit, 'reason': 'non_scalar_value'}
+    if parts:
+        printed = parts.get('unit')
+        if printed and unit and not same_unit(printed, unit):
+            return {'value': None, 'unit': unit, 'reason': 'conflicting_units'}
+        unit = unit or printed
+        value = join_approx(parts.get('approx'), parts['value'])
+    amount, status, _, suffix = parse_number(value, record, unit_name(unit))
+    if suffix:
+        if unit and not same_unit(unit, '%'):
+            return {'value': None, 'unit': unit, 'reason': 'conflicting_units'}
+        unit = unit or '%'
+    if status != 'parsed' or not math.isfinite(float(amount)):
+        return {'value': None, 'unit': unit, 'reason': 'ambiguous_number' if status == 'ambiguous' else 'non_numeric_value'}
+    return {'value': float(amount), 'unit': unit, 'reason': 'reported_number_preserved'}

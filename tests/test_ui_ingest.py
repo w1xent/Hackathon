@@ -1,15 +1,25 @@
 """Run the real CLI and SQLite behind uploads with offline extraction stages."""
 
+import os
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 from threading import Event
 import unittest
 from unittest.mock import patch
 
-from app.ingest import UploadOutcome, UploadQueue, recorded_outcome, upload_id
+import pymupdf
+
+from app.ingest import UploadEngine, UploadOutcome, UploadQueue, configured_engine, recorded_outcome, upload_id
 from core.contracts import Decision, Document, Page, Record, Review
 from core.pipeline import Stages
 from core.store import Store
+
+
+def pdf_bytes(suffix=b"included"):
+    with pymupdf.open() as document:
+        document.new_page().insert_text((45, 60), "Synthetic publication")
+        return document.tobytes() + b"\n% " + suffix
 
 
 def fixture_stages(domain, directory):
@@ -43,10 +53,10 @@ class UploadQueueTest(unittest.TestCase):
         self.addCleanup(self.queue._pool.shutdown)
 
     def test_same_filename_isolated_and_processed_content_is_reused(self):
-        data = b"%PDF-1.4 included"
+        data = pdf_bytes()
         a = self.queue.submit("solar", "article.pdf", data)
         self.assertEqual(a.future.result(timeout=15), UploadOutcome("ok", "complete", True))
-        for domain, blob in (("solar", b"%PDF-1.4 excluded"), ("rag", data)):
+        for domain, blob in (("solar", pdf_bytes(b"excluded")), ("rag", data)):
             job = self.queue.submit(domain, "article.pdf", blob)
             expected = domain == "rag"
             self.assertEqual(job.future.result(timeout=15), UploadOutcome("ok", "complete", expected))
@@ -65,7 +75,7 @@ class UploadQueueTest(unittest.TestCase):
         corpus = self.queue.corpus("solar")
         for suffix, outcome in ((b"parse failed", UploadOutcome("failed", "parse")),
                                 (b"manual", UploadOutcome("needs_review", "screen"))):
-            data = b"%PDF-1.4 " + suffix
+            data = pdf_bytes(suffix)
             job = self.queue.submit("solar", "same-name.pdf", data)
             self.assertEqual(job.future.result(timeout=15), outcome)
             self.assertEqual(recorded_outcome(corpus, "solar", upload_id(data)), outcome)
@@ -74,6 +84,8 @@ class UploadQueueTest(unittest.TestCase):
 
     def test_repeated_click_cannot_start_a_second_job_in_the_same_domain(self):
         started, release = Event(), Event()
+        data = pdf_bytes()
+        other = pdf_bytes(b"other")
 
         def process(*args):
             started.set()
@@ -81,13 +93,71 @@ class UploadQueueTest(unittest.TestCase):
             return UploadOutcome("ok", "complete", True)
 
         with patch.object(self.queue, "_process", side_effect=process) as worker:
-            first = self.queue.submit("solar", "a.pdf", b"same")
+            first = self.queue.submit("solar", "a.pdf", data)
             try:
                 self.assertTrue(started.wait(timeout=5))
-                self.assertIs(self.queue.submit("solar", "a.pdf", b"same"), first)
+                self.assertIs(self.queue.submit("solar", "a.pdf", data), first)
                 with self.assertRaisesRegex(ValueError, "Дождись завершения"):
-                    self.queue.submit("solar", "b.pdf", b"different")
+                    self.queue.submit("solar", "b.pdf", other)
                 self.assertIs(self.queue.latest("solar"), first)
+            finally:
+                release.set()
+            self.assertEqual(first.future.result(timeout=5).status, "ok")
+            worker.assert_called_once()
+
+    def test_save_without_engine_then_process_saved_pdf_from_another_session(self):
+        viewer = UploadQueue(self.queue.root, engine=None)
+        self.addCleanup(viewer._pool.shutdown)
+        data = pdf_bytes()
+        with patch("app.ingest.run_cli") as runner:
+            saved = viewer.save("rag", r"C:\papers\публикация.pdf", data)
+            self.assertEqual(saved.name, "публикация.pdf")
+            self.assertFalse(viewer.corpus("rag").db.exists())
+            with self.assertRaisesRegex(ValueError, "Python"):
+                viewer.submit_saved("rag", saved.publication_id)
+            runner.assert_not_called()
+        self.assertEqual(self.queue.saved("rag"), [saved])
+        job = self.queue.submit_saved("rag", saved.publication_id)
+        self.assertEqual(job.future.result(timeout=15), UploadOutcome("ok", "complete", True))
+        self.assertTrue(self.queue.corpus("rag").db.is_file())
+
+    def test_invalid_upload_is_not_saved_and_modified_file_is_not_processed(self):
+        with self.assertRaisesRegex(ValueError, "PDF"):
+            self.queue.save("solar", "not.pdf", b"not a pdf")
+        self.assertEqual(self.queue.saved("solar"), [])
+        saved = self.queue.save("solar", "article.pdf", pdf_bytes())
+        path = self.queue.corpus("solar").pdf_dir / f"{saved.publication_id}.pdf"
+        path.write_bytes(pdf_bytes(b"changed"))
+        with patch("app.ingest.run_cli") as runner:
+            job = self.queue.submit_saved("solar", saved.publication_id)
+            self.assertEqual(job.future.result(timeout=15), UploadOutcome("local_failed", error_code="file_changed"))
+            runner.assert_not_called()
+
+    def test_frozen_app_accepts_an_explicit_external_interpreter(self):
+        project = Path(__file__).resolve().parents[1]
+        with (patch.object(sys, "frozen", True, create=True),
+              patch.dict(os.environ, {"SCIEXTRACT_ENGINE_PROJECT": str(project),
+                                      "SCIEXTRACT_ENGINE_PYTHON": sys.executable})):
+            self.assertEqual(configured_engine(), UploadEngine(project, Path(sys.executable)))
+
+    def test_two_queues_sharing_a_corpus_do_not_start_parallel_workers(self):
+        second = UploadQueue(self.queue.root)
+        self.addCleanup(second._pool.shutdown)
+        data = pdf_bytes()
+        saved = self.queue.save("solar", "article.pdf", data)
+        started, release = Event(), Event()
+
+        def run(*_args):
+            started.set()
+            release.wait(timeout=5)
+            return UploadOutcome("ok", "complete", True)
+
+        with patch("app.ingest.run_cli", side_effect=run) as worker:
+            first = self.queue.submit_saved("solar", saved.publication_id)
+            try:
+                self.assertTrue(started.wait(timeout=5))
+                duplicate = second.submit_saved("solar", saved.publication_id)
+                self.assertEqual(duplicate.future.result(timeout=5).status, "busy")
             finally:
                 release.set()
             self.assertEqual(first.future.result(timeout=5).status, "ok")
