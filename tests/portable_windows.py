@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import ssl
 import subprocess
@@ -16,6 +17,7 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 from zipfile import ZipFile
 
+import certifi
 from playwright.sync_api import expect, sync_playwright
 import pymupdf
 import trustme
@@ -82,6 +84,8 @@ def fixture_kie(root):
     ca = trustme.CA()
     ca_path = root / "fixture-ca.pem"
     ca.cert_pem.write_to_path(ca_path)
+    # The fixture CA joins the public roots so Docling and OCR can download models.
+    ca_path.write_bytes(Path(certifi.where()).read_bytes() + b"\n" + ca_path.read_bytes())
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ca.issue_cert(HOST).configure_cert(context)
     with ThreadingHTTPServer((HOST, 0), Handler) as fixture:
@@ -110,7 +114,12 @@ def browser_walkthrough(page, url):
     expect(page.get_by_text("Ключ KIE сохранён.")).to_be_visible()
     page.get_by_text("Разрешаю отправить данные этой публикации в KIE", exact=True).click()
     page.get_by_role("button", name="Обработать PDF").click()
-    expect(page.get_by_text("Обработка завершена. Данные сохранены в SQLite.")).to_be_visible(timeout=480_000)
+    success = page.get_by_text("Обработка завершена. Данные сохранены в SQLite.", exact=True)
+    other = page.locator(".st-key-next_steps [data-testid=stAlert]").filter(has_text=re.compile(
+        "Обработка не завершена|Конвейер не запустился|ручное решение|исключена при отборе|Сохрани ключ KIE",
+    ))
+    expect(success.or_(other).first).to_be_visible(timeout=480_000)
+    expect(success).to_be_visible(timeout=3000)
     print("PASS embedded Python, CLI, Docling and KIE protocol", flush=True)
     page.get_by_role("button", name="Открыть записи").click()
     expect(page.get_by_test_id("stDataFrame")).to_be_visible()
