@@ -1,0 +1,241 @@
+"""Терпимый режим конвейера (VINITI_TOLERANT=1) и значения графиков в этапе results.
+
+По умолчанию режим выключен — поведение прежнее (это проверяют тесты роли 3). Здесь — что меняется при
+включении: сбой части не останавливает остальные части, сбой сервера повторяется один раз, лишние поля
+в ответе модели отбрасываются, висячие связи снимаются; `chart_values` рисунка доходит до запроса results.
+"""
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+from pydantic import BaseModel, ConfigDict
+
+from core.extract import Extractor
+from core.llm import LLMClient, LLMError, validate_answer
+from core.models import DOMAINS_DIR
+
+from .test_role3_extract import PASS_NAMES, answers, decision, document, mock_client
+
+
+@pytest.fixture()
+def tolerant(monkeypatch):
+    monkeypatch.setenv("VINITI_TOLERANT", "1")
+
+
+class _Row(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    a: int
+
+
+class _Answer(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    rows: list[_Row]
+
+
+EXTRA = '{"rows": [{"a": 1, "junk": "x"}]}'
+
+
+def test_extra_fields_rejected_by_default(monkeypatch):
+    monkeypatch.delenv("VINITI_TOLERANT", raising=False)
+    with pytest.raises(LLMError) as err:
+        validate_answer(EXTRA, _Answer)
+    assert err.value.code == "schema_validation"
+
+
+def test_extra_fields_dropped_in_tolerant_mode(tolerant):
+    assert validate_answer(EXTRA, _Answer) == _Answer(rows=[_Row(a=1)])
+    with pytest.raises(LLMError):  # другие ошибки схемы по-прежнему отклоняют ответ
+        validate_answer('{"rows": [{"a": "one", "junk": "x"}]}', _Answer)
+
+
+def _flaky_client(fixtures, calls, fail_stage, error):
+    """Первый вызов этапа fail_stage падает с error, следующие — отвечают фикстурой."""
+    seen = {}
+
+    def transport(_model, messages, schema, _options):
+        stage = schema["title"].removeprefix("Pass_")
+        calls.append(stage)
+        seen[stage] = seen.get(stage, 0) + 1
+        if stage == fail_stage and seen[stage] == 1:
+            raise error
+        return json.dumps(fixtures[stage])
+
+    return LLMClient("test-mock", transport)
+
+
+def test_server_error_retried_once_in_tolerant_mode(tolerant):
+    calls = []
+    result = Extractor("solar").extract(
+        document(), decision(), _flaky_client(answers(), calls, PASS_NAMES[1], LLMError("service_unavailable", "5xx")),
+        stop_on_llm_error=True)
+    assert calls.count(PASS_NAMES[1]) == 2 and result.passes[PASS_NAMES[1]] == "completed"
+    assert result.records["Device"][0].device_id == "DV1"
+
+
+def test_server_error_not_retried_by_default(monkeypatch):
+    monkeypatch.delenv("VINITI_TOLERANT", raising=False)
+    calls = []
+    result = Extractor("solar").extract(
+        document(), decision(), _flaky_client(answers(), calls, PASS_NAMES[1], LLMError("service_unavailable", "5xx")),
+        stop_on_llm_error=True)
+    assert calls.count(PASS_NAMES[1]) == 1 and result.passes[PASS_NAMES[1]] == "failed"
+
+
+def _dangling():
+    fixture = answers()
+    fixture[PASS_NAMES[3]]["Result"][0]["device_id"] = "DV_MISSING"
+    return fixture
+
+
+def test_dangling_link_makes_extraction_incomplete_by_default(monkeypatch):
+    monkeypatch.delenv("VINITI_TOLERANT", raising=False)
+    result = Extractor("solar").extract(document(), decision(), mock_client(_dangling(), []))
+    assert result.processing(PASS_NAMES)["incomplete"]
+    assert any(d.code == "unresolved_link" for d in result.diagnostics)
+
+
+def test_dangling_link_dropped_in_tolerant_mode(tolerant):
+    result = Extractor("solar").extract(document(), decision(), mock_client(_dangling(), []))
+    r1 = next(r for r in result.records["Result"] if r.result_id == "R1")
+    assert r1.device_id is None and r1.raw_value == "22.4"  # значение сохранено, снята только ссылка
+    assert any(d.code == "dangling_link_dropped" and "DV_MISSING" in d.detail for d in result.diagnostics)
+    assert not any(d.code == "unresolved_link" for d in result.diagnostics)
+    assert not result.processing(PASS_NAMES)["incomplete"]
+
+
+# ---------------------------------------------------------------- сбой одной части этапа results
+
+def _small_parts_domain(tmp_path):
+    """Копия настроек Solar с маленькими частями results: этап делится на несколько частей."""
+    dst = tmp_path / "domains"
+    shutil.copytree(DOMAINS_DIR / "solar", dst / "solar")
+    shutil.copytree(DOMAINS_DIR / "rag", dst / "rag")
+    cfg = dst / "solar" / "extract.yaml"
+    text = cfg.read_text(encoding="utf-8")
+    cfg.write_text(text.replace("    part_input_bytes: 22000", "    part_input_bytes: 14000"), encoding="utf-8")
+    return dst
+
+
+def _many_results_document():
+    parsed = document()
+    for i in range(12):
+        sentence = f"Device batch {i} reached a power conversion efficiency of {20 + i / 10:.1f}% under AM1.5G. " * 6
+        parsed["blocks"].append({"block_id": f"p4_x{i + 1}", "kind": "text", "page": 4, "text_pdf": sentence})
+    return parsed
+
+
+def _part_failing_client(calls):
+    seen = {"results": 0}
+
+    def transport(_model, messages, schema, _options):
+        stage = schema["title"].removeprefix("Pass_")
+        calls.append(stage)
+        if stage == "results":
+            seen["results"] += 1
+            if seen["results"] == 1:
+                raise LLMError("schema_validation", "JSON failed schema validation: extra_forbidden")
+            return json.dumps({"Result": []})
+        return json.dumps(answers()[stage])
+
+    return LLMClient("test-mock", transport)
+
+
+def _results_parts(tmp_path, monkeypatch, tolerant_mode):
+    if tolerant_mode:
+        monkeypatch.setenv("VINITI_TOLERANT", "1")
+    else:
+        monkeypatch.delenv("VINITI_TOLERANT", raising=False)
+    calls = []
+    extractor = Extractor("solar", domains_dir=_small_parts_domain(tmp_path))
+    result = extractor.extract(_many_results_document(), decision(), _part_failing_client(calls))
+    return calls, [p for p in result.parts if p["stage"] == "results"]
+
+
+def test_failed_part_blocks_rest_by_default(tmp_path, monkeypatch):
+    calls, parts = _results_parts(tmp_path, monkeypatch, tolerant_mode=False)
+    assert len(parts) >= 2 and calls.count("results") == 1
+    assert [p["status"] for p in parts][1:] == ["pending"] * (len(parts) - 1)
+
+
+def test_failed_part_does_not_block_rest_in_tolerant_mode(tmp_path, monkeypatch):
+    calls, parts = _results_parts(tmp_path, monkeypatch, tolerant_mode=True)
+    assert len(parts) >= 2 and calls.count("results") == len(parts)
+    assert parts[0]["status"] == "failed" and all(p["status"] == "completed" for p in parts[1:])
+
+
+# ---------------------------------------------------------------- значения графиков и таблицы с числами
+
+def _with_figure_and_bare_table():
+    parsed = document()
+    parsed["blocks"] += [
+        {"block_id": "p5_c1", "kind": "caption", "page": 5, "text_pdf": "Fig. 2. Stability of the champion device.",
+         "label": "Fig. 2", "caption_of": "p5_f1"},
+        {"block_id": "p5_f1", "kind": "picture", "page": 5, "label": "Fig. 2", "caption_ids": ["p5_c1"],
+         "text": "", "text_pdf": "",
+         "chart_values": [{"series": "champion", "x": "1000 h", "metric": "normalized PCE", "value": "90",
+                           "unit": "%", "printed": False, "panel": None}]},
+        {"block_id": "p6_h1", "kind": "section_header", "page": 6, "text": "Appendix"},
+        {"block_id": "p6_t1", "kind": "table", "page": 6, "text": "", "text_pdf": "A 1.2 3.4",
+         "cells": [{"cell_id": "p6_t1_r0c0", "row": 0, "col": 0, "header": True, "text_pdf": "A"},
+                   {"cell_id": "p6_t1_r1c0", "row": 1, "col": 0, "text_pdf": "1.2 3.4"}]},
+    ]
+    return parsed
+
+
+def _results_request(parsed):
+    calls = []
+    Extractor("solar").extract(parsed, decision(), mock_client(answers(), calls))
+    return [request for stage, request, _ in calls if stage == "results"]
+
+
+def test_chart_values_reach_results_request():
+    blocks = [b for request in _results_request(_with_figure_and_bare_table()) for b in request["blocks"]]
+    figure = next(b for b in blocks if b["block_id"] == "p5_f1")
+    assert figure["chart_values"] == [{"series": "champion", "x": "1000 h", "metric": "normalized PCE",
+                                       "value": "90", "unit": "%", "printed": False}]
+
+
+def test_table_with_numbers_kept_in_results_context():
+    blocks = [b["block_id"] for request in _results_request(_with_figure_and_bare_table()) for b in request["blocks"]]
+    assert "p6_t1" in blocks
+
+
+def test_no_chart_values_key_without_charts():
+    blocks = [b for request in _results_request(document()) for b in request["blocks"]]
+    assert not any("chart_values" in b for b in blocks)
+
+
+def test_results_prompts_explain_chart_values():
+    for domain in ("rag", "solar"):
+        text = (DOMAINS_DIR / domain / "prompts" / "results.md").read_text(encoding="utf-8")
+        assert "chart_values" in text and "visual_only" in text
+
+
+# ---------------------------------------------------------------- весь конвейер: неполное извлечение выгружается
+
+@pytest.mark.parametrize("tolerant_mode,status", [(False, "failed"), (True, "ok")])
+def test_pipeline_exports_incomplete_article_only_in_tolerant_mode(tmp_path, monkeypatch, tolerant_mode, status):
+    from core import adapter
+    from core.contracts import Article
+    from core.pipeline import process_article
+    from core.store import Store
+
+    from .test_core_integration import _stage_fixture_pdf
+
+    if tolerant_mode:
+        monkeypatch.setenv("VINITI_TOLERANT", "1")
+    else:
+        monkeypatch.delenv("VINITI_TOLERANT", raising=False)
+    raw = document()
+    pdf_path = tmp_path / "DUMMY.pdf"
+    _stage_fixture_pdf(raw, pdf_path, monkeypatch)
+    fixture = _dangling()
+    fixture[PASS_NAMES[3]]["Result"] = fixture[PASS_NAMES[3]]["Result"][:2]  # только записи, валидные для контракта
+    stages = adapter.build("solar", tmp_path, cache_dir=tmp_path / "cache", client=mock_client(fixture, []))
+    with Store(tmp_path / "results.sqlite") as store:
+        outcome = process_article(Article("solar", pdf_path), stages, store)
+        assert outcome.status == status, outcome
+        if tolerant_mode:
+            card = store.get_card("solar", "DUMMY", "R1")
+            assert card["fields"].get("device_id") is None and card["fields"]["raw_value"] == "22.4"

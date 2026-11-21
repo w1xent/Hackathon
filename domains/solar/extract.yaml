@@ -53,7 +53,7 @@ passes:
     max_output_tokens: 8192
     prompt: results.md
     entities: [Result]
-    part_input_bytes: 30000
+    part_input_bytes: 22000
     part_prior_entities: [Material, Device, Measurement]
     input_prior_sources: [Device, Measurement]
     input_prior_fields:

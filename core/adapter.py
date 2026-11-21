@@ -3,6 +3,7 @@
 from dataclasses import asdict, replace
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 
 from core.contracts import Block, Decision, Document, Issue, Page, Record, Review, Source, adapt_record
@@ -102,7 +103,8 @@ def _records(document, schema, extraction):
 
 
 def extraction_handoff(document, schema, result, processing):
-    if processing["incomplete"]:
+    # терпимый режим (VINITI_TOLERANT=1): неполное извлечение тоже передаётся дальше, с пометкой в processing
+    if processing["incomplete"] and os.environ.get("VINITI_TOLERANT") != "1":
         return Extraction(Review(()), processing)
     records = _records(document, schema, result)
     return Extraction(Review(records, tuple(_refinement_issues(result.refinements, records))), processing)
@@ -252,6 +254,13 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
                                 client.generation_options().model_dump(mode="json"), max_part_requests],
                                sort_keys=True).encode())
 
+    from core.charts import enrich as read_charts, mode_from_env
+
+    charts = mode_from_env()  # VINITI_CHARTS: off | cache | on — значения с графиков (роль 2)
+    if charts != "off":
+        versions.update(json.dumps(["charts", charts]).encode())
+    if os.environ.get("VINITI_TOLERANT") == "1":
+        versions.update(b"tolerant")
     corpus = sha256(str(pdf_dir.resolve()).encode()).hexdigest()[:16]
 
     def parse(article):
@@ -259,6 +268,7 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
                               out_root=cache_dir / "parsed" / corpus)
         if parsed.get("status") != "success":
             raise ValueError(f"PDF parser status: {parsed.get('status')}")
+        read_charts(parsed, article.path, domain=domain, mode=charts)
         return _document(article, parsed)
 
     def classify(document):
@@ -272,7 +282,8 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
     def extract(document, _decision):
         result = extractor.extract(
             document.parsed, classify(document), client,
-            verify_pdf=True, stop_on_llm_error=True, max_part_requests=max_part_requests,
+            verify_pdf=True, stop_on_llm_error=os.environ.get("VINITI_TOLERANT") != "1",
+            max_part_requests=max_part_requests,
             max_requests=max_requests,
         )
         processing = result.processing(spec.id for spec, _, _ in extractor.stages)

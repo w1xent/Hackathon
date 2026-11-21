@@ -116,6 +116,19 @@ def validate_answer(content: str | None, response_model: type[Response]) -> Resp
     try:
         return response_model.model_validate_json(answer, strict=True)
     except ValidationError as exc:
+        errors = exc.errors(include_input=False)
+        # Терпимый режим (VINITI_TOLERANT=1): лишние поля, добавленные моделью, отбрасываются, остальное проверяется строго.
+        if os.environ.get("VINITI_TOLERANT") == "1" and errors and all(e["type"] == "extra_forbidden" for e in errors):
+            for error in errors:
+                node = payload
+                for part in error["loc"][:-1]:
+                    node = node[part]
+                if isinstance(node, dict):
+                    node.pop(error["loc"][-1], None)
+            try:
+                return response_model.model_validate_json(json.dumps(payload, ensure_ascii=False), strict=True)
+            except ValidationError as retry:
+                exc = retry
         # Pydantic's default message may contain raw inputs, including arbitrary text.
         codes = sorted({error["type"] for error in exc.errors(include_input=False)})
         raise LLMError("schema_validation", "JSON failed schema validation: " + ", ".join(codes),

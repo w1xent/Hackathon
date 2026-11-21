@@ -3,6 +3,7 @@
 from dataclasses import asdict, dataclass, field
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
@@ -18,6 +19,12 @@ from core.llm import GenerationOptions, LLMClient, LLMError, validate_answer
 from core.models import DOMAINS_DIR, DomainModels, Identifier
 from core.rag_records import without_topic_table_copies
 from core.solar_records import make_table_record, table_record_value
+
+
+def _tolerant() -> bool:
+    """Терпимый режим (VINITI_TOLERANT=1): сбой части не останавливает статью и остальные части этапа,
+    сбой сервера повторяется один раз, висячие связи снимаются. По умолчанию выключен."""
+    return os.environ.get("VINITI_TOLERANT") == "1"
 
 
 _FIGURE_REFERENCE = re.compile(r"\b(?:fig\.?|figure)\s*(\d+)\b", re.I)
@@ -116,7 +123,7 @@ class ExtractionResult:
         for item in self.diagnostics:
             if item.code in source_codes or (item.stage == "ground" and item.code in {"needs_review", "visual_only"}):
                 source_review.append(asdict(item))
-            elif item.code not in {"cache_write", "table_copy"}:
+            elif item.code not in {"cache_write", "table_copy", "dangling_link_dropped"}:
                 failures.append(asdict(item))
         incomplete = self.status != "skipped" and (
             not self.links_valid or bool(failures or unprocessed)
@@ -221,6 +228,9 @@ class _Document:
             if spec.part_selection == "context" and block["kind"] == "table":
                 score += 1
             captioned_figure = spec.include_captioned_figures and block["kind"] in {"picture", "chart"} and captions
+            captioned_figure = captioned_figure or bool(block.get("chart_values") and "Result" in spec.entities)
+            if "Result" in spec.entities and block.get("kind") == "table" and re.search(r"\d", searchable):
+                score = max(score, 1)  # таблица с числами без ключевых слов не выпадает из контекста результатов
             if not (score or priority_table or captioned_figure) or not searchable.strip():
                 continue
             if block.get("kind") == "table":
@@ -248,6 +258,10 @@ class _Document:
                     {key: caption[key] for key in ("block_id", "text", "text_pdf") if key in caption}
                     for caption in captions
                 ]
+            if block.get("chart_values") and "Result" in spec.entities:
+                # Read from the figure image by role 2 (core.charts); printed=false means estimated from the axes.
+                payload["chart_values"] = [{key: value for key, value in item.items() if value is not None}
+                                           for item in block["chart_values"]]
             cost = len(_json(payload).encode("utf-8")) + 1
             if cost > budget:
                 omitted += 1
@@ -459,8 +473,17 @@ class Extractor:
                             }))
 
                         kwargs = {"on_response": save_raw} if path is not None else {}
-                        answer = llm.generate(system_prompt=instructions, user_prompt=_json(request),
-                                              response_model=response, options=stage_options, **kwargs)
+                        attempts = 2 if _tolerant() else 1
+                        for attempt in range(attempts):
+                            try:
+                                answer = llm.generate(system_prompt=instructions, user_prompt=_json(request),
+                                                      response_model=response, options=stage_options, **kwargs)
+                                break
+                            except LLMError as retry_exc:
+                                if attempt == attempts - 1 or retry_exc.code not in {"service_unavailable", "timeout",
+                                                                                     "network_error"}:
+                                    raise
+                                result.requests_used += 1
                         request_event["status"] = "completed"
                 except (LLMError, OSError) as exc:
                     if isinstance(exc, OSError):
@@ -827,7 +850,7 @@ class Extractor:
                             result.diagnostics.append(Diagnostic(
                                 spec.id, "cache_write", "Could not save rejected part response.",
                             ))
-                    blocked = True
+                    blocked = not _tolerant()  # в терпимом режиме сбой части не останавливает остальные части этапа
                     continue
                 finally:
                     entry["seconds"] = round(perf_counter() - start, 3)
@@ -1173,7 +1196,37 @@ class Extractor:
                         accepted.append(originals[entity, data.get(key)])
             result.records[entity] = accepted
 
+    def _drop_dangling_links(self, result):
+        """Терпимый режим: ссылка на сущность, которой нет среди извлечённых, снимается (поле -> null / из списка),
+        вместо того чтобы признать всю статью неполной."""
+        ids = {entity: {getattr(row, self.models.schema.entities[entity].id_field) for row in rows}
+               for entity, rows in result.records.items()}
+        dropped = set()
+        for entity, rows in result.records.items():
+            spec = self.models.schema.entities[entity]
+            for i, row in enumerate(rows):
+                update = {}
+                for name, field_spec in spec.fields.items():
+                    ref, value = field_spec.reference, getattr(row, name, None)
+                    if ref is None or value is None:
+                        continue
+                    if ref.many:
+                        kept = [v for v in value if v in ids.get(ref.entity, set())]
+                        if len(kept) != len(value):
+                            update[name] = kept or None
+                            dropped.update(f"{entity}.{name} -> {ref.entity}/{v}" for v in value if v not in kept)
+                    elif value not in ids.get(ref.entity, set()):
+                        update[name] = None
+                        dropped.add(f"{entity}.{name} -> {ref.entity}/{value}")
+                if update:
+                    rows[i] = row.model_copy(update=update)
+        if dropped:
+            result.diagnostics[:] = [d for d in result.diagnostics if not (d.code == "unresolved_link" and d.detail in dropped)]
+            result.diagnostics.extend(Diagnostic("final", "dangling_link_dropped", d) for d in sorted(dropped))
+
     def _finish(self, result):
+        if _tolerant():
+            self._drop_dangling_links(result)
         self._check_links(result, "final", only=result.records)
         if len(result.records.get(self.publication, [])) != 1:
             result.diagnostics.append(Diagnostic("final", "missing_publication", "Expected one publication row."))
