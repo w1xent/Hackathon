@@ -46,11 +46,13 @@ class ResultPartsTest(unittest.TestCase):
             spec, response, prompt = extractor.stages[-1]
             extractor.stages[-1] = (spec.model_copy(update={"part_input_bytes": 14000}), response, prompt)
             client = LLMClient("mock", transport)
-            partial = extractor.extract(parsed, decision(), client, max_part_requests=10)
+            partial = extractor.extract(parsed, decision(), client, max_part_requests=12)
             self.assertEqual(partial.passes["results"], "partial")
             self.assertEqual(partial.parts[1]["http_status"], 503)
             self.assertEqual(partial.parts[1]["requests"], 2)
-            self.assertTrue(all(part["status"] == "completed" for part in partial.parts[2:]))
+            self.assertTrue(all(part["status"] == "completed" for part in partial.parts[2:]),
+                            [(part["stage"], part["part"], part["status"], part.get("error"))
+                             for part in partial.parts])
             self.assertTrue(partial.incomplete)
             saved = partial.records["Result"][0].result_id
             archived = list(Path(folder).glob("*.part.json"))
@@ -64,7 +66,7 @@ class ResultPartsTest(unittest.TestCase):
 
             fail = False
             requests.clear()
-            resumed = extractor.extract(parsed, decision(), client, max_part_requests=10)
+            resumed = extractor.extract(parsed, decision(), client, max_part_requests=12)
             self.assertEqual(resumed.passes["results"], "completed")
             self.assertTrue(resumed.parts[0]["cached"])
             self.assertEqual(len(requests), 1)
@@ -86,7 +88,13 @@ class ResultPartsTest(unittest.TestCase):
             self.assertEqual(validation.parts[0]["error"], "invalid_cache")
             self.assertEqual(validation.parts[0]["issues"][0]["path"], ["Result", 0, "aggregation"])
 
-            recovered = extractor.extract(parsed, decision(), client, max_part_requests=10, retry_passes={"results"})
+            repaired = extractor.extract(parsed, decision(), client, max_part_requests=1)
+            self.assertFalse(repaired.incomplete)
+            self.assertEqual(len(requests), 1)
+            self.assertTrue(first_path.with_suffix(".invalid-cache.json").is_file())
+
+            requests.clear()
+            recovered = extractor.extract(parsed, decision(), client, max_part_requests=12, retry_passes={"results"})
             self.assertFalse(recovered.incomplete)
             self.assertEqual(len(requests), len(recovered.parts))
             self.assertTrue(all(part["status"] == "completed" for part in recovered.parts))
