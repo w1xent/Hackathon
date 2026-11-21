@@ -31,6 +31,7 @@ ISSUE = {"violation": ("Нарушение", "error"), "not_evaluable": ("Про
 ATTEMPT = {
     "ok": ("Обработка завершена", "ok"),
     "failed": ("Ошибка обработки", "error"),
+    "incomplete": ("Неполный прогон", "error"),
     "needs_review": ("Нужно решение", "warning"),
 }
 MODE = {
