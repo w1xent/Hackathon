@@ -17,10 +17,9 @@ from launch_sciextract import HOST, free_port, stop_server, wait_until_ready
 
 
 def select_first_row(page: Page) -> None:
-    # Streamlit draws its row checkboxes on the grid canvas. The first body row
-    # starts after the header, and the selection column precedes the data.
-    canvas = page.get_by_test_id("stDataFrame").locator("canvas").first
-    canvas.click(position={"x": 17, "y": 56})
+    # Glide draws the checkboxes on canvas and handles pointer input on its scroll layer.
+    scroller = page.get_by_test_id("stDataFrame").locator(".dvn-scroller")
+    scroller.click(position={"x": 17, "y": 56})
 
 
 def select_option(page: Page, control: Locator, value: str) -> None:
