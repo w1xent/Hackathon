@@ -210,10 +210,13 @@ def test_no_chart_values_key_without_charts():
     assert not any("chart_values" in b for b in blocks)
 
 
-def test_results_prompts_explain_chart_values():
+def test_chart_instructions_only_where_needed():
+    """Пояснение про chart_values добавляет код роли 3 только к запросам с графиками; статичные промпты
+    results его не содержат — без графиков промпт и кэш ответов не меняются."""
+    from core.extract import _CHART_INSTRUCTIONS
+    assert "chart_values" in _CHART_INSTRUCTIONS
     for domain in ("rag", "solar"):
-        text = (DOMAINS_DIR / domain / "prompts" / "results.md").read_text(encoding="utf-8")
-        assert "chart_values" in text and "visual_only" in text
+        assert "chart_values" not in (DOMAINS_DIR / domain / "prompts" / "results.md").read_text(encoding="utf-8")
 
 
 # ---------------------------------------------------------------- весь конвейер: неполное извлечение выгружается

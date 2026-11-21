@@ -250,10 +250,9 @@ class _Document:
             if spec.part_selection == "context" and block["kind"] == "table":
                 score += 1
             captioned_figure = spec.include_captioned_figures and block["kind"] in {"picture", "chart"} and captions
-            captioned_figure = captioned_figure or bool(block.get("chart_values") and "Result" in spec.entities)
             if "Result" in spec.entities and block.get("kind") == "table" and re.search(r"\d", searchable):
                 score = max(score, 1)  # таблица с числами без ключевых слов не выпадает из контекста результатов
-            if not (score or priority_table or captioned_figure) or not searchable.strip():
+            if not chart_values and (not (score or priority_table or captioned_figure) or not searchable.strip()):
                 continue
             if block.get("kind") == "table":
                 score += spec.table_boost
@@ -285,10 +284,6 @@ class _Document:
                     {key: caption[key] for key in ("block_id", "text", "text_pdf") if key in caption}
                     for caption in captions
                 ]
-            if block.get("chart_values") and "Result" in spec.entities:
-                # Read from the figure image by role 2 (core.charts); printed=false means estimated from the axes.
-                payload["chart_values"] = [{key: value for key, value in item.items() if value is not None}
-                                           for item in block["chart_values"]]
             cost = len(_json(payload).encode("utf-8")) + 1
             if cost > budget:
                 omitted += 1
@@ -883,7 +878,7 @@ class Extractor:
                         _atomic_write(path.with_suffix(".invalid-cache.json"),
                                       _json({"raw_cache": invalid_cache.decode("utf-8", errors="replace")}))
                     answer, halt_requests = self._request_part(
-                        path, entry, llm, response, options, instructions, payload, schema, limit,
+                        path, entry, llm, response, options, part_instructions, payload, schema, limit,
                     )
                 except OSError:
                     entry.update(status="failed", error="cache_write")
