@@ -243,7 +243,7 @@ def portable_environment(profile, mock, certificate):
     env = {key: value for key, value in os.environ.items()
            if not key.upper().startswith(("KIE_", "SCIEXTRACT_", "PYTHON", "HF_", "DOCLING_"))
            and key.upper() not in {"TESSERACT_CMD", "TESSDATA_PREFIX", "VINITI_ENV_FILE"}}
-    windir = Path(env["SystemRoot"])
+    windir = Path(env["SYSTEMROOT"])
     env["PATH"] = os.pathsep.join(map(str, (windir / "System32", windir)))
     assert shutil.which("python.exe", path=env["PATH"]) is None
     env.update(LOCALAPPDATA=str(profile), HF_HUB_OFFLINE="1", KIE_BASE_URL=mock.url,
@@ -263,9 +263,10 @@ def verify_browser(executable, directory, output):
                      "HF_HOME": str(profile / "ocr-hf-cache")}
         checker = Path(__file__).with_name("check_windows_ocr.py").resolve()
         with (output / "ocr.log").open("wb") as check_log:
-            subprocess.run([python, "-I", "-X", "utf8", checker], cwd=profile, env=check_env,
-                           stdout=check_log, stderr=subprocess.STDOUT, check=True, timeout=210)
-        print((output / "ocr.log").read_text(encoding="utf-8").strip(), flush=True)
+            ocr = subprocess.run([python, "-I", "-X", "utf8", checker], cwd=profile, env=check_env,
+                                 stdout=check_log, stderr=subprocess.STDOUT, timeout=210)
+        print((output / "ocr.log").read_text(encoding="utf-8", errors="replace").strip(), flush=True)
+        ocr.check_returncode()
         print("Launch: no arguments, no Python on PATH, fresh profile, relocated ZIP, offline model files", flush=True)
 
         server = subprocess.Popen([str(executable)], cwd=profile, env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -297,7 +298,7 @@ def verify_browser(executable, directory, output):
                     context.close()
         finally:
             if server.poll() is None:
-                subprocess.run([str(Path(env["SystemRoot"]) / "System32" / "taskkill.exe"),
+                subprocess.run([str(Path(env["SYSTEMROOT"]) / "System32" / "taskkill.exe"),
                                 "/PID", str(server.pid), "/T", "/F"], stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL, check=False)
             stop_server(server)
