@@ -80,7 +80,7 @@ def mock_kie(directory: Path):
         @staticmethod
         def answer(stage, request):
             if stage == "publication_materials":
-                return {"Publication": [{"title": PAPER_TITLE}] if request["part"]["number"] == 1 else [],
+                return {"Publication": [{"title": PAPER_TITLE}] if request.get("part", {}).get("number", 1) == 1 else [],
                         "Material": []}
             if stage == "devices_layers":
                 return {"Device": [], "Layer": []}

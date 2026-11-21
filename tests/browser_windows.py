@@ -175,6 +175,7 @@ def check_portable_upload(page, mock, user_dir):
     set_key(page, "invalid-test-key")
     submit_pdf(page, "Повторить обработку")
     expect(page.get_by_text("KIE отклонил ключ или доступ.", exact=False)).to_be_visible(timeout=300000)
+    print("New PDF: missing and rejected API keys diagnosed by the packaged CLI", flush=True)
     set_key(page, "synthetic-test-key")
     assert 'KIE_API_KEY="synthetic-test-key"' in (user_dir / "SciExtract" / ".env").read_text(encoding="utf-8")
     submit_pdf(page, "Повторить обработку")

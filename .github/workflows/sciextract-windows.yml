@@ -35,10 +35,6 @@ jobs:
         with:
           python-version: '3.13'
           architecture: x64
-      - name: Install viewer dependencies
-        run: python -m pip install -r packaging/windows-requirements.txt
-      - name: Run interface and launcher tests
-        run: python -m unittest -v tests.test_ui_data tests.test_ui_ingest tests.test_desktop
       - name: Look up a previously built ZIP for the same application sources
         id: cached_bundle
         uses: actions/cache/restore@v4
@@ -47,6 +43,10 @@ jobs:
             dist/SciExtract-Windows.zip
             dist/SciExtract-Windows.zip.sha256
           key: sciextract-win-x64-${{ hashFiles('.env.example', '.streamlit/**', 'app/**', 'cli.py', 'core/**', 'domains/**', 'launch_sciextract.py', 'packaging/**', 'pyproject.toml', 'constraints.txt') }}
+      - name: Install viewer dependencies
+        run: python -m pip install -r packaging/windows-requirements.txt
+      - name: Run interface and launcher tests
+        run: python -m unittest -v tests.test_ui_data tests.test_ui_ingest tests.test_desktop
       - name: Build and verify launcher
         if: steps.cached_bundle.outputs.cache-hit != 'true'
         id: bundle
