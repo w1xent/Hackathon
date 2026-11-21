@@ -16,7 +16,7 @@ from core.normalize import UNITS, same_unit, unit_name
 from core.numbers import decimal_or_none, join_approx, split_reported
 from core.rules import canonical_metric_name
 
-STEPS = ("metric_names", "value_spread", "cited_reference", "unanchored_results", "shared_layers")
+STEPS = ("metric_names", "value_spread", "cited_reference", "unanchored_results")
 
 # A primary value introduced only by such a hedge, without a device, is a remark rather
 # than a measured characteristic (for example "close to 24 mA/cm2").
@@ -27,8 +27,6 @@ _BRACKET = re.compile(r"\[\s*\d+[a-z]?(?:\s*[–—\-,;]\s*\d+[a-z]?)*\s*\]")
 _REF_WORD = re.compile(r"\bRefs?\.\s*\[?\s*\d+(?:\s*[–—\-,;]\s*\d+)*\s*\]?", re.I)
 _AUTHOR_YEAR = re.compile(
     r"\(([^()]*?[A-Z][A-Za-z'’\-]+(?:\s+et\s+al\.?|\s+(?:and|&)\s+[A-Z][A-Za-z'’\-]+)?,?\s*(?:19|20)\d{2}[a-z]?[^()]*)\)")
-_LAYER_FIELDS = ("layer_order", "layer_function", "layer_material", "layer_thickness", "thickness_unit",
-                 "deposition_method", "annealing_temperature", "annealing_time", "atmosphere")
 
 
 def refine(steps, records, *, domain, publication_id, sources):
@@ -58,8 +56,6 @@ def refine(steps, records, *, domain, publication_id, sources):
         elif step == "unanchored_results":
             _, found = _unanchored(results, records.get("Measurement", []))
             diagnostics.extend(found)
-        elif step == "shared_layers":
-            diagnostics.extend(_shared_layers(records, sources))
     return records, diagnostics
 
 
@@ -302,119 +298,3 @@ def _unanchored(results, measurements=()):
               if hedged else "Значение не привязано к конкретному прибору")
         diagnostics.append(("unanchored_candidate" if hedged else "unanchored_result", detail, record_id))
     return results, diagnostics
-
-
-# 7. Layers of devices that share one documented stack ------------------------------------
-
-def _signature(layers):
-    """Stack without the absorber material: the shared part of the fabrication."""
-    if not layers or any(layer.get("layer_order") is None for layer in layers):
-        return None
-    if [layer.get("layer_function") for layer in layers].count("absorber") != 1:
-        return None
-    return tuple(
-        tuple(layer.get(name) for name in _LAYER_FIELDS if not (layer.get("layer_function") == "absorber"
-                                                                  and name == "layer_material"))
-        for layer in sorted(layers, key=lambda item: item["layer_order"])
-    )
-
-
-_GROUP_SCOPE = re.compile(
-    r"\b(?:all|each|every)\s+(?:of\s+)?(?:the\s+)?(?:[\w\-]+\s+){0,3}?"
-    r"(?:devices?|cells?|samples?|PSCs?|films?|solar\s+cells?|modules?)\b", re.I)
-
-
-def _group_scoped(layer, sources):
-    """Every evidence block of the layer states explicitly that it covers a group of devices
-    ("all devices", "each cell"). A generic description of one device never qualifies."""
-    ids = (layer.get("provenance") or {}).get("source_block_ids") or []
-    if not ids:
-        return False
-    for block_id in ids:
-        source = sources.get(block_id)
-        if source is None:
-            return False
-        parent = sources.get(source.get("parent")) if source.get("parent") else None
-        text = " ".join(t for item in (source, parent) if item for t in (item.get("text_pdf"), item.get("text")) if t)
-        if not _GROUP_SCOPE.search(text):
-            return False
-    return True
-
-
-def _shared_layers(records, sources=None):
-    """Copy layers to a device without layers only with an explicit statement of the article.
-
-    Required: the extraction linked the very same stack to at least two devices, the target has
-    the same architecture, type and substrate (supporting checks only), and each copied layer
-    rests solely on blocks that explicitly cover a group of devices ("all devices were ...").
-    Only such layers are copied, with that group evidence; a layer without it is not created and
-    the reason is kept. The absorber material is the target's own Material."""
-    sources = sources or {}
-    devices = {row["device_id"]: row for row in records.get("Device", [])}
-    layers = records.setdefault("Layer", [])
-    by_device = {}
-    for layer in layers:
-        by_device.setdefault(layer.get("device_id"), []).append(layer)
-    materials = {row.get("material_id"): row for row in records.get("Material", [])}
-    shared = {}
-    for device_id, stack in by_device.items():
-        signature = _signature(stack)
-        if device_id in devices and signature is not None:
-            shared.setdefault(signature, []).append(device_id)
-    shared = {signature: ids for signature, ids in shared.items() if len(ids) >= 2}
-    if not shared:
-        return []
-
-    def profile(device):
-        return tuple(device.get(name) for name in ("architecture", "device_type", "substrate_type"))
-
-    diagnostics = []
-    ids = {layer.get("layer_id") for layer in layers}
-    for device_id, device in devices.items():
-        if by_device.get(device_id):
-            continue
-        matching = [(signature, owners) for signature, owners in shared.items()
-                    if {profile(devices[owner]) for owner in owners} == {profile(device)}
-                    and all(value is not None for value in profile(device))]
-        if len(matching) != 1:
-            if matching:
-                diagnostics.append(("shared_stack_ambiguous", "several shared stacks fit", device_id))
-            continue
-        _, owners = matching[0]
-        template = sorted(by_device[owners[0]], key=lambda item: item["layer_order"])
-        confirmed = [layer for layer in template if _group_scoped(layer, sources)]
-        if not confirmed:
-            diagnostics.append(("shared_stack_unconfirmed",
-                                f"стек {owners[0]} не перенесён: статья явно не относит его к этому прибору", device_id))
-            continue
-        material = materials.get(device.get("absorber_material_id")) or {}
-        absorber = material.get("material_name_raw") or material.get("formula_normalized")
-        copied = 0
-        for layer in template:
-            if not any(layer is item for item in confirmed):
-                diagnostics.append(("shared_layer_unconfirmed",
-                                    f"слой {layer.get('layer_order')} ({layer.get('layer_function')}) без явного группового основания",
-                                    device_id))
-                continue
-            if layer.get("layer_function") == "absorber" and not absorber:
-                diagnostics.append(("shared_stack_no_absorber", "absorber material unknown", device_id))
-                continue
-            new = deepcopy(layer)
-            new["device_id"] = device_id
-            new_id = f"{device_id}_L{layer['layer_order']}"
-            suffix = 1
-            while new_id in ids:
-                suffix += 1
-                new_id = f"{device_id}_L{layer['layer_order']}_{suffix}"
-            ids.add(new_id)
-            new["layer_id"] = new_id
-            if layer.get("layer_function") == "absorber":
-                new["layer_material"] = absorber
-            new["note"] = "Перенесено по явному указанию статьи на общую методику для группы приборов"
-            context = new.setdefault("provenance", {}).setdefault("context", [])
-            context.append("group statement covers this device")
-            layers.append(new)
-            copied += 1
-        if copied:
-            diagnostics.append(("shared_stack_applied", f"{copied} layers from {owners[0]} (group statement)", device_id))
-    return diagnostics

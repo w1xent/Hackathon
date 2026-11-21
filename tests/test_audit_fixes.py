@@ -53,43 +53,18 @@ def layer_answers(evidence="p2_x8"):
     return fixture
 
 
-def extract_layers(evidence_text):
-    result = Extractor("solar").extract(layer_document(evidence_text), decision(), mock_client(layer_answers(), []))
-    layers = {row.layer_id: row for row in result.records["Layer"]}
-    return layers, {(d.code, d.record_id) for d in result.refinements}
-
-
-def test_same_architecture_without_group_statement_gets_no_layers():
-    layers, notes = extract_layers(GENERIC)
-    assert not any(row.device_id == "DV3" for row in layers.values())
-    assert ("shared_stack_unconfirmed", "DV3") in notes
-
-
-def test_explicit_group_statement_transfers_only_confirmed_layers_through_extractor():
-    layers, notes = extract_layers(GROUP)
-    copied = sorted((row.layer_order, row.layer_function, row.layer_material) for row in layers.values()
-                    if row.device_id == "DV3")
-    assert copied == [(1, "front_contact", "FTO"), (2, "ETL", "TiO2"), (3, "absorber", "CsFAPbI3"), (4, "HTL", "Spiro")]
-    absorber = layers["DV3_L3"]
-    assert absorber.provenance.source_block_ids == ["p2_x8"]  # group evidence, never DV3's own block
-    assert "group statement covers this device" in absorber.provenance.context
-    assert ("shared_stack_applied", "DV3") in notes
-
-
-def test_mixed_evidence_layer_is_not_transferred():
-    records = {
-        "Device": [{"device_id": d, "absorber_material_id": "M", "device_type": "cell", "architecture": "n-i-p",
-                    "substrate_type": "rigid"} for d in ("A", "B", "C")],
-        "Material": [{"material_id": "M", "material_name_raw": "MAPbI3"}],
-        "Layer": [{"layer_id": f"{d}{o}", "device_id": d, "layer_order": o, "layer_function": f,
-                   "layer_material": "x", "provenance": {"source_block_ids": ["g", "own"] if f == "absorber" else ["g"]}}
-                  for d in ("A", "B") for o, f in ((1, "ETL"), (2, "absorber"))],
-    }
-    sources = {"g": {"text": GROUP}, "own": {"text": GENERIC}}
-    out, notes = refine(["shared_layers"], records, domain="solar", publication_id="P", sources=sources)
-    copied = [(row["layer_order"], row["layer_function"]) for row in out["Layer"] if row["device_id"] == "C"]
-    assert copied == [(1, "ETL")]
-    assert ("shared_layer_unconfirmed", "C") in {(c, r) for c, _, r in notes}
+@pytest.mark.parametrize("evidence", [
+    GENERIC,
+    GROUP,
+    "All A-series devices had a 500 nm spin-coated perovskite layer.",
+    "All devices were measured under AM1.5G. Only devices A and B used a 500 nm spin-coated layer.",
+])
+def test_extractor_keeps_only_layers_assigned_to_their_device(evidence):
+    extracted = Extractor("solar").extract(layer_document(evidence), decision(), mock_client(layer_answers(), []))
+    assert extracted.links_valid
+    assert {row.device_id for row in extracted.records["Layer"]} == {"DV1", "DV2"}
+    assert len(extracted.records["Layer"]) == 8
+    assert all(row.layer_thickness == "500" for row in extracted.records["Layer"] if row.layer_function == "absorber")
 
 
 # --- 1.2 Results linked through a measurement are kept; reasons reach SQLite --------------------------

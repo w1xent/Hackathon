@@ -80,6 +80,7 @@ class FieldSpec(_StrictModel):
     required: bool
     nullable: bool
     csv_name: Identifier | None = None
+    internal: bool = False
     enum: Annotated[list[str], Field(min_length=1)] | None = None
     reference: ReferenceSpec | None = None
     description: str | None = None
@@ -92,6 +93,8 @@ class FieldSpec(_StrictModel):
             raise ValueError("enum requires a string field and distinct values")
         if self.reference is not None and self.type != "id":
             raise ValueError("reference requires an id field")
+        if self.internal and self.csv_name is not None:
+            raise ValueError("an internal field cannot have a CSV name")
         return self
 
 
@@ -100,9 +103,12 @@ class EntitySpec(_StrictModel):
     id_field: Token
     fields: dict[Token, FieldSpec]
 
+    def csv_fields(self) -> dict[str, str]:
+        return {name: spec.csv_name or name for name, spec in self.fields.items() if not spec.internal}
+
     def csv_columns(self) -> tuple[str, ...]:
         """Return official CSV names in declaration order."""
-        return tuple(spec.csv_name or name for name, spec in self.fields.items())
+        return tuple(self.csv_fields().values())
 
 
 class DomainSchema(_StrictModel):
@@ -126,10 +132,12 @@ class DomainSchema(_StrictModel):
                     or spec.type != "id"
                     or not spec.required
                     or spec.nullable
+                    or spec.internal
                     or spec.reference is not None
                 ):
                     raise ValueError(f"{name}.{key} must be a required, non-null ID")
-            if len(set(entity.csv_columns())) != len(entity.fields):
+            columns = entity.csv_columns()
+            if len(set(columns)) != len(columns):
                 raise ValueError(f"{name} has duplicate CSV columns")
             for field, spec in entity.fields.items():
                 if field in _Record.model_fields or hasattr(_Record, field):

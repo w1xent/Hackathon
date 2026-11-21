@@ -85,6 +85,8 @@ entities:
       metric_variant: {type: string, required: false, nullable: true}
       metric_direction: {type: string, required: false, nullable: true}
       metric_k: {type: integer, required: false, nullable: true}
+      query_set_id: {type: id, required: false, nullable: true, internal: true, description: "Identifier or exact label of the reported query set."}
+      relevance_definition: {type: id, required: false, nullable: true, internal: true, description: "The article's stated relevance criterion for this observation."}
       metric_value: {type: number, required: false, nullable: true}
       metric_unit: {type: string, required: false, nullable: true}
       baseline_value: {type: number, required: false, nullable: true}

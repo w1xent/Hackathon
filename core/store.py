@@ -8,6 +8,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from core.contracts import Article, ArticleResult
+from core.filehash import sha256_file
 from core.submission import HEADERS, REFERENCES
 
 SCHEMA = """
@@ -21,6 +22,7 @@ CREATE TABLE IF NOT EXISTS publications (
     decision_blocks TEXT NOT NULL,
     pipeline_version TEXT NOT NULL,
     mode TEXT NOT NULL,
+    pdf_sha256 TEXT,
     PRIMARY KEY (domain, pdf_dir, publication_id)
 );
 CREATE TABLE IF NOT EXISTS records (
@@ -126,7 +128,11 @@ class Store:
         with self._db:
             self._db.execute("BEGIN IMMEDIATE")
             version = self._db.execute("PRAGMA user_version").fetchone()[0]
+            if version == 3:
+                return
             if version == 2:
+                self._db.execute("ALTER TABLE publications ADD COLUMN pdf_sha256 TEXT")
+                self._db.execute("PRAGMA user_version = 3")
                 return
             if version != 0:
                 raise ValueError(f"Unsupported database schema version: {version}")
@@ -142,7 +148,15 @@ class Store:
             for statement in SCHEMA.strip().rstrip(";").split(";"):
                 self._db.execute(statement)
             if legacy:
-                self._db.execute("INSERT INTO publications SELECT * FROM legacy_publications")
+                self._db.execute("""
+                    INSERT INTO publications (
+                        domain, publication_id, pdf_dir, pdf_path, pages, fields,
+                        decision_blocks, pipeline_version, mode
+                    )
+                    SELECT domain, publication_id, pdf_dir, pdf_path, pages, fields,
+                           decision_blocks, pipeline_version, mode
+                    FROM legacy_publications
+                """)
                 projections = {
                     "records": "table_name, record_id, old.fields, field_status",
                     "issues": "issue_id, check_name, description, severity, 'violation', '{}', NULL",
@@ -157,7 +171,7 @@ class Store:
                 self._db.execute("INSERT INTO attempts SELECT * FROM legacy_attempts")
                 for table in reversed(tables):
                     self._db.execute(f"DROP TABLE legacy_{table}")
-            self._db.execute("PRAGMA user_version = 2")
+            self._db.execute("PRAGMA user_version = 3")
 
     def __enter__(self):
         return self
@@ -175,8 +189,12 @@ class Store:
             self._db.execute("BEGIN")
             yield
 
-    def replace_article(self, result: ArticleResult, version: str, mode: str):
+    def replace_article(self, result: ArticleResult, version: str, mode: str, *,
+                        expected_pdf_sha256: str | None = None):
         article = result.document.article
+        pdf_sha256 = sha256_file(article.path)
+        if expected_pdf_sha256 is not None and pdf_sha256 != expected_pdf_sha256:
+            raise ValueError(f"{article.publication_id}: PDF changed during processing; run it again")
         key = (article.domain, str(article.path.parent.resolve()), article.publication_id)
         decision = result.decision
         publication = {
@@ -184,15 +202,20 @@ class Store:
             "in_scope": decision.in_scope,
             "exclusion_reason": decision.reason,
         }
+        if decision.review_reason is not None:
+            publication["review_reason"] = decision.review_reason
         with self._db:
             self._db.execute(
                 "DELETE FROM publications WHERE domain = ? AND pdf_dir = ? AND publication_id = ?", key
             )
             self._db.execute(
-                "INSERT INTO publications VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                """INSERT INTO publications (
+                       domain, publication_id, pdf_dir, pdf_path, pages, fields,
+                       decision_blocks, pipeline_version, mode, pdf_sha256
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (key[0], key[2], key[1], str(article.path.resolve()),
                  _json([asdict(page) for page in result.document.pages]), _json(publication),
-                 _json(decision.evidence_block_ids), version, mode),
+                 _json(decision.evidence_block_ids), version, mode, pdf_sha256),
             )
             for record in result.review.records:
                 record_key = (*key, record.table, record.record_id)

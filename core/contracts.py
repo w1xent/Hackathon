@@ -115,6 +115,7 @@ class Decision:
     reason: str | None = None
     bibliography: Fields = field(default_factory=dict)
     evidence_block_ids: tuple[str, ...] = ()
+    review_reason: str | None = None
 
 
 @dataclass(frozen=True)
