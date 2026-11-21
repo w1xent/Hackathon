@@ -2,12 +2,11 @@
 
 from pathlib import Path
 import sqlite3
-import sys
 
 import streamlit as st
 
 from app.data_access import Corpus, comparison_input, make_export, publication_labels
-from app.ingest import STAGE_LABELS, UPLOAD_ROOT, UploadQueue, upload_id
+from app.ingest import STAGE_LABELS, UploadQueue, configured_engine, upload_id, upload_root
 from app.pdf_view import open_pdf, render_page
 from app.presentation import (
     DOMAINS, ISSUE, SEVERITY, empty, facts, metric_label, pdf_image, result_value, status_chip,
@@ -172,35 +171,56 @@ def export_panel(store, domain, corpus, publications) -> None:
 
 @st.cache_resource
 def upload_queue():
-    return UploadQueue(UPLOAD_ROOT)
+    try:
+        engine = configured_engine()
+    except ValueError as error:
+        return UploadQueue(upload_root(), engine=None), str(error)
+    return UploadQueue(upload_root(), engine=engine), None
 
 
 def upload_view(domain, open_corpus) -> None:
-    if getattr(sys, "frozen", False):
-        with st.container(key="upload"):
-            st.info("В Windows-сборке доступен предпросмотр. Извлечение новых записей запускается из исходников.")
-            select_pdf()
-        return
-
-    queue = upload_queue()
+    queue, configuration_error = upload_queue()
     corpus = queue.corpus(domain)
     job = queue.latest(domain)
     running = job is not None and not job.future.done()
     left, right = st.columns([2.12, 1], gap="small")
     with left, st.container(key="upload"):
-        if selected := select_pdf():
-            name, data, publication_id = selected
-            badge = "Солнечные элементы" if domain == "solar" else DOMAINS[domain]
-            st.caption(f"Домен: {badge} · результаты сохраняются в корпусе загрузок")
+        saved_key = f"saved_pdf_{domain}"
+        selected = select_pdf()
+        if selected and st.button("Сохранить PDF", type="primary", icon=":material/save:", key="save_upload"):
+            name, data = selected
+            try:
+                saved = queue.save(domain, name, data)
+            except (OSError, ValueError) as error:
+                st.error(f"Не удалось сохранить PDF. {error}")
+            else:
+                st.session_state[saved_key] = saved.publication_id
+                st.success("PDF сохранён в корпусе загрузок.")
+        if configuration_error:
+            st.warning(configuration_error)
+        if queue.engine is None:
+            st.info("Для обработки подключи Python-окружение проекта при запуске SciExtract.")
+            st.caption("Параметры запуска: --engine-project и --engine-python.")
+        saved_files = {item.publication_id: item for item in queue.saved(domain)}
+        if saved_files:
+            title("Сохранённые PDF", 3)
+            st.caption(str(corpus.pdf_dir))
+
+            def label(key):
+                return f"{saved_files[key].name} · {key.removeprefix('upload-')[:8]}"
+
+            if st.session_state.get(saved_key) not in saved_files:
+                st.session_state.pop(saved_key, None)
+            publication_id = st.selectbox("PDF из корпуса загрузок", list(saved_files), format_func=label, key=saved_key)
+        if saved_files and queue.engine is not None:
             st.caption("Извлечение отправляет данные публикации в KIE и может расходовать кредиты.")
-            revision = st.session_state.get("upload_revision", 0)
             consent = st.checkbox("Разрешаю отправить данные этой публикации в KIE",
-                                  key=f"upload_consent_{domain}_{revision}_{publication_id}",
+                                  key=f"upload_consent_{domain}_{publication_id}",
                                   disabled=running)
-            if st.button("Загрузить PDF", type="primary", icon=":material/upload:",
+            if st.button("Обработать PDF", type="primary", icon=":material/play_arrow:",
                          disabled=not consent or running, key="run_pdf_upload"):
                 try:
-                    queue.submit(domain, name, data)
+                    queue.submit_saved(domain, publication_id)
                 except ValueError as error:
                     st.warning(str(error))
                 else:
@@ -223,7 +243,7 @@ def upload_view(domain, open_corpus) -> None:
             open_corpus(domain, corpus)
 
 
-def select_pdf() -> tuple[str, bytes, str] | None:
+def select_pdf() -> tuple[str, bytes] | None:
     title("Файл публикации")
     revision = st.session_state.get("upload_revision", 0)
     upload = st.file_uploader("Перетащи PDF сюда или выбери файл на компьютере",
@@ -234,7 +254,7 @@ def select_pdf() -> tuple[str, bytes, str] | None:
     name, data = Path(upload.name).name, upload.getvalue()
     publication_id = upload_id(data)
     if upload_preview(name, data, publication_id):
-        return name, data, publication_id
+        return name, data
     return None
 
 
@@ -275,14 +295,25 @@ def upload_status(domain, corpus, job, polling, open_corpus) -> None:
             st.success("Обработка завершена. Данные сохранены в SQLite.")
     elif outcome.status == "needs_review":
         st.warning("Для публикации требуется ручное решение об отборе.")
-    elif outcome.status == "failed":
+    elif outcome.status in {"failed", "incomplete"}:
         stage = STAGE_LABELS.get(outcome.stage, "Обработка")
         st.error(f"Обработка не завершена. Этап: {stage}. Устрани причину и отправь файл повторно.")
+    elif outcome.status == "busy":
+        st.info("Этот корпус обрабатывается в другом окне SciExtract. Повтори после завершения.")
     elif outcome.status == "local_failed":
-        st.error("Не удалось записать PDF или открыть SQLite. Проверь доступ к папке данных проекта.")
+        if outcome.error_code == "file_changed":
+            st.error("Сохранённый PDF изменился. Сохрани исходный файл повторно.")
+        else:
+            st.error("Не удалось прочитать PDF или открыть SQLite. Проверь доступ к корпусу загрузок.")
+    elif outcome.error_code == "missing_token":
+        st.error("Ключ KIE не настроен в подключённом проекте. PDF сохранён и доступен для повтора.")
+    elif outcome.error_code == "missing_dependency":
+        st.error("В подключённом Python не хватает зависимостей проекта.")
+    elif outcome.error_code == "configuration":
+        st.error("Проверь модель и настройки KIE в подключённом проекте.")
     else:
         st.error("Конвейер не запустился. Проверь полную установку проекта и настройки KIE.")
-    if corpus.db.is_file() and outcome.status in {"ok", "needs_review", "failed"}:
+    if corpus.db.is_file() and outcome.status in {"ok", "needs_review", "failed", "incomplete"}:
         results = outcome.status == "ok" and outcome.in_scope is True
         label = "Открыть записи" if results else "Открыть публикацию"
         if st.button(label, type="primary", key="open_processed_pdf"):

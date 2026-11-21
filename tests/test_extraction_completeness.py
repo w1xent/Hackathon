@@ -94,6 +94,7 @@ def test_role1_records_partial_as_failed_and_refuses_export(tmp_path, monkeypatc
         for cell in block.get("cells", ()):
             cell.setdefault("text", cell["text_pdf"])
     monkeypatch.setattr(parse, "parse_cached", lambda *a, **k: parsed)
+    monkeypatch.setattr(parse, "parser_version", lambda: parsed["parser_version"])
     monkeypatch.setattr(bibliography, "extract", lambda *a: dict.fromkeys(("title", "year", "doi", "authors")))
     calls = []
     stages = adapter.build("solar", tmp_path, cache_dir=tmp_path / "cache", max_requests=0,
@@ -101,7 +102,7 @@ def test_role1_records_partial_as_failed_and_refuses_export(tmp_path, monkeypatc
     with Store(tmp_path / "test.sqlite") as store:
         result = process_article(Article("solar", pdf), stages, store)
         assert result.status == "failed" and result.stage == "extract"
-        assert "unprocessed_blocks" in result.message
+        assert result.incomplete and result.processing["unprocessed_blocks"]
         assert store.attempts("solar", tmp_path)["DUMMY"]["status"] == "failed"
         with pytest.raises(ValueError, match="Missing or failed"):
             export_csv(store, "solar", tmp_path, [pdf], tmp_path / "out")

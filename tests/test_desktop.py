@@ -57,3 +57,12 @@ class DesktopLauncherTest(unittest.TestCase):
         self.assertEqual(Path(args[1]).name, "launch_sciextract.py")
         with patch.object(sys, "frozen", True, create=True):
             self.assertEqual(desktop.server_command(50123), [sys.executable, "--serve", "50123"])
+
+    def test_launcher_passes_the_engine_and_upload_paths_to_the_server(self):
+        with patch.object(desktop, "launch", return_value=0) as launch:
+            self.assertEqual(desktop.main(["--engine-project", "project folder", "--engine-python", sys.executable,
+                                           "--uploads-dir", "stored pdfs"]), 0)
+        environment = launch.call_args.kwargs["env"]
+        self.assertEqual(Path(environment["SCIEXTRACT_ENGINE_PROJECT"]).name, "project folder")
+        self.assertEqual(Path(environment["SCIEXTRACT_ENGINE_PYTHON"]), Path(sys.executable))
+        self.assertEqual(Path(environment["SCIEXTRACT_UPLOADS_DIR"]).name, "stored pdfs")

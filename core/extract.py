@@ -33,6 +33,8 @@ class PassSpec(BaseModel):
     part_input_bytes: int | None = Field(default=None, gt=0)
     max_output_tokens: int | None = Field(default=None, gt=0)
     part_prior_entities: list[str] | None = None
+    input_prior_fields: dict[str, list[str]] | None = None
+    input_prior_sources: list[str] = Field(default_factory=list)
     include_captioned_figures: bool = False
 
 
@@ -88,13 +90,16 @@ class ExtractionResult:
     replayed_requests: dict[str, str] = field(default_factory=dict)
     parts: list[dict] = field(default_factory=list)
     requests_used: int = 0
+    incomplete: bool = False
+    unprocessed_blocks: dict[str, list[str]] = field(default_factory=dict)
+    request_log: list[dict] = field(default_factory=list)
     # Informational notes of the deterministic post-processing; they do not make a run partial.
     refinements: list[Diagnostic] = field(default_factory=list)
 
     def processing(self, expected_passes) -> dict:
         """Separate unprocessed input from records that only need source review."""
         passes = {stage: self.passes.get(stage, "not_started") for stage in expected_passes}
-        unprocessed = {}
+        unprocessed = {stage: set(ids) for stage, ids in self.unprocessed_blocks.items() if ids}
         for item in self.diagnostics:
             if item.block_ids:
                 unprocessed.setdefault(item.stage, set()).update(item.block_ids)
@@ -108,17 +113,17 @@ class ExtractionResult:
         for item in self.diagnostics:
             if item.code in source_codes or (item.stage == "ground" and item.code in {"needs_review", "visual_only"}):
                 source_review.append(asdict(item))
-            elif item.code != "cache_write":
+            elif item.code not in {"cache_write", "table_copy"}:
                 failures.append(asdict(item))
         incomplete = self.status != "skipped" and (
-            not self.links_valid or bool(failures or unprocessed)
+            self.incomplete or not self.links_valid or bool(failures or unprocessed)
             or any(status not in {"completed", "cached", "replayed"} for status in passes.values())
         )
         return {"incomplete": incomplete, "passes": passes,
                 "unprocessed_blocks": {stage: sorted(ids) for stage, ids in unprocessed.items()},
                 "processing_diagnostics": failures if incomplete else [], "source_review": source_review,
                 "requests_used": self.requests_used,
-                "parts": self.parts}
+                "parts": self.parts, "request_log": self.request_log}
 
 
 def _json(value: object) -> str:
@@ -369,14 +374,9 @@ class Extractor:
                 if result.passes[spec.id] != "completed":
                     break
                 continue
-            # Conservative UTF-8 byte budget. Leave room for the shared LLM wrapper.
-            overhead = len((instructions + _json(schema) + _json(request)).encode("utf-8")) + 1024
-            omitted_ids = []
-            blocks, allowed_ids, _ = document.context(
-                spec, self.config.max_input_bytes - overhead, omitted_ids=omitted_ids,
-            )
             omitted_ids = [item for item in omitted_ids if item not in allowed_ids]
-            if omitted_ids:
+            if omitted_ids and local is None:
+                result.unprocessed_blocks[spec.id] = omitted_ids
                 result.diagnostics.append(Diagnostic(
                     spec.id, "context_limit", f"Omitted {len(omitted_ids)} whole blocks: {', '.join(omitted_ids)}.",
                     block_ids=tuple(omitted_ids),
@@ -412,6 +412,7 @@ class Extractor:
                                            "source_ids": sorted(allowed_ids)})
             if not cached and local is None and remaining == 0:
                 result.passes[spec.id] = "pending"
+                result.unprocessed_blocks[spec.id] = sorted(allowed_ids | set(omitted_ids))
                 result.diagnostics.append(Diagnostic(spec.id, "request_budget", "No cached answer within request budget.",
                                                      block_ids=tuple(sorted(allowed_ids))))
                 break
@@ -452,6 +453,10 @@ class Extractor:
                     if isinstance(exc, OSError):
                         exc = LLMError("cache_write", "Could not archive the model response.")
                     result.passes[spec.id] = "failed"
+                    if request_event is not None:
+                        request_event.update(status="failed", error=exc.code)
+                    if local is None:
+                        result.unprocessed_blocks[spec.id] = sorted(allowed_ids | set(omitted_ids))
                     result.diagnostics.append(Diagnostic(
                         spec.id, exc.code, str(exc), issues=exc.issues, block_ids=tuple(sorted(allowed_ids)),
                     ))
@@ -540,18 +545,8 @@ class Extractor:
     def _part_requests(self, document, spec, response, instructions, request):
         blocks, _, _ = document.context(spec, float("inf"))
         nested = {caption["block_id"] for block in blocks for caption in block.get("captions", [])}
-        candidates = []
-        for block in blocks:
-            if block["block_id"] in nested:
-                continue
-            content = " ".join(block.get(key) or "" for key in ("text", "text_pdf", "markdown"))
-            content = re.sub(r"https?://\S+", "", content)
-            if block["kind"] == "table" or (
-                spec.include_captioned_figures and block["kind"] in {"picture", "chart"} and block.get("captions")
-            ) or (
-                re.search(r"\d", content) and any(re.search(term, content, re.I) for term in spec.terms)
-            ):
-                candidates.append(block)
+        # Context selection already ranked and filtered these blocks, including nonnumeric evidence.
+        candidates = [block for block in blocks if block["block_id"] not in nested]
 
         base = len((instructions + json.dumps(response.model_json_schema(), ensure_ascii=False)
                     + _json(request)).encode("utf-8")) + 512

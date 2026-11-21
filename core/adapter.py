@@ -217,7 +217,7 @@ def _configuration_issues(document, records):
 
 
 def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"), max_part_requests=None,
-          client=None, reviews=None):
+          max_requests=None, client=None, reviews=None):
     """Build the production stages for a configured extraction domain."""
     from core.extract import Extractor
     from core.filter import load_filter, resolve_review

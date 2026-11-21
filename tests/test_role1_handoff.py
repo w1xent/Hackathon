@@ -16,8 +16,9 @@ from .test_role3_extract import answers, document, mock_client
 def test_context_omission_is_saved_and_blocks_export(tmp_path, monkeypatch, capsys):
     raw = document()
     _stage_fixture_pdf(raw, tmp_path / "DUMMY.pdf", monkeypatch)
-    raw["blocks"].append({"block_id": "p3_x99", "page": 3, "kind": "text", "section": "Results",
-                          "text": "Performance 21.5% " * 3000, "text_pdf": "Performance 21.5% " * 3000})
+    raw["blocks"].append({"block_id": "p3_t99", "page": 3, "kind": "table", "section": "Results", "text": "",
+                          "cells": [{"cell_id": "p3_t99_r0c0", "row": 0, "col": 0,
+                                     "text": "Performance 21.5% " * 3000}]})
     fixture = answers()
     fixture["results"]["Result"][-1]["extraction_status"] = "present_not_extractable"
     monkeypatch.setattr("core.llm.create_client", lambda _: mock_client(fixture, []))
@@ -28,7 +29,7 @@ def test_context_omission_is_saved_and_blocks_export(tmp_path, monkeypatch, caps
                  "--cache-dir", str(tmp_path / "cache"), "--report", str(report)]) == 1
     row = json.loads(report.read_text())
     assert row["status"] == "failed" and row["incomplete"] is True
-    assert "p3_x99" in row["processing"]["unprocessed_blocks"]["results"]
+    assert "p3_t99" in row["processing"]["unprocessed_blocks"]["results"]
     capsys.readouterr()
     assert main(["status", "solar", str(tmp_path), "--db", str(db)]) == 0
     status = json.loads(capsys.readouterr().out)
