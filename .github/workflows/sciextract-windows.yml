@@ -1,0 +1,41 @@
+name: SciExtract Windows
+
+on:
+  push:
+    branches: [alexander-branch]
+    paths:
+      - .github/workflows/sciextract-windows.yml
+      - .streamlit/config.toml
+      - app/**
+      - core/**
+      - domains/**
+      - launch_sciextract.py
+      - packaging/**
+      - tests/test_desktop.py
+      - tests/test_ui_*.py
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install viewer dependencies
+        run: python -m pip install -r packaging/windows-requirements.txt
+      - name: Run interface and launcher tests
+        run: python -m unittest -v tests.test_ui_data tests.test_ui_ingest tests.test_desktop
+      - name: Build and verify launcher
+        run: ./packaging/build-windows.ps1
+      - name: Upload Windows distribution
+        uses: actions/upload-artifact@v4
+        with:
+          name: SciExtract-Windows
+          path: dist/SciExtract/
+          include-hidden-files: true
+          if-no-files-found: error
