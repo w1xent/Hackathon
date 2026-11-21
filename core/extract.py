@@ -46,12 +46,12 @@ class PassSpec(BaseModel):
     priority_sections: list[str] = Field(default_factory=list)
     part_input_bytes: int | None = Field(default=None, gt=0)
     table_rows_per_part: int | None = Field(default=None, gt=0)
+    part_selection: Literal["context"] | None = None
     max_output_tokens: int | None = Field(default=None, gt=0)
     part_prior_entities: list[str] | None = None
-    part_selection: Literal["numeric", "context"] = "numeric"
-    include_captioned_figures: bool = False
     input_prior_fields: dict[str, list[str]] | None = None
     input_prior_sources: list[str] = Field(default_factory=list)
+    include_captioned_figures: bool = False
 
 
 class ExtractionConfig(BaseModel):
@@ -128,7 +128,7 @@ class ExtractionResult:
         for item in self.diagnostics:
             if item.code in source_codes or (item.stage == "ground" and item.code in {"needs_review", "visual_only"}):
                 source_review.append(asdict(item))
-            elif item.code != "cache_write":
+            elif item.code not in {"cache_write", "table_copy"}:
                 failures.append(asdict(item))
         incomplete = self.status != "skipped" and (
             not self.links_valid or bool(failures or unprocessed)
@@ -138,7 +138,7 @@ class ExtractionResult:
                 "unprocessed_blocks": {stage: sorted(ids) for stage, ids in unprocessed.items()},
                 "processing_diagnostics": failures if incomplete else [], "source_review": source_review,
                 "requests_used": self.requests_used,
-                "parts": self.parts}
+                "parts": self.parts, "request_log": self.request_log}
 
     @property
     def incomplete(self) -> bool:
@@ -363,6 +363,9 @@ class Extractor:
                 **{entity: (list[row], ...) for entity, row in rows.items()},
             )
             prompt = (config_path.parent / "prompts" / spec.prompt).read_text(encoding="utf-8")
+            if domain == "rag" and "Result" in spec.entities:
+                from core.rules import metric_dictionary_prompt
+                prompt += "\n" + metric_dictionary_prompt(domain)
             self.stages.append((spec, response, prompt))
 
     def extract(
@@ -401,6 +404,7 @@ class Extractor:
             prior = self._prior(result)
             schema = response.model_json_schema()
             local = local_responses.get(spec.id)
+            retry = spec.id in (retry_passes or ())
             request_prior = self._request_prior(spec, prior, result.records) if local is None else prior
             instructions, request = self._stage_request(spec, prompt, publication_id, request_prior,
                                                         None if local else identity_reference)
@@ -416,11 +420,13 @@ class Extractor:
             )
             if split and local is None and (omitted or any(self._table_over_limit(b, spec) for b in blocks)):
                 self._extract_parts(parsed, document, spec, response, instructions, request, result,
-                                    llm, stage_options, part_limit)
+                                    llm, stage_options, part_limit, retry=retry)
                 if result.passes[spec.id] != "completed":
                     break
                 continue
+            omitted_ids = [item for item in omitted_ids if item not in allowed_ids]
             if omitted_ids and local is None:
+                result.unprocessed_blocks[spec.id] = omitted_ids
                 result.diagnostics.append(Diagnostic(
                     spec.id, "context_limit", f"Omitted {len(omitted_ids)} whole blocks: {', '.join(omitted_ids)}.",
                     block_ids=tuple(omitted_ids),
@@ -444,7 +450,7 @@ class Extractor:
                 "replayed_requests": result.replayed_requests,
             })
             path = self.cache_dir / f"{key}.json" if self.cache_dir is not None else None
-            answer = None if local or spec.id in (retry_passes or ()) else _read_cache(path, response)
+            answer = None if local or retry else _read_cache(path, response)
             cached = answer is not None
             if cached:
                 archived = path.parent / "responses" / path.name
@@ -458,6 +464,7 @@ class Extractor:
                                            "source_ids": sorted(allowed_ids)})
             if not cached and local is None and remaining == 0:
                 result.passes[spec.id] = "pending"
+                result.unprocessed_blocks[spec.id] = sorted(allowed_ids | set(omitted_ids))
                 result.diagnostics.append(Diagnostic(spec.id, "request_budget", "No cached answer within request budget.",
                                                      block_ids=tuple(sorted(allowed_ids))))
                 break
@@ -500,6 +507,8 @@ class Extractor:
                     if request_event is not None:
                         request_event.update(status="failed", error=exc.code, http_status=exc.status)
                     result.passes[spec.id] = "failed"
+                    if local is None:
+                        result.unprocessed_blocks[spec.id] = sorted(allowed_ids | set(omitted_ids))
                     result.diagnostics.append(Diagnostic(
                         spec.id, exc.code, str(exc), issues=exc.issues, block_ids=tuple(sorted(allowed_ids)),
                     ))
@@ -562,7 +571,7 @@ class Extractor:
                 result.unprocessed_blocks[spec.id] = sorted(ids)
         if verify_pdf and any(result.records.values()):
             self._ground(parsed, document, result)
-        if result.incomplete or result.diagnostics:
+        if result.diagnostics or result.processing(spec.id for spec, _, _ in self.stages)["incomplete"]:
             result.status = "partial"
         return result
 
@@ -595,18 +604,9 @@ class Extractor:
     def _part_requests(self, document, spec, response, instructions, request):
         blocks, _, _ = document.context(spec, float("inf"))
         nested = {caption["block_id"] for block in blocks for caption in block.get("captions", [])}
-        candidates = []
-        for block in blocks:
-            if block["block_id"] in nested:
-                continue
-            content = " ".join(block.get(key) or "" for key in ("text", "text_pdf", "markdown"))
-            content = re.sub(r"https?://\S+", "", content)
-            if spec.part_selection == "context" or block["kind"] == "table" or block.get("chart_values") or (
-                spec.include_captioned_figures and block["kind"] in {"picture", "chart"} and block.get("captions")
-            ) or (
-                re.search(r"\d", content) and any(re.search(term, content, re.I) for term in spec.terms)
-            ):
-                candidates.append(block)
+        # Context selection already ranked and filtered these blocks, including nonnumeric evidence.
+        candidates = [block for block in blocks if block["block_id"] not in nested]
+
         base = len((instructions + json.dumps(response.model_json_schema(), ensure_ascii=False)
                     + _json(request)).encode("utf-8")) + 512
         budget = (spec.part_input_bytes or self.config.max_input_bytes) - base - 512
@@ -780,13 +780,14 @@ class Extractor:
         return instructions, request
 
     def _extract_parts(self, parsed, document, spec, response, instructions, request, result,
-                       llm, options, limit):
+                       llm, options, limit, *, retry=False):
         instructions, request = self._part_inputs(spec, instructions, request)
         schema = response.model_json_schema()
         groups, oversized = self._part_requests(document, spec, response, instructions, request)
+        oversized_ids = {item.split(" (", 1)[0] for item in oversized}
         if oversized:
             result.diagnostics.append(Diagnostic(spec.id, "oversized_blocks", ", ".join(oversized),
-                                                 block_ids=tuple(item.split(" (row ", 1)[0] for item in oversized)))
+                                                 block_ids=tuple(sorted(oversized_ids))))
         if not groups:
             result.passes[spec.id] = "skipped"
             result.diagnostics.append(Diagnostic(spec.id, "no_context", "No evidence blocks fit a part."))
@@ -826,11 +827,11 @@ class Extractor:
             result.parts.append(entry)
             path = self.cache_dir / f"{key}.part.json" if self.cache_dir is not None else None
             answer, invalid_cache = None, None
-            if path is not None and path.is_file():
+            if not retry and path is not None and path.is_file():
                 try:
                     invalid_cache = path.read_bytes()
                     cached = json.loads(invalid_cache)
-                    if cached["key"] != key:
+                    if not isinstance(cached, dict) or cached.get("key") != key:
                         raise ValueError("Cache key mismatch")
                     answer = validate_answer(cached["raw_response"], response)
                     entry.update(status="cached", cached=True, usage=cached.get("usage", {}),
@@ -851,7 +852,7 @@ class Extractor:
                         entry.update(status="failed", error="part_locked")
                         continue
                 try:
-                    if path is not None and path.exists():
+                    if not retry and path is not None and path.exists():
                         if invalid_cache is None or path.read_bytes() != invalid_cache:
                             entry.update(status="failed", error="cache_written_concurrently")
                             continue
@@ -887,8 +888,8 @@ class Extractor:
                                          "publication_conflict"}
                        for issue in item.get("record_issues", ())
                    ) for source in item["source_ids"]}
-        if pending or oversized:
-            result.unprocessed_blocks[spec.id] = sorted({item.split(" (", 1)[0] for item in oversized} | pending)
+        if pending or oversized_ids:
+            result.unprocessed_blocks[spec.id] = sorted(oversized_ids | pending)
         self._check_links(result, spec.id, only=spec.entities)
         completed = not pending and not oversized and (
             self.publication not in spec.entities or len(accepted[self.publication]) == 1
@@ -1152,6 +1153,14 @@ class Extractor:
             permitted = supplied_text(header_source) if kind == "header" else texts if kind == "text" else []
             if not (validation.get("scale") and phrase and any(phrase in item for item in permitted)):
                 for name in ("scale", "scale_evidence_kind", "scale_evidence_text"):
+                    validation.pop(name, None)
+            definition = fold(validation.get("metric_definition_text"))
+            definition_kind = validation.get("metric_definition_kind")
+            permitted = supplied_text(header_source) if definition_kind == "header" else texts if definition_kind == "text" else []
+            from core.rules import load_rules
+            target = validation.get("metric_canonical")
+            if not (any(target in load_rules(d)["fields"] for d in ("solar", "rag")) and definition and any(definition in text for text in permitted)):
+                for name in ("metric_canonical", "metric_definition_kind", "metric_definition_text"):
                     validation.pop(name, None)
 
     @staticmethod

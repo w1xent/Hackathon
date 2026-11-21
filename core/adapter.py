@@ -126,7 +126,8 @@ def _validation_input(document, records):
             dataset = entities.get(("datasets", fields.get("dataset_id")), {})
             experiment = entities.get(("experiments", fields.get("experiment_id")), {})
             configuration = entities.get(("configurations", fields.get("config_id")), {})
-            context = adapt_record({**configuration, **dataset, **experiment, **fields})["context"]
+            task = entities.get(("tasks", fields.get("task_id")), {})
+            context = adapt_record({**configuration, **dataset, **experiment, **task, **fields})["context"]
         sources = [{**asdict(s), "source_page": s.page, "source_fragment": s.fragment,
                     "grounding_status": s.status} for s in record.sources]
         payload = {**fields, "record_id": record.record_id, "publication_id": document.article.publication_id,
@@ -137,7 +138,7 @@ def _validation_input(document, records):
 
 
 def _normalize(document, records):
-    from core.normalize import normalize_records, normalize_illumination
+    from core.normalize import normalize_records, normalize_illumination, reported_numeric_pair
 
     normalized = {row["record_id"]: row for row in normalize_records(
         list(_validation_input(document, records)), document.article.domain
@@ -150,12 +151,18 @@ def _normalize(document, records):
             continue
         names = ("normalized_value", "normalized_unit", "normalization_status", "normalization_note")
         fields = {**record.fields, **{name: row[name] for name in names},
-                  "validation_context": row["context"],
+                  "validation_context": row["context"], "canonical_metric": row.get("canonical_metric"),
                   "normalization_input": record.fields.get("normalization_input",
                       {key: record.fields.get(key) for key in ("metric_value", "metric_unit")})}
-        # Official CSV fields must describe the same value/unit as normalization,
-        # for both domains. Original extraction numbers remain available above.
-        fields.update(metric_value=row["normalized_value"], metric_unit=row["normalized_unit"])
+        # Successful normalization exports the canonical pair. Otherwise preserve
+        # an unambiguous finite source number without inventing its scale.
+        if row["normalization_status"] == "normalized":
+            fields.pop("numeric_preservation_reason", None)
+            fields.update(metric_value=row["normalized_value"], metric_unit=row["normalized_unit"])
+        else:
+            reported = reported_numeric_pair(row)
+            fields.update(metric_value=reported["value"], metric_unit=reported["unit"],
+                          numeric_preservation_reason=reported["reason"])
         exported_fields = (*names[:2], "metric_value", "metric_unit")
         if document.article.domain == "solar":
             fields["illumination_normalization"] = normalize_illumination(row)
