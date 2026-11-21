@@ -55,7 +55,7 @@ def _scope(row, domain):
                 "source_section", "source_figure", "source_fragment", "raw_value", "raw_unit", "metric_value",
                 "metric_unit", "normalized_value", "normalized_unit", "metric_name"}
     # Any differing split, cutoff, link, statistic, spread or timing keeps the observations separate.
-    metadata = row.model_dump_json(exclude=excluded, exclude_none=True)
+    metadata = row.model_dump(exclude=excluded, exclude_none=True)
     unit = _token(row.raw_unit or row.metric_unit)
     if (row.raw_unit or row.metric_unit) == "%" or unit == "percent":
         unit = "%"
@@ -63,45 +63,85 @@ def _scope(row, domain):
     if value is None:
         value = (row.raw_value or "").strip()
     validation = row.provenance.validation if row.provenance else None
-    context = validation.model_dump_json(exclude_none=True) if validation else "{}"
+    if validation:
+        metadata.update({f"validation.{key}": value
+                         for key, value in validation.model_dump(exclude_none=True).items()})
+    fields = frozenset((key, value) for key, value in metadata.items() if value != "")
     # Without primary links a merged cell can carry different conditions. Keep different context hints apart.
     has_links = (row.device_id and row.measurement_id if domain == "solar" else
                  row.config_id and row.dataset_id and row.experiment_id)
     hints = () if has_links or not row.provenance else tuple(row.provenance.context)
-    return (row.publication_id, _token(row.metric_name), value, unit, metadata, context, hints)
+    core = (row.publication_id, _token(row.metric_name), value, unit)
+    return core, fields, hints
+
+
+def _context_hints(row):
+    return tuple(row.provenance.context) if row.provenance else ()
 
 
 def refine_results(rows, domain, document):
     removals, replacements = {}, {}
-    valid, cells, signatures = {}, {}, {}
+    valid, signatures = {}, {}
+    table_anchors = set()
+    by_source, by_table_scope = defaultdict(list), defaultdict(list)
     for row in rows:
         key = row.result_id
         if reason := _non_result(row, domain, document):
             removals[key] = reason
             continue
         valid[key] = row
-        anchors = {source for source in _sources(row) if document.sources.get(source, {}).get("parent")
-                   and not document.sources[source].get("header")}
-        if len(anchors) == 1:
-            cells[key] = next(iter(anchors))
-        if row.raw_value and row.metric_name and row.result_origin:
-            signatures[key] = _scope(row, domain)
+        if not row.raw_value or not row.metric_name:
+            continue
+        signature = signatures[key] = _scope(row, domain)
+        sources = set(_sources(row))
+        cells = {source for source in sources if document.sources.get(source, {}).get("parent")
+                 and not document.sources[source].get("header")}
+        if len(cells) == 1:
+            anchor = next(iter(cells))
+            table_anchors.add(key)
+            if row.result_origin:
+                by_table_scope[signature].append(key)
+        elif not cells and len(sources) == 1:
+            anchor = next(iter(sources))
+            if document.blocks.get(anchor, {}).get("kind") not in {"text", "paragraph", "list_item"}:
+                continue
+        else:
+            continue
+        by_source[anchor, signature[0]].append(key)
 
-    by_cell, by_scope = defaultdict(list), defaultdict(list)
-    for key, signature in signatures.items():
-        if key in cells:
-            by_cell[cells[key], signature].append(key)
-            by_scope[signature].append(key)
-    for matching in by_cell.values():
-        for key in matching[1:]:
-            replacements[key] = matching[0]
-            removals[key] = "same_cell_and_context"
+    for matching in by_source.values():
+        exact, retained = {}, []
+        # Consider the rows with more documented context first. A unique richer match is required.
+        for key in sorted(matching, key=lambda item: -len(signatures[item][1])):
+            signature = signatures[key]
+            if signature in exact:
+                replacements[key] = exact[signature]
+                removals[key] = "same_cell_and_context" if key in table_anchors else "same_text_block_and_context"
+                continue
+            fields = signature[1]
+            hints = _context_hints(valid[key])
+            richer = [other for other in retained if fields < signatures[other][1]
+                      and (not hints or hints == _context_hints(valid[other]))]
+            if len(richer) == 1:
+                replacements[key] = richer[0]
+                removals[key] = "incomplete_copy_same_source"
+            else:
+                retained.append(key)
+            if valid[key].result_origin:
+                exact[signature] = key
+
+    def replacement(key):
+        while key in replacements:
+            key = replacements[key]
+        return key
+
     if domain == "solar":
         for key, row in valid.items():
-            if key in cells or key not in signatures or not (row.device_id and row.measurement_id):
+            if (key in table_anchors or key in removals or key not in signatures
+                    or not (row.device_id and row.measurement_id and row.result_origin)):
                 continue
-            peers = {replacements.get(other, other) for other in by_scope[signatures[key]]}
-            explicit = replacements.get(row.duplicate_of, row.duplicate_of)
+            peers = {replacement(other) for other in by_table_scope[signatures[key]]}
+            explicit = replacement(row.duplicate_of)
             abstract = any("abstract" in document.sections.get(source, "").casefold() for source in _sources(row))
             if len(peers) == 1 and (explicit in peers or abstract):
                 replacements[key] = next(iter(peers))
@@ -111,7 +151,7 @@ def refine_results(rows, domain, document):
     for key, row in valid.items():
         if key in removals:
             continue
-        target = replacements.get(row.duplicate_of, row.duplicate_of)
+        target = replacement(row.duplicate_of)
         if target in removals or target == key:
             target = None
         retained.append(row if target == row.duplicate_of else row.model_copy(update={"duplicate_of": target}))

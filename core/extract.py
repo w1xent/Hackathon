@@ -30,6 +30,8 @@ def _tolerant() -> bool:
 
 _FIGURE_REFERENCE = re.compile(r"\b(?:fig\.?|figure)\s*(\d+)\b", re.I)
 _FIGURE_KINDS = {"picture", "chart", "figure"}
+_RESULT_NUMBER = re.compile(r"(?<![\w.,])(?:\d+(?:[.,]\d+)?\s?%|\d*[.,]\d+(?!\w|[.,]\d))")
+_PRIOR_LABEL_FIELDS = ("rag_variant", "baseline_name", "dataset_name", "device_label", "material_name_raw")
 _CHART_INSTRUCTIONS = (
     "\nchart_values are readings from the figure image. For a result from chart_values, set source_figure "
     "to the figure label and cite only its block_id in provenance.source_block_ids. Copy value to raw_value, "
@@ -253,6 +255,9 @@ class _Document:
             captioned_figure = captioned_figure or bool(block.get("chart_values") and "Result" in spec.entities)
             if "Result" in spec.entities and block.get("kind") == "table" and re.search(r"\d", searchable):
                 score = max(score, 1)  # таблица с числами без ключевых слов не выпадает из контекста результатов
+            if ("Result" in spec.entities and block.get("kind") in {"text", "paragraph", "list_item"}
+                    and not re.search(r"\backnowledg", section, re.I) and _RESULT_NUMBER.search(searchable)):
+                score = max(score, 1)
             if not (score or priority_table or captioned_figure) or not searchable.strip():
                 continue
             if block.get("kind") == "table":
@@ -803,6 +808,38 @@ class Extractor:
             }}
         return instructions, request
 
+    @staticmethod
+    def _result_part_prior(prior, blocks, allowed):
+        pages = {block["page"] + offset for block in blocks for offset in (-1, 0, 1)}
+        text = " ".join(
+            item.get(field) or ""
+            for block in blocks for item in (block, *block.get("captions", ()), *block.get("cells", ()))
+            for field in ("text", "text_pdf", "markdown", "reviewed_context")
+        )
+        text = " ".join(text.casefold().split())
+
+        def matches(row):
+            scope = row.get("evidence_scope") or {}
+            if scope.get("source_page") in pages or not allowed.isdisjoint(scope.get("source_block_ids", ())):
+                return True
+            for field in _PRIOR_LABEL_FIELDS:
+                label = " ".join((row.get(field) or "").casefold().split())
+                if label and re.search(rf"(?<!\w){re.escape(label)}(?!\w)", text):
+                    return True
+            return False
+
+        scoped = {}
+        for entity, rows in prior.items():
+            if entity in {"Dataset", "Task"}:
+                scoped[entity] = rows
+                continue
+            matched = [matches(row) for row in rows]
+            unknown = sum(not match and not row.get("evidence_scope") for row, match in zip(rows, matched))
+            selected = [row for row, match in zip(rows, matched)
+                        if match or (unknown <= 10 and not row.get("evidence_scope"))]
+            scoped[entity] = selected or rows
+        return scoped
+
     def _extract_parts(self, parsed, document, spec, response, instructions, request, result,
                        llm, options, limit, *, retry=False):
         instructions, request = self._part_inputs(spec, instructions, request)
@@ -831,6 +868,8 @@ class Extractor:
                 allowed.add(block["block_id"])
                 allowed.update(cell["cell_id"] for cell in block.get("cells", []))
                 allowed.update(caption["block_id"] for caption in block.get("captions", []))
+            if "Result" in spec.entities:
+                payload["prior"] = self._result_part_prior(request["prior"], blocks, allowed)
             key = _digest({
                 "version": 1, "namespace": self.cache_namespace, "stage": spec.id,
                 "domain": self.domain, "parser_version": parsed.get("parser_version"),

@@ -245,6 +245,32 @@ def test_rag_result_cleanup_keeps_equal_numbers_in_distinct_contexts():
                        "copy": "same_cell_and_context"}
 
 
+def test_rag_result_cleanup_removes_text_copies_and_redirects_duplicate_links():
+    parsed = _Document({"blocks": [
+        {"block_id": "prose", "kind": "paragraph", "page": 1},
+        {"block_id": "other", "kind": "text", "page": 2},
+    ]})
+    models = DomainModels("rag")
+
+    def row(key, dataset=None, source="prose", **fields):
+        return models.validate_record("Result", dict(
+            publication_id="D999", result_id=key, metric_name="Recall", raw_value="80", raw_unit="%",
+            result_origin="primary", dataset_id=dataset,
+            provenance={"source_block_ids": [source], "context": ["held-out questions"]}, **fields,
+        ))
+
+    rows = [row("poor"), row("rich", "DS1"), row("exact", "DS1"), row("mention", "DS1", "other", duplicate_of="poor")]
+    kept, removed = refine_results(rows, "rag", parsed)
+    assert [result.result_id for result in kept] == ["rich", "mention"]
+    assert removed == {"poor": "incomplete_copy_same_source", "exact": "same_text_block_and_context"}
+    assert kept[1].duplicate_of == "rich"
+
+    distinct = [row("first", "DS1"), row("second", "DS2")]
+    assert refine_results(distinct, "rag", parsed) == (distinct, {})
+    ambiguous = [row("poor"), *distinct]
+    assert refine_results(ambiguous, "rag", parsed) == (ambiguous, {})
+
+
 def test_oversized_table_keeps_headers_and_original_cell_ids():
     cells = [{"row": i, "col": 0, "cell_id": f"t_r{i}", "text": "words " * 18} for i in range(5)]
     table = {"block_id": "t", "kind": "table", "cells": cells, "captions": [{"block_id": "c"}]}
