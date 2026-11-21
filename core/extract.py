@@ -16,6 +16,8 @@ import yaml
 from core.filter import FilterResult
 from core.llm import GenerationOptions, LLMClient, LLMError, validate_answer
 from core.models import DOMAINS_DIR, DomainModels, Identifier
+from core.rag_records import without_topic_table_copies
+from core.solar_records import make_table_record, table_record_value
 
 
 class PassSpec(BaseModel):
@@ -32,6 +34,7 @@ class PassSpec(BaseModel):
     max_output_tokens: int | None = Field(default=None, gt=0)
     part_prior_entities: list[str] | None = None
     input_prior_fields: dict[str, list[str]] | None = None
+    input_prior_sources: list[str] = Field(default_factory=list)
 
 
 class ExtractionConfig(BaseModel):
@@ -270,6 +273,8 @@ class Extractor:
             for entity, fields in (spec.input_prior_fields or {}).items():
                 if entity not in declared or set(fields) - self.models.schema.entities[entity].fields.keys():
                     raise ValueError(f"{spec.id} has an invalid input projection for {entity}.")
+            if set(spec.input_prior_sources) - (spec.input_prior_fields or {}).keys():
+                raise ValueError(f"{spec.id} requests source hints for an entity outside its input projection.")
             declared.update(entities)
             for pattern in (*spec.sections, *spec.terms):
                 re.compile(pattern)
@@ -325,7 +330,7 @@ class Extractor:
             prior = self._prior(result)
             schema = response.model_json_schema()
             local = local_responses.get(spec.id)
-            request_prior = self._request_prior(spec, prior) if local is None else prior
+            request_prior = self._request_prior(spec, prior, result.records) if local is None else prior
             instructions, request = self._stage_request(spec, prompt, publication_id, request_prior,
                                                         None if local else identity_reference)
             remaining = None if max_requests is None else max_requests - result.requests_used
@@ -463,6 +468,14 @@ class Extractor:
                 result.unprocessed_blocks[spec.id] = sorted(allowed_ids | set(omitted_ids))
                 break
 
+        if self.domain == "solar":
+            self._include_reported_table_records(document, result)
+        elif self.domain == "rag" and result.records.get("Result"):
+            result.records["Result"], copies = without_topic_table_copies(result.records["Result"], document)
+            result.diagnostics.extend(
+                Diagnostic("results", "table_copy", f"Same observation as cell-backed result {target}.", record_id)
+                for record_id, target in copies.items()
+            )
         self._finish(result)
         for spec, _, _ in self.stages:
             if spec.id not in result.passes:
@@ -475,7 +488,7 @@ class Extractor:
                  for d in result.diagnostics) or not result.links_valid
         if verify_pdf and any(result.records.values()):
             self._ground(parsed, document, result)
-        if result.status != "skipped" and (result.incomplete or result.diagnostics):
+        if result.status != "skipped" and (result.incomplete or any(d.code != "table_copy" for d in result.diagnostics)):
             result.status = "partial"
         return result
 
@@ -844,13 +857,26 @@ class Extractor:
             ]
         return prior
 
-    def _request_prior(self, spec, prior):
+    def _request_prior(self, spec, prior, records=None):
         if spec.input_prior_fields is None:
             return prior
-        return {entity: [
+        payload = {entity: [
             {key: value for key, value in row.items()
              if key == self.models.schema.entities[entity].id_field or key in fields} for row in prior[entity]
         ] for entity, fields in spec.input_prior_fields.items() if entity in prior}
+        for entity in spec.input_prior_sources:
+            key = self.models.schema.entities[entity].id_field
+            sources = {getattr(row, key): row.provenance for row in (records or {}).get(entity, ())}
+            for row in payload.get(entity, ()):
+                provenance = sources.get(row[key])
+                if provenance:
+                    scope = {name: value for name in ("source_page", "source_table", "source_figure")
+                             if (value := getattr(provenance, name)) is not None}
+                    if provenance.source_block_ids:
+                        scope["source_block_ids"] = provenance.source_block_ids[:2]
+                    if scope:
+                        row["evidence_scope"] = scope
+        return payload
 
     def _accept(self, spec, answer, document, allowed_ids, result):
         for entity in spec.entities:
@@ -1047,6 +1073,29 @@ class Extractor:
             if self.domain == "solar":
                 self._check_solar_result_scopes(result)
             result.links_valid = not any(item.code == "result_scope_conflict" for item in result.diagnostics)
+
+    def _include_reported_table_records(self, document, result):
+        rows = result.records.get("Result")
+        if not rows:
+            return
+        known_ids = {row.result_id for row in rows}
+        for mean in tuple(rows):
+            data = mean.model_dump(exclude_unset=True)
+            evidence = table_record_value(data, document)
+            if not evidence:
+                continue
+            value, cell, _caption = evidence
+            record = make_table_record(data, value)
+            if record["result_id"] in known_ids or any(
+                row.aggregation == "champion" and row.metric_name == mean.metric_name
+                and row.device_id == mean.device_id and row.measurement_id == mean.measurement_id
+                and row.provenance is not None and cell in row.provenance.source_block_ids
+                and (row.metric_value == record["metric_value"] or row.raw_value == value)
+                for row in rows
+            ):
+                continue
+            rows.append(self.models.validate_record("Result", record))
+            known_ids.add(record["result_id"])
 
     @staticmethod
     def _check_solar_result_scopes(result):

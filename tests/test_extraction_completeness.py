@@ -7,9 +7,12 @@ from core import adapter, bibliography, parse
 from core.contracts import Article, Document, Record
 from core.export import export_csv
 from core.extract import Extractor
+from core.extract import _Document
 from core.llm import LLMClient, LLMError
 from core.pipeline import process_article
 from core.store import Store
+from core.solar_records import table_record_value
+from eval.score_extraction import label_key
 
 from .test_role3_extract import answers, decision, document, mock_client
 
@@ -159,3 +162,37 @@ def test_solar_measurement_registry_keeps_ids_without_layer_payload():
     assert [row["device_id"] for row in registry["Device"]] == [row["device_id"] for row in devices]
     assert all(row["architecture"] == "planar" and "absorber_material_id" not in row
                for row in registry["Device"])
+
+
+def test_solar_result_projection_retains_compact_measurement_provenance():
+    extractor = Extractor("solar")
+    spec = next(spec for spec, _, _ in extractor.stages if spec.id == "results")
+    evidence = {"source_block_ids": ["figure", "caption", "method"], "source_page": 3, "source_figure": "Figure 2"}
+    measurement = extractor.models.validate_record("Measurement", {
+        "publication_id": "D", "measurement_id": "M", "device_id": ["S"], "provenance": evidence,
+    })
+    selected = extractor._request_prior(spec, {"Measurement": [{"measurement_id": "M", "device_id": ["S"]}]},
+                                        {"Measurement": [measurement]})
+    assert selected["Measurement"][0]["evidence_scope"] == {
+        "source_block_ids": ["figure", "caption"], "source_page": 3, "source_figure": "Figure 2",
+    }
+
+
+def test_record_value_requires_physical_match_and_caption_on_continued_table():
+    caption = {"block_id": "caption", "kind": "caption", "page": 4, "label": "Table 4",
+               "text_pdf": "Table 4. Average and record (between parentheses) device parameters."}
+    cell = {"cell_id": "cell", "row": 2, "col": 3, "text_pdf": "48.8 ± 3.5 (42.2)"}
+    table = {"block_id": "table", "kind": "table", "page": 5, "text_pdf": "Table 4. Cont. FF (%)",
+             "cells": [cell]}
+    row = {"result_origin": "primary", "aggregation": "mean", "raw_value": cell["text_pdf"],
+           "provenance": {"source_block_ids": ["cell"]}}
+    assert table_record_value(row, _Document({"blocks": [caption, table]})) == ("42.2", "cell", "caption")
+    assert table_record_value(row, _Document({"blocks": [table]})) is None
+    assert table_record_value({**row, "raw_value": "48.8 ± 3.5 (43.2)"},
+                              _Document({"blocks": [caption, table]})) is None
+
+
+def test_sample_code_matches_the_same_variant_with_a_longer_description():
+    assert label_key("B4") == label_key("B4 (RFMS 1100 nm / PED 100 nm)")
+    assert label_key("B4 — bilayer") != label_key("B3 (RFMS 1000 nm / PED 200 nm)")
+    assert label_key("0.01 M NiCl2") != label_key("0.01 M SrCl2")

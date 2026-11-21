@@ -52,6 +52,7 @@ passes:
     entities: [Result]
     part_input_bytes: 30000
     part_prior_entities: [Material, Device, Measurement]
+    input_prior_sources: [Device, Measurement]
     input_prior_fields:
       Material: [material_name_raw, additives]
       Device: [device_label, device_role, absorber_material_id]

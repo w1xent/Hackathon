@@ -2,10 +2,11 @@ import json
 
 import pytest
 
-from core.extract import Extractor
+from core.extract import Extractor, _Document
 from core.filter import load_filter, resolve_review
 from core.llm import LLMClient
 from core.models import DomainModels, Provenance
+from core.rag_records import without_topic_table_copies
 from eval.run_extraction import run_document
 from eval.score_extraction import score_rag
 
@@ -95,6 +96,36 @@ def test_visual_only_remains_internal_and_loadable():
     assert schema["anyOf"] == [{"enum": ["verified", "needs_review"], "type": "string"}, {"type": "null"}]
 
 
+def test_rag_only_consolidates_unambiguous_table_wide_copies():
+    table = {"block_id": "table", "kind": "table", "page": 1, "cells": [
+        {"cell_id": f"r{row}c{col}", "row": row, "col": col, "text_pdf": value}
+        for row, line in enumerate([["#", "Label", "# Docs.", "Percent"], ["3", "Topic A", "12", "3.2"]])
+        for col, value in enumerate(line)
+    ]}
+    document = _Document({**RAG_PAPER, "blocks": [table]})
+    models = DomainModels("rag")
+
+    def observation(identifier, variant="Topic A", sources=("table",), **extra):
+        return models.validate_record("Result", dict(
+            publication_id="D999", result_id=identifier, result_origin="primary", metric_name="Document count",
+            metric_variant=variant, raw_value="12", raw_unit="documents", provenance={"source_block_ids": list(sources)},
+            **extra,
+        ))
+
+    literal = observation("cell", "Topic A (cluster 3)", ("r1c2",))
+    copy = observation("copy", sources=("table", "r0c2"))
+    other_scope = observation("different-dataset", dataset_id="DS2")
+    wrong_cluster = observation("wrong-cluster", "Topic A (cluster 2)", ("r1c2",))
+    explicit_mention = observation("repeat", duplicate_of="copy")
+
+    assert without_topic_table_copies([literal, copy, other_scope], document) == (
+        [literal, other_scope], {"copy": "cell"},
+    )
+    for rows in ([wrong_cluster, copy], [literal, copy, explicit_mention],
+                 [literal, observation("also-cell", "Topic A", ("r1c2",)), copy]):
+        assert without_topic_table_copies(rows, document) == (rows, {})
+
+
 def test_oversized_table_keeps_headers_and_original_cell_ids():
     cells = [{"row": i, "col": 0, "cell_id": f"t_r{i}", "text": "words " * 18} for i in range(5)]
     table = {"block_id": "t", "kind": "table", "cells": cells, "captions": [{"block_id": "c"}]}
@@ -118,8 +149,30 @@ def test_rag_score_uses_split_cutoff_and_configuration_instead_of_value():
 
     gold = archive("g", "test", "80", 5)
     prediction = archive("p", "test", "75", 5)
-    assert score_rag(prediction, gold)["matched_records"][0]["numeric"] is False
+    scored = score_rag(prediction, gold)
+    assert scored["matched_records"][0]["numeric"] is False
+    assert scored["metrics"]["entities"]["Dataset"]["aligned"] == 1
+    assert scored["metrics"]["entities"]["Configuration"]["aligned"] == 1
     assert not score_rag(archive("p", "validation", "80", 5), gold)["matched_records"]
     assert not score_rag(archive("p", "test", "80", 10), gold)["matched_records"]
     schema = DomainModels("rag").schema
     assert schema.entities["Result"].fields["config_id"].reference.entity == "Configuration"
+
+
+def test_rag_topic_score_uses_printed_row_and_column_with_a_unique_caption():
+    prediction = {"Result": [{"publication_id": "D1", "result_id": "pred", "metric_name": "Document count",
+                              "metric_value": 12, "metric_unit": "documents", "result_origin": "primary",
+                              "provenance": {"source_block_ids": ["physical-cell"]}}]}
+    gold = {"Result": [{"publication_id": "D1", "result_id": "gold", "metric_name": "Documents in topiccluster",
+                        "metric_variant": "cluster0: Topic A", "metric_value": 10, "metric_unit": "documents",
+                        "result_origin": "primary", "source_page": 5, "source_table": "Table I"}]}
+    cells = [{"cell_id": "physical-cell" if (row, col) == (1, 2) else f"r{row}c{col}",
+              "row": row, "col": col, "text": value}
+             for row, entries in enumerate([["#", "Label", "# Docs."], ["0", "Topic A", "12"]])
+             for col, value in enumerate(entries)]
+    caption = {"kind": "caption", "page": 5, "label": "Table I", "bbox": [40, 30, 60, 40]}
+    table = {"kind": "table", "page": 5, "bbox": [0, 50, 100, 200], "cells": cells}
+    document = {"publication_id": "D1", "blocks": [caption, table]}
+    assert score_rag(prediction, gold, documents=[document])["matched_records"][0]["numeric"] is False
+    document["blocks"].append(dict(caption, label="Table II"))
+    assert not score_rag(prediction, gold, documents=[document])["matched_records"]

@@ -37,6 +37,10 @@ passes:
   - id: experiments
     part_input_bytes: 28000
     max_output_tokens: 6144
+    input_prior_fields:
+      Dataset: [dataset_name, dataset_version, data_split]
+      Task: [task_type]
+      Configuration: [rag_variant, retrieval_method, retriever_model, generator_model, top_k]
     prompt: experiments.md
     entities: [Experiment]
     sections: ['experiment|evaluat|protocol|implementation|result']
@@ -53,4 +57,10 @@ passes:
     table_boost: 12
     part_input_bytes: 24000
     part_prior_entities: [Dataset, Task, Configuration, Experiment]
+    input_prior_sources: [Dataset, Configuration, Experiment]
+    input_prior_fields:
+      Dataset: [dataset_name, dataset_version, data_split]
+      Task: [task_type]
+      Configuration: [rag_variant, retrieval_method, retriever_model, embedding_model, generator_model, top_k, reranker_model, chunk_size, chunk_overlap, chunk_unit]
+      Experiment: [evaluation_protocol, baseline_name, sample_size]
     kinds: [text, paragraph, table, caption, picture, chart, list_item]
