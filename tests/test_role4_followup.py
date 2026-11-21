@@ -208,3 +208,27 @@ def test_manual_review_guards_input_and_preserves_grounding(tmp_path):
         apply_review(bundle,pdf,{**review,'pdf_sha256':'wrong'})
     with pytest.raises(ValueError, match='record changed'):
         apply_review(bundle,pdf,{**review,'records':[{'result_id':'R','raw_value':'0.95'}]})
+
+
+def test_solar_b4_table_and_improved_contacts_remain_separate(tmp_path):
+    # Manually reviewed PDF D021 pp. 11-13; never patch the original model answer.
+    bundle = {'Device':[{'device_id':'B4'}], 'Measurement':[], 'Result':[]}
+    for mid, values in [('table4', [('Voc',344,'mV'),('Jsc',26.6,'mA/cm2'),('FF',42.2,'%'),('PCE',3.85,'%')]),
+                        ('improved-contacts', [('Voc',343,'mV'),('Jsc',31.4,'mA/cm2'),('FF',.49,'fraction'),('PCE',5.25,'%')])]:
+        bundle['Measurement'].append(dict(measurement_id=mid,device_id=['B4'],measurement_type='J-V',
+                                          light_intensity=1000,intensity_unit='W/m2'))
+        bundle['Result'].extend(dict(result_id=mid+'-'+metric,device_id='B4',measurement_id=mid,
+            metric_name=metric,raw_value=str(value),raw_unit=unit,aggregation='champion') for metric,value,unit in values)
+    cards, rows, issues = persist(tmp_path,'solar',bundle)
+    assert not any(i.check_name in {'solar.pce_consistency','contradiction'} for i in issues)
+    assert next(r for r in rows if r['result_id']=='table4-FF')['metric_name']=='FF'
+    assert {r['measurement_id'] for r in rows if r['metric_name']=='PCE'} == {'table4','improved-contacts'}
+    bundle['Result'][-1]['raw_value']='8'
+    _, _, issues = persist(tmp_path,'solar',bundle)
+    problem, = [i for i in issues if i.check_name=='solar.pce_consistency']
+    assert problem.status=='violation'
+    assert all(rid.startswith('improved-contacts-') for rid in problem.record_ids)
+    bundle['Result'] = [r for r in bundle['Result'] if r['result_id']!='improved-contacts-FF']
+    _, _, issues = persist(tmp_path,'solar',bundle)
+    problem, = [i for i in issues if i.check_name=='solar.pce_consistency']
+    assert problem.status=='not_evaluable' and problem.details['missing_inputs']==['FF']

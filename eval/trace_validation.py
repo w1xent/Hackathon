@@ -7,6 +7,7 @@ import argparse
 from collections import Counter
 from dataclasses import asdict
 import hashlib
+import csv
 import json
 from pathlib import Path
 
@@ -40,7 +41,8 @@ def trace(domain, pdf, bundle, db, csv_output=None):
     issues = adapter._validate(document, normalized)
     normalized_fields = {r.record_id: r.fields for r in normalized if r.table == 'results'}
     result = ArticleResult(document, Decision(True, 'Offline review of supplied extraction'), Review(normalized, issues))
-    rows = []
+    rows, export_review = [], []
+    originals = {r["result_id"]: r for r in bundle.get("Result", [])}
     with Store(db) as store:
         store.replace_article(result, 'role4-saved-extraction-trace-v1', 'pipeline')
         for record in normalized:
@@ -66,12 +68,25 @@ def trace(domain, pdf, bundle, db, csv_output=None):
                          'sqlite_context': card['fields']['validation_context'],
                          'context_preserved': context(linked[record.record_id]) == card['fields']['validation_context'],
                          'normalization_status': card['fields']['normalization_status'],
+                         'normalization_note': card['fields']['normalization_note'],
+                         'input_numeric': {k: originals[record.record_id].get(k) for k in
+                                           ('raw_value','raw_unit','metric_value','metric_unit')},
                          'illumination': card['fields'].get('illumination_normalization'),
                          'numeric': {k: card['fields'].get(k) for k in ('raw_value','raw_unit','metric_value','metric_unit','normalized_value','normalized_unit','numeric_preservation_reason')},
                          'missing_links': missing_links, 'skipped_rules': diagnoses})
         if csv_output is not None:
             from core.export import export_csv
-            export_csv(store, domain, pdf.parent, [pdf], csv_output)
+            export_csv(store, domain, pdf.parent, [pdf], csv_output, review=export_review)
+    if csv_output is not None:
+        with (csv_output / "results.csv").open(encoding="utf-8-sig", newline="") as stream:
+            exported = {r["result_id"]: r for r in csv.DictReader(stream)}
+        rejected = {r["result_id"]: r for r in export_review if r["table"] == "results"}
+        for row in rows:
+            rid = row["record_id"]
+            row["export"] = {"included": rid in exported,
+                             "numeric": {k: exported[rid].get(k) for k in
+                                         ("metric_value","metric_unit","normalized_value","normalized_unit")} if rid in exported else None,
+                             "omission": rejected.get(rid)}
     return {'input_metadata': metadata, 'scope': 'saved_extraction_to_production_adapter_to_sqlite; not fresh CLI extraction',
             'domain': domain, 'publication_id': pdf.stem, 'pdf_sha256': hashlib.sha256(pdf.read_bytes()).hexdigest(),
             'source_policy': ('Archived Grounder outputs supplied; only verified sources retained on issues. Grounder is not rerun.' if grounding else 'No Grounder cache supplied; claimed provenance is unverified. No confirmed issue sources.'),
