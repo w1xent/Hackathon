@@ -194,7 +194,7 @@ def publications_view(store: Store, domain: str, corpus: Corpus, publications, a
             return
         event = st.dataframe(
             [{"ID": pid, "Публикация": by_id.get(pid, {}).get("fields", {}).get("title") or pid,
-              "Обработка": status_text(ATTEMPT, attempts.get(pid, {}).get("status")),
+              "Обработка": status_text(ATTEMPT, attempt_label(attempts.get(pid, {}))),
               "Отбор": scope_label(by_id.get(pid, {}).get("fields", {}).get("in_scope"))} for pid in ids],
             hide_index=True, row_height=45, on_select="rerun", selection_mode="single-row",
             key="publications_" + key_for(domain, corpus, ids),
@@ -213,10 +213,10 @@ def publications_view(store: Store, domain: str, corpus: Corpus, publications, a
                ("Авторы", fields.get("authors")), ("Отбор", scope_label(fields.get("in_scope")))])
         attempt = attempts.get(pid, {})
         if attempt:
-            st.html(status_chip(ATTEMPT, attempt["status"]))
+            st.html(status_chip(ATTEMPT, attempt_label(attempt)))
         if attempt.get("status") != "ok" and attempt.get("stage") in STAGE_LABELS:
             facts([("Этап", STAGE_LABELS[attempt["stage"]])])
-        review_reason = attempt.get("message") if attempt.get("status") == "needs_review" else None
+        review_reason = attempt.get("message") if attempt.get("status") != "ok" else None
         for message in filter(None, dict.fromkeys((fields.get("exclusion_reason"),
                                                    fields.get("review_reason"), review_reason))):
             st.text(message)
@@ -228,6 +228,10 @@ def publications_view(store: Store, domain: str, corpus: Corpus, publications, a
 
 def scope_label(value):
     return {True: "Включена", False: "Исключена"}.get(value, "Решение не указано")
+
+
+def attempt_label(attempt):
+    return "incomplete" if attempt.get("incomplete") else attempt.get("status")
 
 
 def result_card(card: dict, domain: str, attempts: dict, *, with_button=True) -> None:
@@ -248,7 +252,7 @@ def result_card(card: dict, domain: str, attempts: dict, *, with_button=True) ->
         chips.append(status_chip(NORMALIZATION, fields["normalization_status"]))
     attempt = attempts.get(card["publication_id"], {})
     if attempt.get("status") is not None:
-        chips.append(status_chip(ATTEMPT, attempt["status"]))
+        chips.append(status_chip(ATTEMPT, attempt_label(attempt)))
     st.html(" ".join(chips))
     if fields.get("normalization_note"):
         st.text(fields["normalization_note"])
