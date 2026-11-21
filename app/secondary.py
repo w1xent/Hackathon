@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import sqlite3
+import sys
 
 import streamlit as st
 
@@ -175,35 +176,35 @@ def upload_queue():
 
 
 def upload_view(domain, open_corpus) -> None:
+    if getattr(sys, "frozen", False):
+        with st.container(key="upload"):
+            st.info("В Windows-сборке доступен предпросмотр. Извлечение новых записей запускается из исходников.")
+            select_pdf()
+        return
+
     queue = upload_queue()
     corpus = queue.corpus(domain)
     job = queue.latest(domain)
     running = job is not None and not job.future.done()
     left, right = st.columns([2.12, 1], gap="small")
     with left, st.container(key="upload"):
-        title("Файл публикации")
-        revision = st.session_state.get("upload_revision", 0)
-        upload = st.file_uploader("Перетащи PDF сюда или выбери файл на компьютере",
-                                  type=["pdf"], key=f"pdf_upload_{revision}")
-        if upload is not None:
-            st.html('<span class="se-upload-selected" hidden></span>')
-            data = upload.getvalue()
-            publication_id = upload_id(data)
-            if upload_preview(upload.name, data, publication_id):
-                badge = "Солнечные элементы" if domain == "solar" else DOMAINS[domain]
-                st.caption(f"Домен: {badge} · результаты сохраняются в корпусе загрузок")
-                st.caption("Извлечение отправляет данные публикации в KIE и может расходовать кредиты.")
-                consent = st.checkbox("Разрешаю отправить данные этой публикации в KIE",
-                                      key=f"upload_consent_{domain}_{revision}_{publication_id}",
-                                      disabled=running)
-                if st.button("Загрузить PDF", type="primary", icon=":material/upload:",
-                             disabled=not consent or running, key="run_pdf_upload"):
-                    try:
-                        queue.submit(domain, Path(upload.name).name, data)
-                    except ValueError as error:
-                        st.warning(str(error))
-                    else:
-                        st.rerun()
+        if selected := select_pdf():
+            name, data, publication_id = selected
+            badge = "Солнечные элементы" if domain == "solar" else DOMAINS[domain]
+            st.caption(f"Домен: {badge} · результаты сохраняются в корпусе загрузок")
+            st.caption("Извлечение отправляет данные публикации в KIE и может расходовать кредиты.")
+            revision = st.session_state.get("upload_revision", 0)
+            consent = st.checkbox("Разрешаю отправить данные этой публикации в KIE",
+                                  key=f"upload_consent_{domain}_{revision}_{publication_id}",
+                                  disabled=running)
+            if st.button("Загрузить PDF", type="primary", icon=":material/upload:",
+                         disabled=not consent or running, key="run_pdf_upload"):
+                try:
+                    queue.submit(domain, name, data)
+                except ValueError as error:
+                    st.warning(str(error))
+                else:
+                    st.rerun()
     with right, st.container(key="next_steps"):
         title("После обработки")
         st.html("""
@@ -220,6 +221,21 @@ def upload_view(domain, open_corpus) -> None:
             )
         if not running and corpus.db.is_file() and st.button("Открыть корпус загрузок", key="opened_uploads"):
             open_corpus(domain, corpus)
+
+
+def select_pdf() -> tuple[str, bytes, str] | None:
+    title("Файл публикации")
+    revision = st.session_state.get("upload_revision", 0)
+    upload = st.file_uploader("Перетащи PDF сюда или выбери файл на компьютере",
+                              type=["pdf"], key=f"pdf_upload_{revision}")
+    if upload is None:
+        return None
+    st.html('<span class="se-upload-selected" hidden></span>')
+    name, data = Path(upload.name).name, upload.getvalue()
+    publication_id = upload_id(data)
+    if upload_preview(name, data, publication_id):
+        return name, data, publication_id
+    return None
 
 
 def upload_preview(name: str, data: bytes, publication_id: str) -> bool:
