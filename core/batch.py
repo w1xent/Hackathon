@@ -89,7 +89,8 @@ def source_payload(ground: dict, rec: dict) -> dict:
     box = lambda r: [r["x0"], r["y0"], r["x1"], r["y1"]]
     return {
         "page": page,
-        "fragment": g.get("fragment") or rec.get("source_fragment") or None,
+        # только проверенный ground текст; source_fragment записи (например, от LLM) сюда не подставляется
+        "fragment": g.get("fragment") or None,
         "block_id": g.get("block_id") or g.get("region_block_id") or (block_ids[0] if block_ids else None),
         "bboxes": [box(r) for r in rects],
         "section": rec.get("source_section") or None,
@@ -149,7 +150,9 @@ class Grounder:
         doc, p = self.doc(pid), int(float(page))
         if frag:
             g = ground(doc, p, frag, raw, kind=kind, hint=hint, table=table, context=rec.get("context"))
-            out["_ground"] = {**g.to_dict(), "region_block_id": region_id}
+            # fragment — ровно тот текст, который проверял ground (для рисунка — его подпись);
+            # выгружать можно только его и только при подтверждении чекером
+            out["_ground"] = {**g.to_dict(), "region_block_id": region_id, "fragment": frag}
         else:
             out["_ground"] = {"status": "needs_review", "reasons": ["fragment_empty"], "region_block_id": region_id}
         g = out["_ground"]

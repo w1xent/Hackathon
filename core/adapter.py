@@ -54,9 +54,10 @@ def _source(row, ground, document):
     if block_id and not any(block.block_id == block_id and block.page == page for block in document.blocks):
         block_id = None
     return Source(
-        # Цитата выгружается, только если чекер её засчитает. Для visual_only это подпись рисунка
-        # («Figure 3»): место подтверждено, значение с графика — нет (это отражает status).
-        page, fragment=(ground.get("fragment") or payload["fragment"])
+        # Выгружается только текст, который проверил ground (_ground.fragment), и только если чекер его
+        # засчитает. Для visual_only это подпись рисунка («Figure 7»): место подтверждено, значение с
+        # графика — нет (это отражает status). source_fragment записи (LLM) НЕ подставляется никогда.
+        page, fragment=ground.get("fragment")
         if status in ("verified", "visual_only") and payload["checker_ok"] is True else None,
         block_id=block_id, bboxes=boxes, section=payload["section"],
         table=payload["table"], figure=payload["figure"], method=payload["method"], status=status,

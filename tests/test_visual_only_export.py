@@ -27,16 +27,24 @@ def _doc():
     return Document(Article("solar", ROOT / "X.pdf"), (Page(1, 600, 800),), ())
 
 
-@pytest.mark.parametrize("checker_ok,fragment", [(True, "Figure 3"), (None, None), (False, None)])
-def test_adapter_keeps_caption_for_visual_only_only_if_checker_accepts(checker_ok, fragment):
+@pytest.mark.parametrize("checker_ok,ground_fragment,record_fragment,expected", [
+    (True, "Figure 3", None, "Figure 3"),        # подпись, проверенная ground, — выгружается
+    (True, "Figure 3", "made-up quote", "Figure 3"),  # текст записи (LLM) не подменяет проверенный
+    (True, None, "made-up quote", None),         # проверенного текста нет — ничего не подставляем
+    (None, "Figure 3", None, None),              # чекер не подтвердил — не выгружается
+    (False, "Figure 3", None, None),
+])
+def test_adapter_exports_only_ground_checked_fragment(checker_ok, ground_fragment, record_fragment, expected):
     g = {"status": "visual_only", "page": 1, "engine": "pymupdf", "checker_ok": checker_ok,
+         "fragment": ground_fragment,
          "rects": [{"page": 1, "x0": 10, "y0": 10, "x1": 60, "y1": 20}], "bbox_source": "pdf_words",
          "bbox_precision": "word", "reasons": ["figure_visual_only"],
          "region": {"page": 1, "x0": 50, "y0": 100, "x1": 400, "y1": 500}}
-    src = adapter._source({"source_page": "1", "source_fragment": "Figure 3", "source_figure": "Figure 3"}, g, _doc())
+    row = {"source_page": "1", "source_fragment": record_fragment, "source_figure": "Figure 3"}
+    src = adapter._source(row, g, _doc())
     assert src.status == "visual_only" and src.method == "visual"
     assert src.region == (50, 100, 400, 500) and src.figure == "Figure 3"
-    assert src.fragment == fragment
+    assert src.fragment == expected
 
 
 # ---------------------------------------------------------------- SQLite, карточка и CSV
