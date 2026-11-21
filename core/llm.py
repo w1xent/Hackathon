@@ -263,6 +263,8 @@ def _kie_client(model: str | None, timeout: float, *, offline=False) -> "LLMClie
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError
         defaults = GenerationOptions(max_tokens=int(setting("LLM_MAX_TOKENS", "512")))
+        if model == _DEEPSEEK_FLASH and setting("KIE_REASONING", "low").lower() == "none":
+            defaults = defaults.model_copy(update={"think": False})  # reasoning.effort=none: быстрее и дешевле
     except ValueError:
         raise LLMError("configuration", "Check KIE_BASE_URL, LLM_TIMEOUT and LLM_MAX_TOKENS.") from None
 

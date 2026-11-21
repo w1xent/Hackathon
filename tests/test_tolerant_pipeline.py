@@ -113,7 +113,8 @@ def _small_parts_domain(tmp_path):
     shutil.copytree(DOMAINS_DIR / "rag", dst / "rag")
     cfg = dst / "solar" / "extract.yaml"
     text = cfg.read_text(encoding="utf-8")
-    cfg.write_text(text.replace("    part_input_bytes: 22000", "    part_input_bytes: 14000"), encoding="utf-8")
+    assert text.count("    part_input_bytes: 30000") == 1  # этап results Solar
+    cfg.write_text(text.replace("    part_input_bytes: 30000", "    part_input_bytes: 14000"), encoding="utf-8")
     return dst
 
 
@@ -143,6 +144,7 @@ def _part_failing_client(calls, error=None):
 
 
 def _results_parts(tmp_path, monkeypatch, tolerant_mode, error=None):
+    monkeypatch.setattr("core.extract.MIN_PART_BLOCK_BYTES", 1000)  # тесту нужны мелкие части
     if tolerant_mode:
         monkeypatch.setenv("VINITI_TOLERANT", "1")
     else:
@@ -290,3 +292,74 @@ def test_cli_resumes_tolerant_incomplete_attempt_and_stops_on_402(tmp_path, tole
     assert resumed["publication_id"] == "DUMMY" and not resumed["incomplete"]
     assert calls == list(PASS_NAMES[1:])
     assert main(export) == 0
+
+
+# ---------------------------------------------------------------- сбой части промежуточного этапа
+
+def _stage_part_failing_client(calls, stage_to_fail):
+    seen = {}
+
+    def transport(_model, messages, schema, _options):
+        stage = schema["title"].removeprefix("Pass_")
+        calls.append(stage)
+        seen[stage] = seen.get(stage, 0) + 1
+        if stage == stage_to_fail and seen[stage] == 1:
+            raise LLMError("invalid_json", "The final answer is not a single valid JSON document.")
+        return json.dumps(answers()[stage] if stage != "results" else {"Result": []})
+
+    return LLMClient("test-mock", transport)
+
+
+@pytest.mark.parametrize("tolerant_mode", [False, True])
+def test_partial_middle_stage_continues_to_results_only_in_tolerant_mode(tmp_path, monkeypatch, tolerant_mode):
+    """Круг 1: битый ответ одной части этапа experiments/devices_layers обрывал все следующие этапы,
+    и results не запускался. В терпимом режиме конвейер идёт дальше."""
+    monkeypatch.setattr("core.extract.MIN_PART_BLOCK_BYTES", 1000)  # тесту нужны мелкие части
+    if tolerant_mode:
+        monkeypatch.setenv("VINITI_TOLERANT", "1")
+    else:
+        monkeypatch.delenv("VINITI_TOLERANT", raising=False)
+    dst = tmp_path / "domains"
+    shutil.copytree(DOMAINS_DIR / "solar", dst / "solar")
+    shutil.copytree(DOMAINS_DIR / "rag", dst / "rag")
+    cfg = dst / "solar" / "extract.yaml"
+    text = cfg.read_text(encoding="utf-8")
+    assert text.count("    part_input_bytes: 32000") >= 1
+    cfg.write_text(text.replace("    part_input_bytes: 32000", "    part_input_bytes: 14000", 2), encoding="utf-8")
+    calls = []
+    result = Extractor("solar", domains_dir=dst).extract(
+        _many_results_document(), decision(), _stage_part_failing_client(calls, PASS_NAMES[1]))
+    parts = [p for p in result.parts if p["stage"] == PASS_NAMES[1]]
+    assert len(parts) >= 2 and parts[0]["status"] == "failed"
+    assert result.passes[PASS_NAMES[1]] == "partial"
+    assert ("results" in calls) is tolerant_mode
+
+
+def test_large_prior_context_still_leaves_room_for_blocks():
+    """Круг 1b: у RAG D002/D015 40–52 конфигурации прошлых этапов занимали весь лимит части results,
+    и этап пропускался (no_context). Теперь под блоки всегда остаётся MIN_PART_BLOCK_BYTES."""
+    from core.extract import MIN_PART_BLOCK_BYTES, _Document
+    extractor = Extractor("solar")
+    spec, response, prompt = extractor.stages[-1]
+    view = _Document(document())
+    huge_prior = {"prior": {"Measurement": [{"measurement_id": f"MS{i}", "note": "x" * 400} for i in range(120)]}}
+    groups, omitted = extractor._part_requests(view, spec, response, prompt, huge_prior)
+    assert groups and not omitted
+    assert 5000 <= MIN_PART_BLOCK_BYTES <= 16000
+
+
+@pytest.mark.parametrize("think", [None, False])
+def test_stage_token_limit_keeps_client_reasoning_setting(think):
+    """Круг 1d: этап с max_output_tokens создавал настройки с нуля, и think=False (KIE_REASONING=none)
+    терялся — модель рассуждала во всех запросах. Теперь сохраняются настройки клиента."""
+    from core.llm import GenerationOptions
+    seen = []
+
+    def transport(_model, messages, schema, options):
+        seen.append(options)
+        return json.dumps(answers()[schema["title"].removeprefix("Pass_")])
+
+    client = LLMClient("test-mock", transport, default_options=GenerationOptions(max_tokens=512, think=think))
+    Extractor("solar").extract(document(), decision(), client)
+    assert seen and all(o.think is think for o in seen)
+    assert any(o.max_tokens != 512 for o in seen)  # лимит этапа применён

@@ -29,6 +29,7 @@ def _tolerant() -> bool:
 
 
 _FIGURE_REFERENCE = re.compile(r"\b(?:fig\.?|figure)\s*(\d+)\b", re.I)
+MIN_PART_BLOCK_BYTES = 8000  # минимум байт под блоки в одной части этапа
 _FIGURE_KINDS = {"picture", "chart", "figure"}
 _CHART_INSTRUCTIONS = (
     "\nchart_values are readings from the figure image. For a result from chart_values, set source_figure "
@@ -409,7 +410,8 @@ class Extractor:
         for spec, response, prompt in self.stages:
             stage_options = (pass_options or {}).get(spec.id, options)
             if stage_options is None and spec.max_output_tokens is not None:
-                stage_options = GenerationOptions(max_tokens=spec.max_output_tokens)
+                # настройки клиента (в т. ч. think=False при KIE_REASONING=none) сохраняются, меняется только лимит
+                stage_options = llm.generation_options().model_copy(update={"max_tokens": spec.max_output_tokens})
             prior = self._prior(result)
             schema = response.model_json_schema()
             local = local_responses.get(spec.id)
@@ -430,8 +432,8 @@ class Extractor:
             if split and local is None and (omitted or any(self._table_over_limit(b, spec) for b in blocks)):
                 self._extract_parts(parsed, document, spec, response, instructions, request, result,
                                     llm, stage_options, part_limit, retry=retry)
-                if result.passes[spec.id] != "completed":
-                    break
+                if result.passes[spec.id] != "completed" and not _tolerant():
+                    break  # в терпимом режиме неполный этап не обрывает следующие этапы
                 continue
             omitted_ids = [item for item in omitted_ids if item not in allowed_ids]
             if omitted_ids and local is None:
@@ -629,6 +631,10 @@ class Extractor:
         base = len((instructions + json.dumps(response.model_json_schema(), ensure_ascii=False)
                     + _json(request)).encode("utf-8")) + 512
         budget = (spec.part_input_bytes or self.config.max_input_bytes) - base - 512
+        # Сущности прошлых этапов (конфигурации, эксперименты) входят в каждую часть; у статей с десятками
+        # конфигураций они занимали весь лимит, и этап results пропускался («no_context»). Место под блоки
+        # не опускается ниже MIN_PART_BLOCK_BYTES — часть становится больше, контекст модели это позволяет.
+        budget = max(budget, MIN_PART_BLOCK_BYTES)
         groups = self._figure_evidence_groups(candidates, budget, spec.include_captioned_figures)
         grouped = {block["block_id"] for group in groups for block in group}
         oversized = []
@@ -969,7 +975,8 @@ class Extractor:
                     **entry, "raw_response": raw if raw is not None else error.raw_response, "model": llm.model,
                     "source_block_ids": entry["source_ids"],
                 }))
-            if halt or error.status not in _GATEWAY_STATUS:
+            transient = _tolerant() and error.code in {"timeout", "service_unavailable", "network_error"}
+            if halt or (error.status not in _GATEWAY_STATUS and not transient):
                 return None, halt
         return None, False
 
