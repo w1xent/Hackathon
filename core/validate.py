@@ -179,6 +179,28 @@ def _pce_consistency(records, rules, issues):
                 issues.append(issue)
 
 
+def _intensity(row):
+    """Light intensity in mW/cm² when its unit is known, else the raw pair (compared as is)."""
+    value, unit = _known(row, "light_intensity"), _known(row, "intensity_unit")
+    if value is None:
+        return None
+    if unit is None:
+        return ("raw", str(value))
+    power = normalize_record({"metric": "Pin", "raw_value": value, "raw_unit": unit}, "solar")["normalized_value"]
+    return ("mW/cm^2", round(power, 9)) if power is not None else ("raw", str(value), str(unit))
+
+
+def _condition_conflicts(left, right, keys):
+    """Conditions known on both sides that differ; light intensity is compared physically."""
+    differ = [k for k in keys if k not in {"light_intensity", "intensity_unit"}
+              and _known(left, k) is not None and _known(right, k) is not None and _known(left, k) != _known(right, k)]
+    if "light_intensity" in keys:
+        a, b = _intensity(left), _intensity(right)
+        if a is not None and b is not None and a != b:
+            differ.append("light_intensity")
+    return differ
+
+
 def _comparable(left, right, keys):
     differ = [k for k in keys if _known(left, k) is not None and _known(right, k) is not None
               and _known(left, k) != _known(right, k)]
@@ -324,21 +346,41 @@ def _contradictions(records, domain, rules, issues):
     # Повтор без части контекста (например, PCE из аннотации без measurement_id) присоединяется
     # к контексту прибора, только если для той же метрики и того же типа значения он единственный.
     anchors = [k for k in rules["comparison"].get("contradiction_anchor", []) if k in keys]
-    inferred = set()
+    inferred, unverified = set(), {}
+    complete_ids = {id(r) for r in complete}
     if anchors:
+        conditions = rules["comparison"].get("contradiction_conditions", [])
         for row in records:
             ctx = context(row)
-            if (row in complete or not _ready([row]) or ctx.get("result_origin") == "cited"
+            if (id(row) in complete_ids or not _ready([row]) or ctx.get("result_origin") == "cited"
                     or any(missing(ctx.get(k)) for k in anchors)):
                 continue
+            same_metric = lambda r: (r["canonical_metric"] == row["canonical_metric"]
+                                     and str(effective_k(r)) == str(effective_k(row)))
             fits = [group for group in groups
                     if group[0]["publication_id"] == row["publication_id"]
                     and all(context(group[0]).get(k) == ctx.get(k) for k in keys if not missing(ctx.get(k)))
-                    and any(r["canonical_metric"] == row["canonical_metric"]
-                            and str(effective_k(r)) == str(effective_k(row)) for r in group)]
-            if len(fits) == 1:
-                fits[0].append(row)
+                    and any(same_metric(r) for r in group)]
+            # Известное различие условий (после приведения единиц) запрещает присоединение;
+            # неизвестное условие не считается совпавшим и перечисляется в details.
+            conflicts = [sorted({c for r in group for c in _condition_conflicts(row, r, conditions)}) for group in fits]
+            compatible = [group for group, differ in zip(fits, conflicts) if not differ]
+            if len(compatible) == 1:
+                compatible[0].append(row)
                 inferred.add(row["record_id"])
+                unverified[row["record_id"]] = sorted(
+                    k for k in conditions if _known(row, k) is None and any(_known(r, k) is not None for r in compatible[0]))
+                continue
+            differing = [r for group in fits for r in group if same_metric(r) and _value(r) != _value(row)]
+            if not differing:
+                continue
+            if not compatible:
+                issues.append(not_evaluable("contradiction", [row, *differing], "incomparable_conditions",
+                                            "Различаются: " + ", ".join(sorted({c for d in conflicts for c in d})) + ".",
+                                            conflicting_context=sorted({c for d in conflicts for c in d})))
+            else:
+                issues.append(not_evaluable("contradiction", [row, *differing], "ambiguous_match",
+                                            "Несколько подходящих измерений прибора: контекст не восстанавливается."))
     for group in groups:
         by_metric = defaultdict(list)
         for r in group:
@@ -346,7 +388,9 @@ def _contradictions(records, domain, rules, issues):
         for rows in by_metric.values():
             if len(_values(rows)) > 1:
                 partial = sorted(r["record_id"] for r in rows if r["record_id"] in inferred)
+                details = {"context_inferred": partial,
+                           "unverified_context": sorted({k for rid in partial for k in unverified.get(rid, [])})} if partial else None
                 issues.append(make_issue(domain, "contradiction", rows,
                                          "Для одной метрики и одного контекста приведены разные значения; все записи и источники сохранены. Допуск округления не задан."
-                                         + (" Контекст части записей восстановлен по единственному измерению прибора." if partial else ""),
-                                         details={"context_inferred": partial} if partial else None))
+                                         + (" Контекст части записей восстановлен по единственному совместимому измерению прибора." if partial else ""),
+                                         details=details))

@@ -6,7 +6,7 @@ import re
 import pint
 from core.rules import metric_spec
 from core.contracts import adapt_record
-from core.numbers import decimal_or_none, parse_number, split_reported
+from core.numbers import decimal_or_none, join_approx, parse_number, split_reported
 
 UNITS = pint.UnitRegistry(non_int_type=Decimal)
 UNITS.define("token = [token]")
@@ -80,7 +80,7 @@ def normalize_record(record: dict, domain: str) -> dict:
             source_unit = printed
         if parts["spread"] is not None:
             spread = parts["spread"]
-        value = parts["approx"] + parts["value"]
+        value = join_approx(parts["approx"], parts["value"])
     number, parsed_status, approximate, suffix = parse_number(value, record, source_unit)
     out["value_approximate"] = approximate
     if parsed_status != "parsed":

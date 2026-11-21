@@ -30,6 +30,14 @@ def split_reported(value):
             'unit': match['unit'].strip() if match['unit'] else None}
 
 
+def join_approx(approx, value):
+    """'about' + '21.5' -> 'about 21.5'; '~' + '21.5' -> '~21.5'. Keeps the approximate marker."""
+    approx = (approx or "").strip()
+    if not approx:
+        return value
+    return f"{approx} {value}" if approx[-1].isalpha() or approx[-1] == "." else approx + value
+
+
 def decimal_or_none(text):
     """A spread or standalone number: a comma counts as a decimal mark only when it
     cannot be a thousands separator (not exactly three digits after it)."""

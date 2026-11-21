@@ -164,3 +164,6 @@ comparison:
   # Без measurement_id/scan_direction запись сравнивается, только если у прибора для этой
   # метрики и типа значения единственный полный контекст.
   contradiction_anchor: [device_id, statistic]
+  # Известные условия, которые не должны различаться у присоединяемой записи
+  # (освещённость сравнивается после приведения к mW/cm²).
+  contradiction_conditions: [scan_direction, spectrum, light_intensity, intensity_unit, temperature, measurement_type, measurement_method, certified, scan_rate, batch_id, active_area, area_definition]

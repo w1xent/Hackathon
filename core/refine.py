@@ -13,7 +13,7 @@ from copy import deepcopy
 import re
 
 from core.normalize import UNITS, same_unit, unit_name
-from core.numbers import decimal_or_none, split_reported
+from core.numbers import decimal_or_none, join_approx, split_reported
 from core.rules import canonical_metric_name
 
 STEPS = ("metric_names", "value_spread", "cited_reference", "unanchored_results", "shared_layers")
@@ -56,11 +56,10 @@ def refine(steps, records, *, domain, publication_id, sources):
             for row in results:
                 diagnostics.extend(_cited_reference(row, publication_id, sources))
         elif step == "unanchored_results":
-            kept, found = _unanchored(results)
-            results[:] = kept
+            _, found = _unanchored(results, records.get("Measurement", []))
             diagnostics.extend(found)
         elif step == "shared_layers":
-            diagnostics.extend(_shared_layers(records))
+            diagnostics.extend(_shared_layers(records, sources))
     return records, diagnostics
 
 
@@ -143,9 +142,7 @@ def _value_spread(row):
         if previous is not None and abs(float(previous) - spread) > 1e-12:
             diagnostics.append(("spread_mismatch", f"{raw!r}: модель указала {previous}, в тексте {spread}", record_id))
             _note(row, f"spread_value взят из напечатанного значения ({spread}), модель указала {previous}")
-    approx = parts["approx"]
-    value = f"{approx} {parts['value']}" if approx[-1:].isalpha() else approx + parts["value"]
-    row["raw_value"] = value
+    row["raw_value"] = join_approx(parts["approx"], parts["value"])
     row["raw_unit"] = raw_unit or unit
     if spread is not None:
         row["spread_value"] = spread
@@ -179,11 +176,26 @@ def _markers(sentence):
     return sorted(unique.values())
 
 
-def _value_positions(sentence, value):
+_NUMBER_TOKEN = re.compile(r"(?<![\w.,])[+\-−]?\d[\d,]*(?:\.\d+)?(?:[eE][+\-−]?\d+)?(?![\w])")
+
+
+def _same_number(token, value):
+    """Whole numbers only: 21 ≠ 21.5, 210, 2.1e3. Equivalent spellings (21 = 21.0) only via
+    explicit parsing; a thousands comma ('1,278') must match as printed."""
+    if token == value:
+        return True
+    left, right = decimal_or_none(token), decimal_or_none(value)
+    return left is not None and right is not None and left == right
+
+
+def _value_positions(sentence, value, markers=()):
+    """(start, end) of whole number tokens equal to the value, outside citation markers."""
     plain = re.sub(r"^[~∼≈]\s*|^(?:about|approximately|around|nearly|close\s+to)\s+", "", value, flags=re.I)
     if not plain:
         return []
-    return [m.start() for m in re.finditer(rf"(?<![\d.,]){re.escape(plain)}(?![\d])", sentence)]
+    return [(m.start(), m.end()) for m in _NUMBER_TOKEN.finditer(sentence)
+            if _same_number(m[0].replace("−", "-"), plain.replace("−", "-"))
+            and not any(start <= m.start() < end for start, end, _ in markers)]
 
 
 def cited_reference(texts, value):
@@ -193,17 +205,17 @@ def cited_reference(texts, value):
     candidates = []
     for text in texts:
         for sentence in _sentences(text or ""):
-            positions = _value_positions(sentence, value)
+            markers = _markers(sentence)
+            positions = _value_positions(sentence, value, markers)
             if not positions:
                 continue
-            markers = _markers(sentence)
             if len(markers) == 1:
                 candidates.append(markers[0][2])
                 continue
-            for position in positions:
-                after = [m for m in markers if m[0] >= position]
+            for position, value_end in positions:
+                after = [m for m in markers if m[0] >= value_end]
                 if after:
-                    between = sentence[position + len(value):after[0][0]]
+                    between = sentence[value_end:after[0][0]]
                     if not re.search(r"\d", between):
                         candidates.append(after[0][2])
                         continue
@@ -253,24 +265,43 @@ def _cited_reference(row, publication_id, sources):
 
 # 6. Values without a device -------------------------------------------------------------
 
-def _unanchored(results):
-    referenced = {row.get("duplicate_of") for row in results if row.get("duplicate_of")}
-    kept, diagnostics = [], []
+def _measurement_devices(measurements):
+    devices = {}
+    for row in measurements:
+        value = row.get("device_id")
+        items = value if isinstance(value, list) else str(value or "").split(";")
+        devices[row.get("measurement_id")] = [str(item).strip() for item in items if item and str(item).strip()]
+    return devices
+
+
+def _unanchored(results, measurements=()):
+    """Never drop a value. A missing device is taken from the linked measurement only when that
+    measurement names exactly one device; otherwise the row stays with the reason in note and
+    diagnostics, and it is not presented as a confirmed characteristic of a device."""
+    via = _measurement_devices(measurements)
+    diagnostics = []
     for row in results:
         record_id = row.get("result_id")
         if row.get("result_origin") == "cited" or row.get("device_id"):
-            kept.append(row)
             continue
         raw = row.get("raw_value")
         detail = f"{row.get('metric_name')}={raw!r} {row.get('raw_unit') or ''} p.{row.get('source_page')}".strip()
-        if isinstance(raw, str) and _HEDGE.match(raw) and record_id not in referenced:
-            diagnostics.append(("unanchored_candidate",
-                                f"{detail}: оговорка без прибора, не выгружается как характеристика", record_id))
+        measurement = row.get("measurement_id")
+        linked = via.get(measurement, []) if measurement else []
+        if len(linked) == 1:
+            row["device_id"] = linked[0]
+            _note(row, f"device_id взят из связанного измерения {measurement}")
+            diagnostics.append(("device_from_measurement", f"{detail}: {measurement} -> {linked[0]}", record_id))
             continue
-        _note(row, "Значение не привязано к конкретному прибору")
-        diagnostics.append(("unanchored_result", detail, record_id))
-        kept.append(row)
-    return kept, diagnostics
+        if len(linked) > 1:
+            _note(row, f"Измерение {measurement} связано с несколькими приборами ({', '.join(linked)}); прибор не назначен")
+            diagnostics.append(("ambiguous_device", f"{detail}: {measurement} -> {', '.join(linked)}", record_id))
+            continue
+        hedged = isinstance(raw, str) and _HEDGE.match(raw)
+        _note(row, "Кандидат без прибора: значение с оговоркой, не характеристика конкретного прибора"
+              if hedged else "Значение не привязано к конкретному прибору")
+        diagnostics.append(("unanchored_candidate" if hedged else "unanchored_result", detail, record_id))
+    return results, diagnostics
 
 
 # 7. Layers of devices that share one documented stack ------------------------------------
@@ -288,11 +319,37 @@ def _signature(layers):
     )
 
 
-def _shared_layers(records):
-    """Copy a stack to devices without layers only if the extraction already linked the very
-    same stack to at least two devices (the article established a shared fabrication) and the
-    target device has the same architecture, type and substrate. The absorber material is the
-    target's own Material; without it nothing is added. No layer absent from the article is made."""
+_GROUP_SCOPE = re.compile(
+    r"\b(?:all|each|every)\s+(?:of\s+)?(?:the\s+)?(?:[\w\-]+\s+){0,3}?"
+    r"(?:devices?|cells?|samples?|PSCs?|films?|solar\s+cells?|modules?)\b", re.I)
+
+
+def _group_scoped(layer, sources):
+    """Every evidence block of the layer states explicitly that it covers a group of devices
+    ("all devices", "each cell"). A generic description of one device never qualifies."""
+    ids = (layer.get("provenance") or {}).get("source_block_ids") or []
+    if not ids:
+        return False
+    for block_id in ids:
+        source = sources.get(block_id)
+        if source is None:
+            return False
+        parent = sources.get(source.get("parent")) if source.get("parent") else None
+        text = " ".join(t for item in (source, parent) if item for t in (item.get("text_pdf"), item.get("text")) if t)
+        if not _GROUP_SCOPE.search(text):
+            return False
+    return True
+
+
+def _shared_layers(records, sources=None):
+    """Copy layers to a device without layers only with an explicit statement of the article.
+
+    Required: the extraction linked the very same stack to at least two devices, the target has
+    the same architecture, type and substrate (supporting checks only), and each copied layer
+    rests solely on blocks that explicitly cover a group of devices ("all devices were ...").
+    Only such layers are copied, with that group evidence; a layer without it is not created and
+    the reason is kept. The absorber material is the target's own Material."""
+    sources = sources or {}
     devices = {row["device_id"]: row for row in records.get("Device", [])}
     layers = records.setdefault("Layer", [])
     by_device = {}
@@ -324,13 +381,24 @@ def _shared_layers(records):
                 diagnostics.append(("shared_stack_ambiguous", "several shared stacks fit", device_id))
             continue
         _, owners = matching[0]
+        template = sorted(by_device[owners[0]], key=lambda item: item["layer_order"])
+        confirmed = [layer for layer in template if _group_scoped(layer, sources)]
+        if not confirmed:
+            diagnostics.append(("shared_stack_unconfirmed",
+                                f"стек {owners[0]} не перенесён: статья явно не относит его к этому прибору", device_id))
+            continue
         material = materials.get(device.get("absorber_material_id")) or {}
         absorber = material.get("material_name_raw") or material.get("formula_normalized")
-        if not absorber:
-            diagnostics.append(("shared_stack_no_absorber", "absorber material unknown", device_id))
-            continue
-        template = sorted(by_device[owners[0]], key=lambda item: item["layer_order"])
+        copied = 0
         for layer in template:
+            if not any(layer is item for item in confirmed):
+                diagnostics.append(("shared_layer_unconfirmed",
+                                    f"слой {layer.get('layer_order')} ({layer.get('layer_function')}) без явного группового основания",
+                                    device_id))
+                continue
+            if layer.get("layer_function") == "absorber" and not absorber:
+                diagnostics.append(("shared_stack_no_absorber", "absorber material unknown", device_id))
+                continue
             new = deepcopy(layer)
             new["device_id"] = device_id
             new_id = f"{device_id}_L{layer['layer_order']}"
@@ -342,7 +410,11 @@ def _shared_layers(records):
             new["layer_id"] = new_id
             if layer.get("layer_function") == "absorber":
                 new["layer_material"] = absorber
-            new["note"] = f"Общая структура приборов {', '.join(owners)} по одной методике изготовления"
+            new["note"] = "Перенесено по явному указанию статьи на общую методику для группы приборов"
+            context = new.setdefault("provenance", {}).setdefault("context", [])
+            context.append("group statement covers this device")
             layers.append(new)
-        diagnostics.append(("shared_stack_applied", f"{len(template)} layers from {owners[0]}", device_id))
+            copied += 1
+        if copied:
+            diagnostics.append(("shared_stack_applied", f"{copied} layers from {owners[0]} (group statement)", device_id))
     return diagnostics

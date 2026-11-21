@@ -41,7 +41,9 @@ def test_scenario_a_abstract_value_without_measurement_joins_unique_context():
 def test_abstract_value_is_not_joined_when_device_has_two_contexts():
     rows = jv(pce=22.2) + jv("f-", pce=21.9, measurement_id="M2", scan_direction="forward")
     rows.append(row("PCE-abstract", "PCE", 21.5, "%", measurement_id=None, scan_direction=None))
-    assert not issues(rows, "contradiction")
+    assert not issues(rows, "contradiction", "violation")
+    issue, = issues(rows, "contradiction")
+    assert issue["status"] == "not_evaluable" and issue["details"]["reason"] == "ambiguous_match"
 
 
 def test_scenario_b_reported_pce_inconsistent():
