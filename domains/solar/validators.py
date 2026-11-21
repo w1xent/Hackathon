@@ -16,7 +16,8 @@ def check_pce(records: list[dict], *, measurement_power: float | None = None) ->
         v["Pin"] = Decimal(str(measurement_power))
     if v["Pin"] <= 0 or v["Voc"] <= 0 or v["Jsc"] <= 0 or v["FF"] <= 0:
         return make_issue("solar", "solar.pce_consistency", records,
-                          "Расчёт не выполнен: для относительной проверки нужны положительные Voc, Jsc, FF и Pin.", status="not_evaluable")
+                          "Проверка не выполнена: нулевые или отрицательные входы формулы (Voc, Jsc, FF, Pin).",
+                          status="not_evaluable", details={"reason": "nonpositive_input"})
     expected = v["Voc"] * v["Jsc"] * v["FF"] / v["Pin"]
     residual = abs(v["PCE"] - expected) / expected
     tolerance = Decimal(str(load_rules("solar")["checks"]["solar.pce_consistency"]["relative_tolerance"]))
@@ -31,8 +32,14 @@ def check_pce(records: list[dict], *, measurement_power: float | None = None) ->
     return None
 
 
-def check_champion_mean(champion, mean, related_records=None):
-    if champion["normalized"]["value"] < mean["normalized"]["value"]:
-        return make_issue("solar", "solar.champion_mean", related_records if related_records is not None else [champion, mean],
-                          "PCE champion ниже mean в одной партии при одинаковых условиях.")
+def check_champion_mean(champion, mean, related_records=None, *, details=None):
+    """champion and mean are normalized PCE values (%) or records; equality passes."""
+    records = related_records
+    if isinstance(champion, dict):
+        records = related_records if related_records is not None else [champion, mean]
+        champion, mean = champion["normalized"]["value"], mean["normalized"]["value"]
+    if champion < mean:
+        return make_issue("solar", "solar.champion_mean", records,
+                          f"PCE champion {champion:g} % ниже mean {mean:g} % для одного прибора при сопоставимых условиях.",
+                          details={"champion": champion, "mean": mean, **(details or {})})
     return None

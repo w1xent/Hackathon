@@ -17,11 +17,23 @@ pip install -e ".[dev]" -c constraints.txt
 Сетевые обращения в коде роли 2 есть только у `core.bibliography --online` (Crossref) — это
 необязательный режим, по умолчанию выключен.
 
-### Tesseract (необязательно, для проверки цитат на сканах RAG)
+### Tesseract: необязателен для запуска, обязателен для подтверждения цитат на сканах
 
-Основное распознавание сканов — RapidOCR через Docling. Tesseract используется как дополнительная
-проверка: тем же способом, что `tools/check_submission.py --ocr` (300 dpi, `-l eng --psm 3`).
-Без него на страницах-сканах `checker_ok = None`. Проверено: Tesseract 5.4.0 (UB-Mannheim), на 1 046 цитатах сканов эталона RAG решение совпадает с чекером `--ocr` в 100 % случаев.
+**Конвейер работает и без Tesseract**: разбор, OCR сканов (RapidOCR через Docling), привязка, экспорт.
+Но официальный чекер RAG проверяет цитаты на сканах **именно Tesseract** (`check_submission.py --ocr`:
+300 dpi, `-l eng --psm 3`), поэтому:
+
+- на странице-скане статус `verified` (и `visual_only`) ставится **только при положительном ответе
+  Tesseract** (`tesseract_found = true`, `checker_ok = true`);
+- Tesseract отклонил цитату — `needs_review`, причина `tesseract_mismatch`;
+- **Tesseract не установлен или не дал результата — `needs_review`, причина `checker_unverified`**:
+  отсутствие проверки не считается её прохождением. Без Tesseract доля `verified` на сканах падает почти до
+  нуля — это ожидаемо и честно: подтвердить такие цитаты по правилам чекера нечем.
+
+Что нашёл наш OCR и что подтвердил Tesseract, хранится раздельно: `rapidocr_found` и `tesseract_found`.
+На текстовых PDF Tesseract не участвует (оба поля `null`). Проверено: Tesseract 5.4.0 (UB-Mannheim) — на 1 046 цитатах
+сканов эталона RAG решение совпадает с чекером `--ocr` в 100 % случаев; без Tesseract до исправления было
+31 ложное verified на сканах, после — 0.
 
 ```powershell
 winget install -e --id UB-Mannheim.TesseractOCR      # Windows; Linux: apt install tesseract-ocr

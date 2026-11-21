@@ -66,13 +66,24 @@ def test_rag_equal_scores_different_scales_are_not_contradictions():
     assert not failures([a, b], 'rag', 'contradiction')
 
 
-@pytest.mark.parametrize('missing_key', ['device_id', 'measurement_id', 'scan_direction', 'statistic'])
+@pytest.mark.parametrize('missing_key', ['device_id', 'measurement_id'])
 def test_solar_missing_conditions_never_invents_violation(missing_key):
     rows = solar_fixture()[:5]
     rows[1]['raw']['value'] = 200
     for row in rows:
         row['context'].pop(missing_key)
     assert not failures(rows, 'solar', 'solar.pce_consistency')
+
+
+@pytest.mark.parametrize('missing_key', ['scan_direction', 'statistic'])
+def test_solar_unstated_kind_or_direction_still_checked_when_unambiguous(missing_key):
+    # Один прибор и одно измерение связывают входы однозначно: отсутствие типа значения
+    # или направления (одинаковое у всех входов) не отключает проверку.
+    rows = solar_fixture()[:5]
+    rows[1]['raw']['value'] = 200
+    for row in rows:
+        row['context'].pop(missing_key)
+    assert failures(rows, 'solar', 'solar.pce_consistency')
 
 
 @pytest.mark.parametrize('ff_unit', ['%', 'fraction'])

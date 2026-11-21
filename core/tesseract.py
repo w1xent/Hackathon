@@ -43,6 +43,20 @@ def available() -> bool:
     return executable() is not None
 
 
+def tessdata_dir() -> str | None:
+    """Каталог языковых моделей Tesseract (для OCR через PyMuPDF, которому нужен явный путь):
+    TESSDATA_PREFIX, иначе tessdata рядом с найденным tesseract.exe."""
+    env = os.environ.get("TESSDATA_PREFIX")
+    if env and Path(env).exists():
+        return env
+    exe = executable()
+    if exe:
+        cand = Path(shutil.which(exe) or exe).resolve().parent / "tessdata"
+        if cand.exists():
+            return str(cand)
+    return None
+
+
 @lru_cache(maxsize=1)
 def version() -> str | None:
     exe = executable()

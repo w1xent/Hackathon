@@ -94,7 +94,21 @@
         "boolean",
         "null"
       ],
-      "description": "засчитает ли цитату официальный чекер; null — не определено (скан без Tesseract)"
+      "description": "засчитает ли цитату официальный чекер; null — не определено (скан без Tesseract). На скане status=verified только при checker_ok=true"
+    },
+    "rapidocr_found": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "только для сканов: нашёл ли цитату наш OCR (RapidOCR через Docling); null — не скан или OCR-слов нет"
+    },
+    "tesseract_found": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "только для сканов: нашёл ли цитату Tesseract (им проверяет официальный чекер --ocr); null — не скан или Tesseract недоступен"
     },
     "engine": {
       "type": [

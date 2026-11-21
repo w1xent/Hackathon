@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from core.extract import Extractor, _atomic_write
-from core.filter import load_filter, resolve_review
+from core.filter import load_filter, load_reviews, resolve_review
 from core.llm import GenerationOptions, create_client
 
 
@@ -23,6 +23,7 @@ def run_document(extractor, classifier, parsed, llm, *, budget, options, pass_op
         "requests_used": result.requests_used,
         "passes": {spec.id: result.passes.get(spec.id, "not_started") for spec, _, _ in extractor.stages},
         "parts": result.parts, "diagnostics": [asdict(item) for item in result.diagnostics],
+        "refinements": [asdict(item) for item in result.refinements],
         "links_valid": result.links_valid,
         "records": {name: [row.model_dump(mode="json", exclude_unset=True) for row in rows]
                     for name, rows in result.records.items()},
@@ -53,8 +54,11 @@ def main():
         parser.error("Publication IDs must be distinct and safe as filenames")
     if any(doc.get("domain", args.domain) != args.domain for doc in docs):
         parser.error("All parsed documents must belong to the selected domain")
-    reviews = json.loads(args.reviews.read_bytes()) if args.reviews else {}
-    if not isinstance(reviews, dict) or reviews.keys() - set(ids):
+    try:
+        reviews = load_reviews(args.reviews) if args.reviews else {}
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    if reviews.keys() - set(ids):
         parser.error("Reviews must be keyed by IDs of the submitted publications")
     classifier, llm = load_filter(args.domain), create_client(args.provider, model=args.model)
     extractor = Extractor(args.domain, cache_dir=args.cache_dir, cache_namespace=f"benchmark-{args.provider}")

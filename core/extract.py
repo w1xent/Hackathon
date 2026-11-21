@@ -40,6 +40,8 @@ class ExtractionConfig(BaseModel):
     passes: list[PassSpec] = Field(min_length=1)
     # Optional rule: entity -> (condition field, condition value, forbidden fields).
     forbidden_links: dict[str, tuple[str, str, list[str]]] = Field(default_factory=dict)
+    # Deterministic steps from core.refine, applied after the last pass (cache keys unchanged).
+    postprocess: list[str] = Field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -78,6 +80,8 @@ class ExtractionResult:
     replayed_requests: dict[str, str] = field(default_factory=dict)
     parts: list[dict] = field(default_factory=list)
     requests_used: int = 0
+    # Informational notes of the deterministic post-processing; they do not make a run partial.
+    refinements: list[Diagnostic] = field(default_factory=list)
 
 
 def _json(value: object) -> str:
@@ -368,6 +372,8 @@ class Extractor:
                 result.passes[spec.id] = "failed_validation"
                 break
 
+        if self.config.postprocess:
+            self._refine(result, document)
         self._finish(result)
         if verify_pdf:
             self._ground(parsed, document, result)
@@ -704,6 +710,35 @@ class Extractor:
                                        d.record_id == issue.record_id for d in result.diagnostics):
                                 result.diagnostics.append(issue)
 
+    def _refine(self, result, document):
+        """Role-3 post-processing on validated rows; a row that would become invalid is kept as is."""
+        from core.refine import refine
+
+        originals = {}
+        records = {}
+        for entity, rows in result.records.items():
+            key = self.models.schema.entities[entity].id_field
+            records[entity] = []
+            for row in rows:
+                data = row.model_dump(exclude_unset=True)
+                originals[entity, data.get(key)] = row
+                records[entity].append(data)
+        refined, found = refine(self.config.postprocess, records, domain=self.domain,
+                                publication_id=result.publication_id, sources=document.sources)
+        result.refinements.extend(Diagnostic("refine", code, detail, record_id) for code, detail, record_id in found)
+        for entity, rows in refined.items():
+            key = self.models.schema.entities[entity].id_field
+            accepted = []
+            for data in rows:
+                try:
+                    accepted.append(self.models.validate_record(entity, data))
+                except ValidationError as exc:
+                    codes = ", ".join(sorted({item["type"] for item in exc.errors(include_input=False)}))
+                    result.diagnostics.append(Diagnostic("refine", "refine_rejected", codes, data.get(key)))
+                    if (entity, data.get(key)) in originals:
+                        accepted.append(originals[entity, data.get(key)])
+            result.records[entity] = accepted
+
     def _finish(self, result):
         self._check_links(result, "final", only=result.records)
         if len(result.records.get(self.publication, [])) != 1:
@@ -750,10 +785,7 @@ class Extractor:
         """Use role 2's context matcher before asking for a quote from a cell."""
         if figure := request.get("source_figure"):
             result = grounder.ground_record({**request, "source_fragment": figure}, suggest=False)
-            source = result["_ground"]
-            if source.get("status") == "verified" and source.get("checker_ok") is True:
-                source["fragment"] = figure
-            return result
+            return Extractor._cap_figure(result, figure)
         ids = request["source_block_ids"]
         if any(parser_sources[source].get("parent") for source in ids):
             return grounder.ground_record(request)
@@ -767,6 +799,71 @@ class Extractor:
         if "ambiguous_value" in review.get("reasons", []):
             return {**request, "_ground": review}
         return grounder.ground_record(request)
+
+    @staticmethod
+    def _cap_figure(review, label):
+        """A figure label locates the value but never proves the number: at most visual_only.
+
+        The checked text (the label) is kept as the fragment; exporting it is role 2's
+        decision for visual_only, and it is never presented as a verified quotation."""
+        ground = dict(review.get("_ground") or {})
+        reasons = list(ground.get("reasons") or [])
+        if ground.get("status") in {"verified", "visual_only"}:
+            ground["status"] = "visual_only"
+            if "figure_visual_only" not in reasons:
+                reasons.append("figure_visual_only")
+            ground["fragment"] = label
+        else:
+            ground.pop("fragment", None)
+        ground["reasons"] = reasons
+        return {**review, "_ground": ground}
+
+    @staticmethod
+    def _figure_block(document, label):
+        """The parser block of a main-text figure named like 'Figure 5B' or 'Fig. 5(b)'."""
+        match = re.match(r"\s*(supplementary\s+)?fig(?:ure)?s?\.?\s*(S?\d+)", label or "", re.I)
+        if not match or match[1] or match[2].upper().startswith("S"):
+            return None
+        pattern = re.compile(rf"fig(?:ure)?\.?\s*{match[2]}", re.I)
+        found = [block for block in document.blocks.values()
+                 if block.get("kind") in {"picture", "chart", "figure", "caption"} and block.get("label")
+                 and pattern.fullmatch(block["label"].strip()) and block.get("bbox")]
+        pictures = [block for block in found if block.get("kind") != "caption"] or found
+        if len({block["page"] for block in pictures}) != 1:
+            return None
+        return pictures[0]
+
+    def _ground_figure(self, grounder, document, publication_id, evidence, context, text_ids):
+        """Value from a figure: a quotation of the number in the cited text if there is one,
+        otherwise only the figure's own page and label (visual_only). Never invents a quote."""
+        request = {
+            "publication_id": publication_id, "source_page": evidence.source_page,
+            "raw_value": evidence.raw_value, "raw_unit": evidence.raw_unit,
+            "source_block_ids": text_ids, "source_fragment": None,
+            "source_table": evidence.source_table, "source_figure": None, "context": context,
+        }
+        if text_ids and evidence.raw_value is not None and evidence.source_page is not None:
+            try:
+                text = self._ground_marked_source(grounder, request, document.sources)
+            except (OSError, ValueError):
+                text = None
+            if text is not None and text["_ground"].get("status") == "verified":
+                return text
+        figure = self._figure_block(document, evidence.source_figure)
+        if figure is None:
+            supplementary = re.search(r"supplementary|\bfig(?:ure)?s?\.?\s*S\d", evidence.source_figure, re.I)
+            return {"_ground": {"status": "needs_review", "page": evidence.source_page,
+                                "reasons": ["supplementary_reference" if supplementary else "figure_not_located"]}}
+        label = figure["label"].strip()
+        try:
+            review = grounder.ground_record({
+                **request, "source_page": figure["page"], "source_block_ids": [figure["block_id"]],
+                "source_table": None, "source_figure": label, "source_fragment": label,
+            }, suggest=False)
+        except (OSError, ValueError):
+            return {"_ground": {"status": "needs_review", "page": figure["page"], "reasons": ["grounding_error"]}}
+        review["_ground"].setdefault("region_block_id", figure["block_id"])
+        return self._cap_figure(review, label)
 
     def _ground_marked_source(self, grounder, request, parser_sources):
         review = self._ground_table(grounder, request, parser_sources)
@@ -820,7 +917,12 @@ class Extractor:
                     if (source := document.sources.get(bid))
                     and source.get("page") == evidence.source_page and source.get("bbox")
                 ]
-                if invalid or not source_ids or evidence.source_page is None:
+                if evidence.source_figure:
+                    usable = [] if invalid or evidence.source_page is None else sorted(
+                        source_ids, key=lambda bid: not document.sources[bid].get("parent"))
+                    review = self._ground_figure(grounder, document, result.publication_id, evidence,
+                                                 context, usable)
+                elif invalid or not source_ids or evidence.source_page is None:
                     review = {"_ground": {"status": "needs_review", "reasons": ["unresolved_source"]}}
                 else:
                     source_ids = sorted(source_ids, key=lambda bid: not document.sources[bid].get("parent"))
