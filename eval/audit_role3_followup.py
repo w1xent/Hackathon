@@ -15,14 +15,13 @@ from types import SimpleNamespace
 import cli
 from core import adapter
 from core.contracts import Article, Decision, Review
-from core.extract import Diagnostic, ExtractionResult, Extractor, IncompleteExtraction, _Document, _digest
+from core.extract import Diagnostic, ExtractionResult, Extractor, _Document, _digest
 from core.filter import load_filter
-from core.llm import LLMClient
 from core.models import DomainModels
+from core.rag_records import without_topic_table_copies
 from core.pipeline import Stages
 from core.rules import load_rules
 from eval.preflight_solar import plan
-from eval.run_extraction import run_document
 from eval.score_extraction import label_key, locator, metric, read_gold, read_json, result_quantity, score_rag, score_solar
 
 
@@ -58,15 +57,32 @@ def parsed(domain, pid):
     return read_json(PARSED / domain / "dev" / f"{pid}.json")
 
 
-def offline_transport(*args):
-    raise AssertionError("Offline audit attempted to call a model")
-
-
 def replay(pid, document):
-    extractor = Extractor("rag", cache_dir=Path(f"data/cache/extract/rag-{pid}-official"),
-                          cache_namespace="benchmark-kie")
-    return run_document(extractor, load_filter("rag"), document, LLMClient("gpt-6-astra", offline_transport),
-                        budget=0, options=None)
+    """Use the archived cache replay for the original prompts and reapply table consolidation."""
+    archive = read_json(RAG / "cache-replay" / f"{pid}.json")
+    if archive["publication_id"] != pid or archive["pdf_sha256"] != document["sha256"]:
+        raise ValueError(f"Cached replay refers to a different PDF: {pid}")
+    if archive["requests_used"] != 0:
+        raise ValueError(f"Expected a zero-request cached replay: {pid}")
+    models = DomainModels("rag")
+    records = models.validate_records(archive["records"])
+    copies = {}
+    if records.get("Result"):
+        records["Result"], copies = without_topic_table_copies(records["Result"], _Document(document))
+        archive["records"]["Result"] = [row.model_dump(mode="json", exclude_unset=True) for row in records["Result"]]
+        archive["grounding"] = [row for row in archive["grounding"]
+                                if row["entity"] != "Result" or row["record_id"] not in copies]
+    original_diagnostics = [Diagnostic(**row) for row in archive["diagnostics"] if row["record_id"] not in copies]
+    result = ExtractionResult(
+        "rag", pid, archive["status"], records=records, passes=archive["passes"], diagnostics=original_diagnostics,
+        links_valid=archive["links_valid"], parts=archive["parts"], unprocessed_blocks=archive["unprocessed_blocks"],
+    )
+    archive.update(result.processing(archive["passes"]))
+    archive["diagnostics"] = [asdict(row) for row in original_diagnostics]
+    archive["refinements"] = [asdict(Diagnostic("results", "table_copy", f"Same observation as {target}.", record_id))
+                              for record_id, target in copies.items()]
+    archive["audit_input"] = "historical_cache_replay"
+    return archive
 
 
 def sources_sent(archive, stage):
@@ -190,27 +206,25 @@ def audit_d021(archive, original, expected, document):
             "unmatched_reasons": dict(Counter(row["reason"] for row in rows))}
 
 
-def stored_records(domain, doc, archive):
-    models = DomainModels(domain)
-    extraction = SimpleNamespace(records=models.validate_records(archive["records"]), grounding={
+def stored_extraction(models, archive):
+    return SimpleNamespace(records=models.validate_records(archive["records"]), grounding={
         (row["entity"], row["record_id"]): row for row in archive["grounding"]
-    })
-    return adapter._records(doc, models.schema, extraction)
+    }, refinements=[Diagnostic(**row) for row in archive.get("refinements", ())])
 
 
 def build(domain, pdf_dir):
-    """CLI adapter using only official parsed PDFs and recomputed cached provider responses."""
+    """Exercise the current CLI against the archived, offline extraction reports."""
+    models = DomainModels(domain)
+
     def parse(article):
         return adapter._document(article, parsed(domain, article.publication_id))
 
     def extract(doc, _decision):
         archive = replay(doc.article.publication_id, doc.parsed)
-        if archive["incomplete"]:
-            raise IncompleteExtraction(ExtractionResult(
-                domain, doc.article.publication_id, archive["status"], incomplete=True, passes=archive["passes"],
-                unprocessed_blocks=archive["unprocessed_blocks"], diagnostics=[Diagnostic(**d) for d in archive["diagnostics"]],
-            ))
-        return stored_records(domain, doc, archive)
+        processing = {field: archive[field] for field in
+                      ("incomplete", "passes", "unprocessed_blocks", "processing_diagnostics", "source_review",
+                       "requests_used", "parts")}
+        return adapter.extraction_handoff(doc, models.schema, stored_extraction(models, archive), processing)
 
     return Stages("role3-offline-cached-evidence", parse, lambda doc: Decision(True), extract,
                   lambda _doc, records: Review(records), adapter._normalize, adapter._validate)
@@ -253,7 +267,8 @@ def validator_snapshot(archive, data):
     domain, pid = archive["domain"], archive["publication_id"]
     article = Article(domain, PACKS / domain / "dev" / f"{pid}.pdf")
     document = adapter._document(article, data)
-    records = stored_records(domain, document, archive)
+    models = DomainModels(domain)
+    records = adapter._records(document, models.schema, stored_extraction(models, archive))
     contexts = list(adapter._validation_input(document, records))
     issues = adapter._validate(document, adapter._normalize(document, records))
     absent = [asdict(issue) for issue in issues if issue.status == "not_evaluable"]

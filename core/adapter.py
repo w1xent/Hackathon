@@ -234,7 +234,7 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
     reviews = reviews or {}
     extractor = Extractor(domain, cache_dir=cache_dir / "extract" / domain, cache_namespace=f"cli-{provider}")
     if client is None:
-        client = create_client(provider)
+        client = create_client(provider, offline=True) if max_requests == 0 else create_client(provider)
     config = DOMAINS_DIR / domain
     versions = sha256()
     files = [*config.glob("*.yaml"), *config.glob("prompts/*.md")]

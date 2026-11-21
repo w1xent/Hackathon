@@ -93,6 +93,32 @@ class KieTests(unittest.TestCase):
                           KIE_BASE_URL="https://api.kie.ai/gpt-5-2/v1")
         self.assertEqual(self.call(options=GenerationOptions(max_tokens=70)).result_id, "R1")
 
+    def test_deepseek_flash_uses_its_responses_options_and_validates_json(self):
+        import httpx
+
+        def respond(request):
+            payload = json.loads(request.content)
+            self.assertEqual(str(request.url), "https://api.kie.ai/openai/v1/responses")
+            self.assertEqual(payload["model"], "deepseek-v4-1-flash")
+            self.assertEqual(payload["reasoning"], {"effort": expected_effort})
+            self.assertFalse(payload["stream"])
+            self.assertFalse({"max_output_tokens", "temperature", "text"} & payload.keys())
+            return httpx.Response(200, json={"status": "completed", "output": [
+                {"type": "reasoning", "summary": []},
+                {"type": "message", "content": [{"type": "output_text", "text": json.dumps(answer)}]},
+            ]})
+
+        self.mock_http(respond)
+        os.environ["KIE_MODEL"] = "deepseek-v4-1-flash"
+        answer, expected_effort = RESULT, "low"
+        self.assertEqual(self.call().result_id, "R1")
+        expected_effort = "none"
+        self.assertEqual(self.call(options=GenerationOptions(think=False, temperature=0.4)).result_id, "R1")
+        answer, expected_effort = {**RESULT, "raw_value": 22.4}, "low"
+        with self.assertRaises(LLMError) as e:
+            self.call()
+        self.assertEqual(e.exception.code, "schema_validation")
+
     def test_configuration_errors(self):
         for name, value, code in (
             ("KIE_API_KEY", "", "missing_token"),

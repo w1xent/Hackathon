@@ -192,6 +192,16 @@ def test_record_value_requires_physical_match_and_caption_on_continued_table():
     assert table_record_value({**row, "raw_value": "48.8 ± 3.5 (43.2)"},
                               _Document({"blocks": [caption, table]})) is None
 
+    parsed = document()
+    parsed["blocks"].extend([caption, table])
+    fixture = answers()
+    fixture["results"]["Result"] = [{**row, "result_id": "FF", "metric_name": "FF", "raw_unit": "%",
+                                     "device_id": "DV1", "measurement_id": "MS1"}]
+    extraction = Extractor("solar").extract(parsed, decision(), mock_client(fixture, []))
+    values = {row.aggregation: row.raw_value for row in extraction.records["Result"]}
+    assert values["champion"] == "42.2"
+    assert "mean" in values and not extraction.incomplete
+
 
 def test_sample_code_matches_the_same_variant_with_a_longer_description():
     assert label_key("B4") == label_key("B4 (RFMS 1100 nm / PED 100 nm)")

@@ -5,7 +5,7 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 
-from core.extract import Extractor, _atomic_write
+from core.extract import Extractor, _atomic_write, _digest
 from core.filehash import sha256_file
 from core.filter import load_filter, load_reviews, resolve_review
 from core.llm import GenerationOptions, LLMError, create_client
@@ -19,11 +19,26 @@ def run_document(extractor, classifier, parsed, llm, *, budget, options, pass_op
     result = extractor.extract(parsed, decision, llm, options=options, pass_options=pass_options, max_requests=budget,
                                verify_pdf=verify_pdf, stop_on_llm_error=True)
     processing = result.processing(spec.id for spec, _, _ in extractor.stages)
+    configuration = {}
+    for spec, response, prompt in extractor.stages:
+        effective = (pass_options or {}).get(spec.id, options)
+        if effective is None and spec.max_output_tokens is not None:
+            effective = GenerationOptions(max_tokens=spec.max_output_tokens)
+        configuration[spec.id] = {
+            "input_bytes": spec.part_input_bytes or extractor.config.max_input_bytes,
+            "max_output_tokens": llm.generation_options(effective).max_tokens,
+            "prompt_sha256": _digest(prompt), "schema_sha256": _digest(response.model_json_schema()),
+        }
     report = {
         "domain": result.domain, "publication_id": result.publication_id, "status": result.status,
         "model": llm.model, "decision": decision.model_dump(mode="json"),
         "automatic_decision": automatic.model_dump(mode="json"),
         **processing,
+        "request_log": result.request_log,
+        "configuration": configuration, "cache_namespace": extractor.cache_namespace,
+        "parser_version": parsed.get("parser_version"), "pdf_sha256": parsed.get("sha256"),
+        "pdf_type": "scan_or_mixed" if parsed.get("ocr_pages") else
+                    "tables" if any(block["kind"] == "table" for block in parsed["blocks"]) else "text",
         "diagnostics": [asdict(item) for item in result.diagnostics],
         "refinements": [asdict(item) for item in result.refinements],
         "links_valid": result.links_valid,
@@ -54,13 +69,12 @@ def _persist(path, extractor, llm, options, pass_options):
     from core.adapter import _document, assembled_stages, extraction_handoff, screen_document
     from core.bibliography import extract as bibliography
     from core.contracts import Article
-    from core.extract import _digest
     from core.pipeline import process_article
     from core.store import Store
 
     version = "benchmark/" + _digest({
         "namespace": extractor.cache_namespace, "model": llm.model,
-        "options": options.model_dump(mode="json"),
+        "options": options.model_dump(mode="json") if options is not None else None,
         "pass_options": {name: item.model_dump(mode="json") for name, item in pass_options.items()},
         "config": extractor.config.model_dump(mode="json"),
         "stages": [(spec.id, response.model_json_schema(), prompt) for spec, response, prompt in extractor.stages],
@@ -127,7 +141,7 @@ def main():
                               cache_namespace=args.cache_namespace or f"benchmark-{args.provider}")
     except (OSError, KeyError, ValueError) as exc:
         parser.error(str(exc))
-    options = GenerationOptions(max_tokens=args.max_output_tokens)
+    options = GenerationOptions(max_tokens=args.max_output_tokens) if args.max_output_tokens is not None else None
     stage_ids = {spec.id for spec, _, _ in extractor.stages}
     pass_options = {}
     for override in args.pass_max_tokens:

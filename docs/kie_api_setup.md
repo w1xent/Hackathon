@@ -29,18 +29,20 @@ try {
 }
 ```
 
-Для Responses выберите ID из полученного списка и задайте `KIE_MODEL`. Для Chat Completions возьмите модель и URL из её страницы в Market. Этот каталог относится к Responses, доступность Chat-моделей проверяется отдельно. [Каталог Responses и формат ответа](https://docs.kie.ai/ai-agent/codex-cli#list-available-models) · [Протоколы KIE](https://docs.kie.ai/ai-agent/install-kie-chat-agents)
+Используйте документированный ID и маршрут модели. Каталог для агентов может не включать модели Market со статусом chat only. Для проверки доступности такой модели понадобится явный smoke-тест на синтетическом тексте. [Каталог Responses](https://docs.kie.ai/ai-agent/codex-cli#list-available-models) · [Документация DeepSeek V4.1 Flash](https://docs.kie.ai/market/deepseek-v4-1-flash)
 
 | `KIE_API_MODE` | `KIE_BASE_URL` | Пример из документации |
 |---|---|---|
-| `responses` | `https://api.kie.ai/openai/v1` | `gpt-5.5`, если он есть в каталоге аккаунта |
-| `responses` | `https://api.kie.ai/codex/v1` | `gpt-5.5` или `gpt-6-2-sol` по страницам моделей |
+| `responses` | `https://api.kie.ai/openai/v1` | `deepseek-v4-1-flash` |
+| `responses` | `https://api.kie.ai/codex/v1` | `gpt-6-astra`, `gpt-6-1-sol` |
 | `chat_completions` | `https://api.kie.ai/gpt-5-2/v1` | GPT 5.2, маршрут привязан к модели |
 | `chat_completions` | `https://api.kie.ai/gemini-3.1-pro/v1` | Gemini 3.1 Pro, маршрут привязан к модели |
 
 SDK дописывает `/responses` или `/chat/completions`. Используйте только доверенный HTTPS-адрес: туда отправляется ключ. [GPT 5.5](https://docs.kie.ai/market/chat/gpt-5-5) · [GPT 6.2 Sol](https://docs.kie.ai/market/chat/gpt-6-2-sol) · [GPT 5.2](https://docs.kie.ai/market/chat/gpt-5-2) · [Gemini 3.1 Pro](https://docs.kie.ai/30442144e0)
 
 `LLM_TIMEOUT` задаёт таймаут в секундах. `LLM_MAX_TOKENS` задаёт лимит выходных токенов по умолчанию. Явный `GenerationOptions` заменяет этот набор параметров. Для Chat при необходимости укажите `KIE_CHAT_TOKEN_FIELD=max_completion_tokens`, если модель ожидает это имя вместо `max_tokens`.
+
+Для новых прогонов в `.env.example` выбран DeepSeek V4.1 Flash. Клиент отправляет `reasoning.effort=low`. Модель игнорирует `max_output_tokens` и `temperature`, поэтому клиент опускает их. Параметр `--max-requests` по-прежнему ограничивает число вызовов. [Параметры DeepSeek V4.1 Flash](https://kie.ai/deepseek-v4-1-flash)
 
 Оставьте `KIE_STRUCTURED_OUTPUTS=prompt`, пока для конкретного маршрута и модели не подтверждена поддержка строгой схемы. В этом режиме схема передаётся в промпте, а ответ проверяется через Pydantic. При подтверждённой поддержке можно задать `KIE_STRUCTURED_OUTPUTS=json_schema`. В обоих случаях схема должна соответствовать Pydantic-модели. Провайдер может отклонить отдельные конструкции JSON Schema, включая необязательные свойства в строгом режиме.
 
