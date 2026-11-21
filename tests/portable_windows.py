@@ -168,13 +168,17 @@ def main():
         assert executable.is_file()
         env = {key: value for key, value in os.environ.items()
                if not key.startswith(("PYTHON", "SCIEXTRACT_", "KIE_", "HF_"))}
-        env.update(PATH=str(Path(env["SystemRoot"]) / "System32"), LOCALAPPDATA=str(root / "AppData"),
+        env.update(PATH=str(Path(env["SYSTEMROOT"]) / "System32"), LOCALAPPDATA=str(root / "AppData"),
                    HF_HOME=str(root / "fresh-model-cache"), HF_HUB_DISABLE_SYMLINKS_WARNING="1",
                    OMP_NUM_THREADS="2")
         assert shutil.which("python", path=env["PATH"]) is None
         assert not Path(env["HF_HOME"]).exists()
         raster = scan_pdf(root)
         print("PASS relocated ZIP, isolated AppData and PATH without Python, empty model cache", flush=True)
+        with (output / "launcher.log").open("wb") as launcher_log:
+            subprocess.run([str(executable), "--check"], env=env, cwd=root, stdout=launcher_log,
+                           stderr=subprocess.STDOUT, check=True, timeout=120)
+        print("PASS launcher startup from extracted ZIP without external Python", flush=True)
         with fixture_kie(root) as (fixture_port, ca, seen), sync_playwright() as playwright:
             env.update(KIE_BASE_URL=f"https://{HOST}:{fixture_port}/v1", KIE_STRUCTURED_OUTPUTS="json_schema",
                        KIE_MODEL="deepseek-v4-1-flash", SSL_CERT_FILE=str(ca))
