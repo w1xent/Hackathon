@@ -32,6 +32,9 @@ python -m pytest -q tests/test_role3_rag_workflow.py tests/test_extraction_compl
 ```powershell
 python -m eval.check_rag_resume
 $resume = 'data/reports/role3/rag/acceptance/input-verification'
+$env:KIE_BASE_URL = 'https://api.kie.ai/codex/v1'
+$env:KIE_API_MODE = 'responses'
+$env:KIE_STRUCTURED_OUTPUTS = 'prompt'
 python -m eval.run_extraction --domain rag --provider kie --model gpt-6-astra `
     --domains-dir "$resume/domains" --cache-namespace benchmark-kie `
     --cache-dir data/cache/extract/rag-D002-official `
@@ -40,7 +43,7 @@ python -m eval.run_extraction --domain rag --provider kie --model gpt-6-astra `
     --output "$resume/cli-preview"
 ```
 
-Для D002 должны совпасть 14 успешных частей, модель, лимиты, промпты и схемы. Следующий запрос остаётся `experiments`, часть 4. Предпросмотр сохраняет `partial` и возвращает код 1, поскольку остаются пять частей Experiment и затем нужен этап Result. Размер Result зависит от заполненного реестра экспериментов. Текущая конфигурация RAG используется для новых прогонов, исходный профиль — для продолжения D002.
+Для D002 должны совпасть 14 успешных частей, модель, лимиты, промпты и схемы. Следующий запрос остаётся `experiments`, часть 4. Предпросмотр сохраняет `partial` и возвращает код 1, поскольку остаются пять частей Experiment и затем нужен этап Result. Размер Result зависит от заполненного реестра экспериментов. Выполняйте блок в отдельном PowerShell, чтобы параметры Astra применялись только к возобновлению D002. Новые прогоны используют модель из `.env`.
 
 В `D016-inputs.json` показано, в какую часть попал каждый проверенный блок. Этап Dataset/Task получает текст о документных и тематических вопросах. Results видит рисунки 6–7 вместе с подписями и соответствующими абзацами на той же странице. Проверка подтверждает состав запросов. Извлечение значений и связей с этими настройками потребует отдельного прогона.
 
