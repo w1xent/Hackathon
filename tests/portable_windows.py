@@ -105,7 +105,7 @@ def browser_walkthrough(page, url):
     page.get_by_role("button", name="Сохранить PDF").click()
     expect(page.get_by_text("PDF сохранён в корпусе загрузок.")).to_be_visible()
     print("PASS new PDF preview and save", flush=True)
-    page.get_by_role("textbox", name="Ключ KIE").fill("portable-window-fixture")
+    page.get_by_label("Ключ KIE", exact=True).fill("portable-window-fixture")
     page.get_by_role("button", name="Сохранить ключ").click()
     expect(page.get_by_text("Ключ KIE сохранён.")).to_be_visible()
     page.get_by_text("Разрешаю отправить данные этой публикации в KIE", exact=True).click()
@@ -130,19 +130,23 @@ def browser_walkthrough(page, url):
     print("PASS exported seven CSV files with the new result", flush=True)
 
 
-def scan_check(extracted, env, root):
+def scan_pdf(root):
     raster = root / "raster.pdf"
     with pymupdf.open(stream=sample_pdf(), filetype="pdf") as original, pymupdf.open() as scan:
         page = scan.new_page()
         page.insert_image(page.rect, pixmap=original[0].get_pixmap(dpi=200))
         scan.save(raster)
+    return raster
+
+
+def scan_check(extracted, env, raster):
     engine = extracted / "engine"
     code = (
         "from pathlib import Path; from core.parse import parse_pdf; from core import tesseract; "
         "import sys; p=Path(sys.argv[1]); "
         "out=parse_pdf(p, domain='rag', set_name='portable', ocr='on'); "
         "assert out['status']=='success', out.get('status'); "
-        "assert 'perovskite' in ' '.join(b.get('text','') for b in out['blocks']).lower(); "
+        "assert 'perovskite' in ' '.join(w['text'] for w in out['ocr_pages']['1']['words']).lower(); "
         "print('PASS actual RapidOCR result on raster PDF'); "
         "print('Tesseract:', tesseract.version() or 'not installed (independent citation check unavailable)'); "
     )
@@ -169,6 +173,7 @@ def main():
                    OMP_NUM_THREADS="2")
         assert shutil.which("python", path=env["PATH"]) is None
         assert not Path(env["HF_HOME"]).exists()
+        raster = scan_pdf(root)
         print("PASS relocated ZIP, isolated AppData and PATH without Python, empty model cache", flush=True)
         with fixture_kie(root) as (fixture_port, ca, seen), sync_playwright() as playwright:
             env.update(KIE_BASE_URL=f"https://{HOST}:{fixture_port}/v1", KIE_STRUCTURED_OUTPUTS="json_schema",
@@ -179,18 +184,36 @@ def main():
                                           stdout=log, stderr=subprocess.STDOUT)
                 try:
                     wait_until_ready(server, port)
-                    with playwright.chromium.launch() as browser:
+                    browser = playwright.chromium.launch()
+                    try:
                         page = browser.new_page(viewport={"width": 1440, "height": 900})
                         try:
                             browser_walkthrough(page, f"http://{HOST}:{port}")
+                            page.locator(".st-key-navlink_upload button").click()
+                            page.locator("input[type=file]").set_input_files(str(raster))
+                            expect(page.get_by_role("img", name="Страница 1 PDF")).to_be_visible()
+                            python = extracted / "engine/python/python.exe"
+                            found = subprocess.check_output(
+                                [str(python), "-c", "from core.tesseract import available; print(available())"],
+                                env=env, text=True, timeout=30,
+                            ).strip()
+                            missing = page.get_by_text("Tesseract не найден.", exact=False)
+                            if found == "False":
+                                expect(missing).to_be_visible()
+                                print("PASS scan preview explains missing optional Tesseract", flush=True)
+                            else:
+                                expect(missing).to_have_count(0)
+                                print("PASS scan preview detects installed Tesseract", flush=True)
                         except Exception:
                             page.screenshot(path=output / "failure.png", full_page=True)
                             print(page.locator("main").inner_text(timeout=3000), flush=True)
                             raise
+                    finally:
+                        browser.close()
                 finally:
                     stop_server(server)
             assert seen == ["publication_materials", "devices_layers", "measurements", "results"], seen
-        scan_check(extracted, env, root)
+        scan_check(extracted, env, raster)
 
 
 if __name__ == "__main__":

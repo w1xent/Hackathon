@@ -32,7 +32,7 @@ foreach ($name in 'cli.py', 'core', 'domains') {
     Copy-Item -LiteralPath (Join-Path $root $name) -Destination $project -Recurse
 }
 # The project and site-packages are resolved relative to the relocated python.exe.
-@('python313.zip', '.', 'Lib\site-packages', '..\project', 'import site') |
+@('python313.zip', '.', '..\project', 'Lib\site-packages', 'import site') |
     Set-Content -LiteralPath (Join-Path $runtime 'python313._pth') -Encoding Ascii
 
 $embedded = Join-Path $runtime 'python.exe'

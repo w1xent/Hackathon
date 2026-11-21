@@ -129,6 +129,49 @@ def check_pdf_upload(page: Page) -> None:
     expect(page.get_by_test_id("stDataFrame")).to_be_visible()
 
 
+def save_upload_case(page: Page, name: str, suffix: bytes) -> None:
+    page.locator(".st-key-navlink_upload button").click()
+    with pymupdf.open() as pdf:
+        pdf.new_page().insert_text((45, 60), "Synthetic publication")
+        contents = pdf.tobytes() + b"\n% " + suffix
+    page.locator('input[type="file"]').set_input_files({
+        "name": name, "mimeType": "application/pdf", "buffer": contents,
+    })
+    page.get_by_role("button", name="Сохранить PDF").click()
+    expect(page.get_by_text("PDF сохранён в корпусе загрузок.")).to_be_visible()
+    page.get_by_text("Разрешаю отправить данные этой публикации в KIE", exact=True).click()
+    page.get_by_role("button", name="Обработать PDF").click()
+
+
+def check_part_retry(page: Page) -> None:
+    save_upload_case(page, "retry.pdf", b"part fails once")
+    expect(page.get_by_text(re.compile("Этап:.*Результаты.*часть 2"))).to_be_visible(timeout=25000)
+    expect(page.get_by_text(re.compile("KIE требует оплату"))).to_be_visible()
+    expect(page.get_by_role("button", name="Скачать сохранённый PDF")).to_be_enabled()
+    page.get_by_role("button", name="Открыть публикацию").click()
+    page.get_by_role("button", name="Выгрузить CSV").click()
+    expect(page.get_by_role("button", name="Сформировать ZIP")).to_be_disabled()
+    page.locator(".st-key-navlink_upload button").click()
+    page.get_by_role("checkbox", name="Разрешаю отправить данные этой публикации в KIE").check()
+    page.get_by_role("button", name="Повторить обработку").click()
+    expect(page.get_by_text("Обработка завершена. Данные сохранены в SQLite.")).to_be_visible(timeout=25000)
+    page.get_by_role("button", name="Открыть записи").click()
+    page.get_by_role("button", name="Выгрузить CSV").click()
+    expect(page.get_by_role("button", name="Сформировать ZIP")).to_be_enabled()
+
+
+def check_disputed_source(page: Page) -> None:
+    page.locator(".st-key-domain_rag button").click()
+    save_upload_case(page, "disputed.pdf", b"disputed source")
+    expect(page.get_by_text(re.compile("Есть записи со спорным источником"))).to_be_visible(timeout=25000)
+    page.get_by_role("button", name="Открыть записи").click()
+    expect(page.get_by_test_id("stDataFrame")).to_be_visible()
+    page.get_by_role("button", name="Выгрузить CSV").click()
+    page.get_by_role("button", name="Сформировать ZIP").click()
+    expect(page.get_by_text(re.compile("Записей со спорным источником вне CSV: 1"))).to_be_visible()
+    expect(page.get_by_role("button", name="Скачать ZIP")).to_be_enabled()
+
+
 def fixture_engine(directory: Path) -> Path:
     folder = directory / "test engine"
     folder.mkdir()
@@ -173,7 +216,7 @@ def main() -> None:
                 context.tracing.start(screenshots=True, snapshots=True)
                 failures = []
                 try:
-                    for check in (check_solar, check_rag, check_pdf_upload):
+                    for check in (check_solar, check_rag, check_pdf_upload, check_part_retry, check_disputed_source):
                         page = context.new_page()
                         try:
                             page.goto(url)

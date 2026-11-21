@@ -12,7 +12,7 @@ import pymupdf
 
 from app.ingest import UploadEngine, UploadOutcome, UploadQueue, configured_engine, recorded_outcome, upload_id
 from core.contracts import Decision, Document, Page, Record, Review, Source
-from core.pipeline import Stages
+from core.pipeline import Extraction, Stages
 from core.store import Store
 
 
@@ -37,6 +37,18 @@ def fixture_stages(domain, directory):
         return Decision(True, bibliography={"title": f"Test publication {domain}"})
 
     def extract(document, decision):
+        filename = document.article.path
+        marker = filename.with_suffix(".retried")
+        if filename.read_bytes().endswith(b"part fails once") and not marker.exists():
+            marker.touch()
+            return Extraction(Review(()), {
+                "incomplete": True, "passes": {"results": "partial"},
+                "parts": [{"stage": "results", "part": 2, "error": "billing_required"}],
+                "processing_diagnostics": [], "source_review": [],
+            })
+        if filename.read_bytes().endswith(b"disputed source"):
+            return (Record("results", "R01", {"metric_name": "Recall", "extraction_status": "extracted"},
+                           (Source(1, status="needs_review", reasons=("ambiguous_location",)),)),)
         return (Record("results", "R01", {"metric_name": "PCE" if domain == "solar" else "Recall",
                                          "extraction_status": "extracted"},
                        (Source(1, "Synthetic publication", method="native", checker_ok=True, status="verified"),)),)
@@ -47,6 +59,22 @@ def fixture_stages(domain, directory):
 
 
 class UploadQueueTest(unittest.TestCase):
+    def test_failed_part_is_reopenable_and_retried_from_saved_pdf(self):
+        saved = self.queue.save("solar", "retry.pdf", pdf_bytes(b"part fails once"))
+        failed = self.queue.submit_saved("solar", saved.publication_id).future.result(timeout=15)
+        self.assertEqual((failed.status, failed.stage, failed.step, failed.part, failed.error_code),
+                         ("incomplete", "extract", "results", 2, "billing_required"))
+        corpus = self.queue.corpus("solar")
+        self.assertEqual(recorded_outcome(corpus, "solar", saved.publication_id), failed)
+        self.assertTrue(corpus.pdf_for(str(corpus.pdf_dir / f"{saved.publication_id}.pdf")).is_file())
+        resumed = self.queue.submit_saved("solar", saved.publication_id).future.result(timeout=15)
+        self.assertEqual(resumed.status, "ok")
+
+    def test_completed_upload_preserves_source_review_separately(self):
+        job = self.queue.submit("rag", "review.pdf", pdf_bytes(b"disputed source"))
+        outcome = job.future.result(timeout=15)
+        self.assertEqual((outcome.status, outcome.source_review), ("ok", 1))
+
     def setUp(self):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
