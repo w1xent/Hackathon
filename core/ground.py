@@ -110,6 +110,7 @@ REASONS = {
     "checker_text_only": "цитата есть в тексте чекера, координаты найдены поиском PyMuPDF",
     "checker_mismatch": "наш индекс нашёл цитату, а текст чекера — нет (не будет засчитана)",
     "tesseract_only": "на скане цитату нашёл только Tesseract (как чекер), координаты по словам Tesseract",
+    "checker_unverified": "скан: Tesseract недоступен или не дал результата — подтверждение чекером не проверено",
     "tesseract_mismatch": "на скане цитата есть в нашем OCR, но не в тексте Tesseract, которым проверяет чекер",
     "ambiguous_location": "фрагмент встречается на странице несколько раз",
     "value_not_in_fragment": "числа нет во фрагменте, найдено только на странице",
@@ -143,6 +144,9 @@ class GroundResult:
     # и точность координат — разные вещи: verified с bbox_precision=approximate допустим.
     bbox_source: str | None = None  # pdf_words | pdf_search | rapidocr_lines | tesseract_words | table_cell | approximate
     bbox_precision: str | None = None  # word | line | cell | approximate
+    # Только для страниц-сканов, два независимых показателя (None — не применимо / не проверялось):
+    rapidocr_found: bool | None = None  # нашёл ли цитату наш OCR (RapidOCR через Docling)
+    tesseract_found: bool | None = None  # нашёл ли её Tesseract — им проверяет официальный чекер --ocr
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -344,7 +348,33 @@ class ValueFinder:
         return num, ("numeric" if num else None)
 
 
-def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, *,
+def ground(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, **kw) -> GroundResult:
+    """Привязка записи (см. _ground_impl) + обязательная проверка страниц-сканов: на скане verified
+    и visual_only допустимы только при ПОЛОЖИТЕЛЬНОМ подтверждении Tesseract (им проверяет чекер --ocr).
+    Tesseract недоступен или не дал результата -> needs_review (checker_unverified); отклонил ->
+    needs_review (tesseract_mismatch). Отсутствие проверки не считается её прохождением."""
+    res = _ground_impl(doc, page, fragment, raw_value, **kw)
+    if 1 <= page <= doc.page_count and (fragment or "").strip() and not doc.native_text(page):
+        _scan_guard(doc, page, fragment, res)
+    return res
+
+
+def _scan_guard(doc: PdfDoc, page: int, fragment: str, res: GroundResult) -> None:
+    rapid = doc.page_text(page)
+    res.rapidocr_found = bool(rapid.find(fragment)) if rapid is not None and rapid.source == "ocr" else None
+    res.tesseract_found = doc._tesseract_has(page, fragment)
+    verdict = doc.checker_verdict(page, fragment)
+    res.checker_ok = verdict
+    if res.status not in ("verified", "visual_only"):
+        return
+    if verdict is None:
+        res.reasons.append("checker_unverified")
+    elif verdict is False and "tesseract_mismatch" not in res.reasons:
+        res.reasons.append("tesseract_mismatch")
+    res.status = _status(res.reasons)
+
+
+def _ground_impl(doc: PdfDoc, page: int, fragment: str, raw_value: str | None = None, *,
            kind: Kind | None = None, hint: Rect | None = None, table: dict | None = None,
            context: list[str] | None = None, search_other_pages: bool = True) -> GroundResult:
     """Привязка одной записи. `hint` — область блока из разбора (таблица, ячейка,

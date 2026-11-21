@@ -137,6 +137,9 @@ class Source:
     value_bboxes: tuple[Box, ...] = ()
     region: Box | None = None
     fragment_source: Literal["record", "suggested"] = "record"
+    # Только для страниц-сканов, два независимых показателя (None — не скан / не проверялось):
+    rapidocr_found: bool | None = None  # нашёл ли цитату наш OCR (RapidOCR через Docling)
+    tesseract_found: bool | None = None  # нашёл ли её Tesseract — им проверяет официальный чекер --ocr
 
 
 @dataclass(frozen=True)

@@ -33,7 +33,9 @@ def _source(row, ground, document):
     page = payload["page"]
     reasons = tuple(payload["reasons"])
     if page not in {p.number for p in document.pages}:
-        return Source(None, status="needs_review", reasons=(*reasons, "source_page_unavailable"))
+        return Source(None, status="needs_review", reasons=(*reasons, "source_page_unavailable"),
+                      checker_ok=payload["checker_ok"], rapidocr_found=payload["rapidocr_found"],
+                      tesseract_found=payload["tesseract_found"])
     page_shape = document.pages[page - 1]
 
     def clip(coords):
@@ -52,7 +54,11 @@ def _source(row, ground, document):
     if block_id and not any(block.block_id == block_id and block.page == page for block in document.blocks):
         block_id = None
     return Source(
-        page, fragment=ground.get("fragment") if status == "verified" else None,
+        # Выгружается только текст, который проверил ground (_ground.fragment), и только если чекер его
+        # засчитает. Для visual_only это подпись рисунка («Figure 7»): место подтверждено, значение с
+        # графика — нет (это отражает status). source_fragment записи (LLM) НЕ подставляется никогда.
+        page, fragment=ground.get("fragment")
+        if status in ("verified", "visual_only") and payload["checker_ok"] is True else None,
         block_id=block_id, bboxes=boxes, section=payload["section"],
         table=payload["table"], figure=payload["figure"], method=payload["method"], status=status,
         field_name=payload["field_name"], detail="; ".join(reasons) or None,
@@ -61,6 +67,7 @@ def _source(row, ground, document):
         bbox_precision=payload["bbox_precision"] if boxes else None, reasons=reasons,
         bbox_exact=bool(boxes) and payload["bbox_exact"], value_bboxes=value_boxes, region=region,
         fragment_source=payload["fragment_source"],
+        rapidocr_found=payload["rapidocr_found"], tesseract_found=payload["tesseract_found"],
     )
 
 

@@ -160,7 +160,8 @@ def test_model_marks_wrong_block_and_figure_without_confirming_values(tmp_path, 
     out = tmp_path / "csv"
     assert main(["export", "solar", str(tmp_path), str(out), "--db", str(db)]) == 0
     rows = {row["result_id"]: row for row in _csv(out / "results.csv")}
-    assert rows["wrong"]["source_fragment"] == rows["chart"]["source_fragment"] == ""
+    assert rows["wrong"]["source_fragment"] == ""  # не подтверждено — цитата не выгружается
+    assert rows["chart"]["source_fragment"] == "Figure 7"  # visual_only: подтверждённая подпись рисунка
     assert "21.1" in rows["fallback"]["source_fragment"]
 
 
