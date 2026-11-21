@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 from PIL import Image
@@ -113,8 +114,35 @@ def check_pdf_upload(page: Page) -> None:
     page_number.fill("2")
     page_number.press("Enter")
     expect(page.get_by_role("img", name="Страница 2 PDF")).to_be_visible()
+    page.get_by_role("button", name="Сохранить PDF").click()
+    expect(page.get_by_text("PDF сохранён в корпусе загрузок.")).to_be_visible()
     page.get_by_role("button", name=re.compile("Убрать файл")).click()
     expect(page.get_by_role("heading", name="browser-fixture.pdf")).to_have_count(0)
+    page.reload()
+    page.locator(".st-key-navlink_upload button").click()
+    expect(page.get_by_text(re.compile(r"^browser-fixture\.pdf · "))).to_be_visible()
+    page.get_by_text("Разрешаю отправить данные этой публикации в KIE", exact=True).click()
+    page.get_by_role("button", name="Обработать PDF").click()
+    expect(page.get_by_text("Обработка завершена. Данные сохранены в SQLite.")).to_be_visible(timeout=20000)
+    page.get_by_role("button", name="Открыть записи").click()
+    expect(page.get_by_test_id("stDataFrame")).to_be_visible()
+
+
+def fixture_engine(directory: Path) -> Path:
+    folder = directory / "test engine"
+    folder.mkdir()
+    project = Path(__file__).resolve().parents[1]
+    (folder / "cli.py").write_text(
+        "import sys\n"
+        f"sys.path.insert(0, {str(project)!r})\n"
+        "from cli import main\n"
+        "args = sys.argv[1:]\n"
+        "idx = args.index('--provider')\n"
+        "args[idx:idx + 2] = ['--adapter', 'tests.test_ui_ingest:fixture_stages']\n"
+        "raise SystemExit(main(args))\n",
+        encoding="utf-8",
+    )
+    return folder
 
 
 def main() -> None:
@@ -125,8 +153,12 @@ def main() -> None:
     output.mkdir(parents=True, exist_ok=True)
     port = free_port()
     url = f"http://{HOST}:{port}"
-    with (output / "server.log").open("wb") as log:
-        server = subprocess.Popen([str(executable), "--serve", str(port)], cwd=executable.parent,
+    with TemporaryDirectory(prefix="sciextract-browser-") as directory, (output / "server.log").open("wb") as log:
+        data = Path(directory)
+        engine = fixture_engine(data)
+        server = subprocess.Popen([str(executable), "--serve", str(port), "--engine-project", str(engine),
+                                   "--engine-python", sys.executable, "--uploads-dir", str(data / "uploads")],
+                                  cwd=executable.parent,
                                   stdout=log, stderr=subprocess.STDOUT)
         try:
             wait_until_ready(server, port)

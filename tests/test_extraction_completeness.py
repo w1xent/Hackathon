@@ -94,6 +94,7 @@ def test_role1_records_partial_as_failed_and_refuses_export(tmp_path, monkeypatc
         for cell in block.get("cells", ()):
             cell.setdefault("text", cell["text_pdf"])
     monkeypatch.setattr(parse, "parse_cached", lambda *a, **k: parsed)
+    monkeypatch.setattr(parse, "parser_version", lambda: parsed["parser_version"])
     monkeypatch.setattr(bibliography, "extract", lambda *a: dict.fromkeys(("title", "year", "doi", "authors")))
     calls = []
     stages = adapter.build("solar", tmp_path, cache_dir=tmp_path / "cache", max_requests=0,

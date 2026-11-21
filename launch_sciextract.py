@@ -2,6 +2,7 @@
 
 import argparse
 from http.client import HTTPConnection, HTTPException
+import os
 from pathlib import Path
 import socket
 import subprocess
@@ -78,11 +79,11 @@ def verify_demo() -> None:
             raise RuntimeError(f"В демонстрационном корпусе {domain} не найден показатель {expected}.")
 
 
-def launch(*, check: bool = False) -> int:
+def launch(*, check: bool = False, env: dict[str, str] | None = None) -> int:
     if not (BUNDLE_ROOT / "app" / "main.py").is_file():
         raise RuntimeError("Не найден интерфейс SciExtract. Распакуй весь каталог приложения.")
     port = free_port()
-    process = subprocess.Popen(server_command(port), cwd=BUNDLE_ROOT)
+    process = subprocess.Popen(server_command(port), cwd=BUNDLE_ROOT, env=env)
     try:
         wait_until_ready(process, port)
         url = f"http://{HOST}:{port}"
@@ -122,12 +123,24 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="check startup without opening the browser")
     mode.add_argument("--serve", type=int, help=argparse.SUPPRESS)
+    parser.add_argument("--engine-project", type=Path, help="project checkout containing cli.py")
+    parser.add_argument("--engine-python", type=Path, help="Python executable for the full project")
+    parser.add_argument("--uploads-dir", type=Path, help="folder for saved PDFs and their databases")
     args = parser.parse_args(argv)
+    overrides = {
+        name: str(path.expanduser().absolute())
+        for name, path in (
+            ("SCIEXTRACT_ENGINE_PROJECT", args.engine_project),
+            ("SCIEXTRACT_ENGINE_PYTHON", args.engine_python),
+            ("SCIEXTRACT_UPLOADS_DIR", args.uploads_dir),
+        ) if path is not None
+    }
     try:
         if args.serve is not None:
+            os.environ.update(overrides)
             serve(args.serve)
             return 0
-        return launch(check=args.check)
+        return launch(check=args.check, env={**os.environ, **overrides} if overrides else None)
     except (OSError, RuntimeError) as error:
         print(str(error), file=sys.stderr)
         return 1
