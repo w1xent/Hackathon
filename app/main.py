@@ -48,10 +48,6 @@ def toggle_export():
     st.session_state.show_export = not st.session_state.get("show_export", False)
 
 
-def toggle_theme():
-    st.session_state.light = not st.session_state.get("light", False)
-
-
 def nav(domain, screen, issue_count, mode):
     with st.container(key="nav", gap="small"):
         st.html("""
@@ -69,11 +65,8 @@ def nav(domain, screen, issue_count, mode):
             st.button(label, icon=icon, key="navlink_" + value,
                       type="primary" if value == screen else "secondary",
                       width="stretch", on_click=set_screen, args=(value,))
-        with st.container(key="nav_footer", gap="small"):
-            label = "Тема: светлая" if st.session_state.get("light") else "Тема: тёмная"
-            st.button(label, icon=":material/light_mode:", on_click=toggle_theme,
-                      width="stretch", key="theme")
-            if mode:
+        if mode:
+            with st.container(key="nav_footer", gap="small"):
                 st.caption(mode)
 
 
@@ -183,8 +176,6 @@ def render_workspace(domain, screen, corpus, store):
 def main():
     st.set_page_config(page_title="SciExtract", page_icon="◇", layout="wide")
     st.html(stylesheet())
-    if st.session_state.get("light"):
-        st.html('<span id="sciextract-light" aria-hidden="true"></span>')
     domain = st.session_state.setdefault("domain", "solar")
     screen = st.session_state.setdefault("screen", "records")
     if "corpora" not in st.session_state:
