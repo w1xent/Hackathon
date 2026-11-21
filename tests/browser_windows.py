@@ -59,7 +59,6 @@ def check_solar(page: Page) -> None:
     expect(page.get_by_text("По этим условиям результатов нет.", exact=True)).to_be_visible()
     search.fill("Voc")
     search.press("Enter")
-    select_first_row(page)
     expect(page.get_by_text("D001 · S3", exact=True)).to_be_visible()
     check_highlight(page)
 
@@ -280,8 +279,12 @@ def verify_browser(executable, directory, output):
                     route.continue_() if route.request.url.startswith(url + "/") else route.abort()
                 ))
                 context.tracing.start(screenshots=True, snapshots=True)
+                failures = []
                 try:
-                    for check in (check_solar, check_rag, lambda page: check_portable_upload(page, mock, profile)):
+                    for name, check in (
+                        ("portable_upload", lambda page: check_portable_upload(page, mock, profile)),
+                        ("solar_demo", check_solar), ("rag_demo", check_rag),
+                    ):
                         page = context.new_page()
                         page.on("pageerror", lambda error: print(f"Browser error: {error}", flush=True))
                         try:
@@ -289,14 +292,17 @@ def verify_browser(executable, directory, output):
                             expect(page).to_have_title("SciExtract")
                             check(page)
                             expect(page.get_by_test_id("stException")).to_have_count(0)
-                            print(f"{check.__name__}: OK", flush=True)
-                        except Exception:
+                            print(f"{name}: OK", flush=True)
+                        except Exception as error:
+                            error.add_note(name)
+                            failures.append(error)
                             print(page.locator("main").inner_text(timeout=2000)[:4500], flush=True)
-                            page.screenshot(path=output / "failed.png", full_page=True)
-                            context.tracing.stop(path=output / "trace.zip")
-                            raise
+                            page.screenshot(path=output / f"{name}-failed.png", full_page=True)
                         finally:
                             page.close()
+                    if failures:
+                        context.tracing.stop(path=output / "trace.zip")
+                        raise ExceptionGroup("SciExtract browser checks failed", failures)
                 finally:
                     context.close()
         finally:
