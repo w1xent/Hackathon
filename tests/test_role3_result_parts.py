@@ -9,6 +9,38 @@ from tests.test_role3_extract import answers, decision, document
 
 
 class ResultPartsTest(unittest.TestCase):
+    def test_gateway_retry_cap_does_not_stop_later_parts(self):
+        parsed = document()
+        for index in range(4):
+            parsed["blocks"].append({
+                "block_id": f"p3_x{index + 10}", "kind": "text", "page": 3,
+                "text_pdf": f"PCE {20 + index}. " * 420,
+            })
+        fixtures = answers()
+        counts = {}
+
+        def transport(_model, messages, schema, _options):
+            stage = schema["title"].removeprefix("Pass_")
+            if stage != "results":
+                return json.dumps(fixtures[stage])
+            payload = messages[-1]["content"]
+            counts[payload] = counts.get(payload, 0) + 1
+            if len(counts) <= 2:
+                raise LLMError("service_unavailable", "server error", status=503)
+            return '{"Result":[]}'
+
+        with TemporaryDirectory() as folder:
+            extractor = Extractor("solar", cache_dir=Path(folder))
+            spec, response, prompt = extractor.stages[-1]
+            extractor.stages[-1] = (spec.model_copy(update={"part_input_bytes": 14000}), response, prompt)
+            result = extractor.extract(parsed, decision(), LLMClient("mock", transport),
+                                       max_part_requests=20, max_gateway_retries=1)
+
+        self.assertTrue(result.incomplete)
+        self.assertEqual([part["requests"] for part in result.parts[:2]], [2, 1])
+        self.assertGreater(len(result.parts), 2)
+        self.assertTrue(all(part["status"] == "completed" for part in result.parts[2:]))
+
     def test_preserves_sources_and_resumes_without_resending(self):
         parsed = document()
         table = next(row for row in parsed["blocks"] if row["kind"] == "table")

@@ -376,6 +376,7 @@ class Extractor:
         local_responses: dict[str, LocalResponse] | None = None,
         max_part_requests: int | None = None,
         max_requests: int | None = None,
+        max_gateway_retries: int | None = None,
         identity_reference: dict[str, list[dict]] | None = None,
         split: bool = True,
     ) -> ExtractionResult:
@@ -394,6 +395,8 @@ class Extractor:
             raise ValueError("Chunked extraction requires a nonnegative request limit and a cache directory.")
         if max_requests is not None and (max_requests < 0 or self.cache_dir is None):
             raise ValueError("A total request limit requires a nonnegative budget and a cache directory.")
+        if max_gateway_retries is not None and max_gateway_retries < 0:
+            raise ValueError("The gateway retry limit must be nonnegative.")
         local_responses = local_responses or {}
         if local_responses.keys() - {spec.id for spec, _, _ in self.stages}:
             raise ValueError("Unknown stage in local responses.")
@@ -420,7 +423,8 @@ class Extractor:
             )
             if split and local is None and (omitted or any(self._table_over_limit(b, spec) for b in blocks)):
                 self._extract_parts(parsed, document, spec, response, instructions, request, result,
-                                    llm, stage_options, part_limit, retry=retry)
+                                    llm, stage_options, part_limit, retry=retry,
+                                    max_gateway_retries=max_gateway_retries)
                 if result.passes[spec.id] != "completed":
                     break
                 continue
@@ -780,7 +784,7 @@ class Extractor:
         return instructions, request
 
     def _extract_parts(self, parsed, document, spec, response, instructions, request, result,
-                       llm, options, limit, *, retry=False):
+                       llm, options, limit, *, retry=False, max_gateway_retries=None):
         instructions, request = self._part_inputs(spec, instructions, request)
         schema = response.model_json_schema()
         groups, oversized = self._part_requests(document, spec, response, instructions, request)
@@ -794,6 +798,8 @@ class Extractor:
             return
         accepted = {entity: {} for entity in spec.entities}
         halt_requests = False
+        retries_left = (None if max_gateway_retries is None else
+                        max_gateway_retries - sum(max(0, part["requests"] - 1) for part in result.parts))
         first_part = len(result.parts)
         for number, blocks in enumerate(groups, 1):
             payload = {**request, "blocks": blocks}
@@ -860,6 +866,7 @@ class Extractor:
                                       _json({"raw_cache": invalid_cache.decode("utf-8", errors="replace")}))
                     answer, halt_requests = self._request_part(
                         path, entry, llm, response, options, part_instructions, payload, schema, limit,
+                        retry_gateway=retries_left is None or retries_left > 0,
                     )
                 except OSError:
                     entry.update(status="failed", error="cache_write")
@@ -867,6 +874,8 @@ class Extractor:
                     result.requests_used += entry["requests"]
                     if limit is not None:
                         limit -= entry["requests"]
+                    if retries_left is not None:
+                        retries_left -= max(0, entry["requests"] - 1)
                     if lock is not None:
                         lock.unlink(missing_ok=True)
                 if answer is None:
@@ -900,14 +909,16 @@ class Extractor:
             result.diagnostics.append(Diagnostic(spec.id, "parts_incomplete", "Some parts or records require recovery."))
 
     @staticmethod
-    def _request_part(path, entry, llm, response, options, instructions, payload, schema, limit):
+    def _request_part(path, entry, llm, response, options, instructions, payload, schema, limit,
+                      *, retry_gateway=True):
         """Retry one explicit transient gateway response, accounting for both sends."""
         for field in ("error", "issues", "http_status"):
             entry.pop(field, None)
         attempts = entry["attempts"] = []
         usage = entry["usage"] = {}
         entry["seconds"] = 0
-        for _ in range(2 if limit is None else min(2, limit)):
+        max_attempts = 2 if retry_gateway else 1
+        for _ in range(max_attempts if limit is None else min(max_attempts, limit)):
             raw = None
 
             def capture(content, _usage):

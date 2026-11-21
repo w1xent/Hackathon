@@ -13,11 +13,12 @@ from core.models import DOMAINS_DIR
 
 
 def run_document(extractor, classifier, parsed, llm, *, budget, options, pass_options=None,
-                 review=None, verify_pdf=True, persist=None):
+                 review=None, verify_pdf=True, persist=None, max_gateway_retries=None):
     automatic = classifier.classify(parsed)
     decision = resolve_review(parsed, automatic, **review) if review is not None else automatic
     result = extractor.extract(parsed, decision, llm, options=options, pass_options=pass_options, max_requests=budget,
-                               verify_pdf=verify_pdf, stop_on_llm_error=True)
+                               verify_pdf=verify_pdf, stop_on_llm_error=True,
+                               max_gateway_retries=max_gateway_retries)
     processing = result.processing(spec.id for spec, _, _ in extractor.stages)
     configuration = {}
     for spec, response, prompt in extractor.stages:
@@ -100,6 +101,7 @@ def main():
     parser.add_argument("--provider", required=True, choices=["kie", "mock"])
     parser.add_argument("--model")
     parser.add_argument("--max-requests", type=int, default=0)
+    parser.add_argument("--max-gateway-retries", type=int, help="Cap transient retries per article within the request budget.")
     parser.add_argument("--max-output-tokens", type=int)
     parser.add_argument("--pass-max-tokens", action="append", default=[], metavar="PASS=TOKENS")
     parser.add_argument("--cache-dir", required=True, type=Path)
@@ -113,6 +115,8 @@ def main():
     args = parser.parse_args()
     if args.max_requests < 0 or (args.max_output_tokens is not None and args.max_output_tokens <= 0):
         parser.error("Use a nonnegative request budget and a positive output token limit")
+    if args.max_gateway_retries is not None and args.max_gateway_retries < 0:
+        parser.error("Use a nonnegative gateway retry limit")
     docs = [json.loads(path.read_bytes()) for path in args.parsed]
     ids = [doc["publication_id"] for doc in docs]
     if len(set(ids)) != len(ids) or any(not isinstance(pid, str) or not pid.isascii()
@@ -166,7 +170,8 @@ def main():
     for doc in docs:
         pid = doc["publication_id"]
         result = run_document(extractor, classifier, doc, llm, budget=remaining,
-                              options=options, pass_options=pass_options, review=reviews.get(pid), persist=persist)
+                              options=options, pass_options=pass_options, review=reviews.get(pid), persist=persist,
+                              max_gateway_retries=args.max_gateway_retries)
         remaining -= result["requests_used"]
         _atomic_write(args.output / f"{pid}.json", json.dumps(result, ensure_ascii=False, indent=2) + "\n")
         print(f"{pid} {result['status']} · {result['requests_used']} new requests", flush=True)
