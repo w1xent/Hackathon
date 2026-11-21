@@ -67,8 +67,12 @@ def check_solar(page: Page) -> None:
 
 def check_rag(page: Page) -> None:
     page.get_by_role("button", name=re.compile("Открыть демо")).click()
+    expect(page.get_by_test_id("stDataFrame")).to_be_visible()
     page.get_by_role("button", name="RAG", exact=True).click()
+    expect(page.locator(".st-key-workspace").get_by_text("RAG", exact=True)).to_be_visible()
     page.locator(".st-key-navlink_compare button").click()
+    expect(page.get_by_role("heading", name="Сопоставление", exact=True)).to_be_visible()
+    expect(page.get_by_test_id("stException")).to_have_count(0)
     left = page.locator(".st-key-match_left").get_by_role("combobox")
     right = page.locator(".st-key-match_right").get_by_role("combobox")
     select_option(page, left.nth(0), r"D001")
@@ -146,6 +150,7 @@ def main() -> None:
                         except Exception as error:
                             error.add_note(check.__name__)
                             failures.append(error)
+                            print(page.locator("main").inner_text(timeout=2000)[:4500], flush=True)
                             page.screenshot(path=output / f"{check.__name__}.png", full_page=True)
                         finally:
                             page.close()
