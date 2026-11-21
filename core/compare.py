@@ -3,7 +3,7 @@ import math
 from decimal import Decimal, InvalidOperation
 import pint
 from core.contracts import missing
-from core.normalize import normalize_record, UNITS, unit_name
+from core.normalize import normalize_record, normalize_illumination, UNITS, unit_name
 from core.rules import canonical_metric, context, effective_k, load_rules, metric_spec
 
 
@@ -26,6 +26,22 @@ def compare_records(left: dict, right: dict, domain: str) -> dict:
     a, b = normalize_record(left, domain), normalize_record(right, domain)
     config = load_rules(domain)["comparison"]
     reasons = context_reasons(a, b, config["required"], config.get("optional_match", []))
+    illumination = None
+    if domain == "solar":
+        reasons = [r for r in reasons if r["field"] not in {"light_intensity", "intensity_unit"}]
+        illumination = {side: normalize_illumination(row) for side, row in (("left", a), ("right", b))}
+        for side, value in illumination.items():
+            if value["status"] != "normalized":
+                fields = value["missing_fields"] or ["intensity_unit" if value["reason"] == "unsupported_intensity_unit" else "light_intensity"]
+                reasons.extend({"field": field, "reason": value["reason"], "side": side,
+                                "raw": value["raw"]} for field in fields)
+            elif value["normalized"]["value"] != 100:
+                reasons.append({"field": "light_intensity", "reason": "outside_comparison_protocol", "side": side,
+                                "raw": value["raw"], "normalized": value["normalized"]})
+        av, bv = illumination["left"], illumination["right"]
+        if av["status"] == bv["status"] == "normalized" and av["normalized"] != bv["normalized"]:
+            reasons.append({"field": "light_intensity", "reason": "different_context",
+                            "left": av["normalized"], "right": bv["normalized"]})
     if canonical_metric(a, domain) != canonical_metric(b, domain):
         reasons.append({"field": "metric", "reason": "different_metric"})
     for label, row in [("left", a), ("right", b)]:
@@ -57,8 +73,6 @@ def compare_records(left: dict, right: dict, domain: str) -> dict:
             c = context(row)
             if not missing(c.get("spectrum")) and c["spectrum"] != "AM1.5G":
                 reasons.append({"field": "spectrum", "reason": "outside_comparison_protocol", "side": label})
-            if not missing(c.get("light_intensity")) and c["light_intensity"] != 100:
-                reasons.append({"field": "light_intensity", "reason": "outside_comparison_protocol", "side": label})
         try:
             ac, bc = context(a), context(b)
             area_a = UNITS.Quantity(Decimal(str(ac["active_area"])), unit_name(ac["area_unit"])).to("cm^2").magnitude
@@ -74,6 +88,7 @@ def compare_records(left: dict, right: dict, domain: str) -> dict:
             if not any(r["field"] in {"active_area", "area_unit"} for r in reasons):
                 reasons.append({"field": "active_area", "reason": "invalid_area", "message": str(exc)})
     return {"comparable": not reasons, "reasons": reasons,
+            **({"illumination": illumination} if illumination is not None else {}),
             "record_ids": [a.get("record_id"), b.get("record_id")],
             "note": "Разные эксперименты сохраняются раздельно; сопоставимость не означает тождественность."}
 

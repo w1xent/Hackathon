@@ -28,6 +28,7 @@ entities:
       chunk_size: {type: integer, required: false, nullable: true}
       chunk_overlap: {type: integer, required: false, nullable: true}
       chunk_unit: {type: string, required: false, nullable: true}
+      tokenizer: {type: string, required: false, nullable: true, internal: true, description: "Explicit tokenizer name/version for token-based chunk lengths; never infer from the generator."}
       index_type: {type: string, required: false, nullable: true}
       vector_store: {type: string, required: false, nullable: true}
       top_k: {type: integer, required: false, nullable: true}

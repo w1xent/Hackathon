@@ -104,7 +104,7 @@ def _validation_input(document, records):
     for record in records:
         if record.table != "results":
             continue
-        fields = record.fields
+        fields = {**record.fields, **record.fields.get("normalization_input", {})}
         if document.article.domain == "solar":
             device = entities.get(("devices", fields.get("device_id")), {})
             material_id = fields.get("material_id") or device.get("absorber_material_id")
@@ -116,7 +116,8 @@ def _validation_input(document, records):
         else:
             dataset = entities.get(("datasets", fields.get("dataset_id")), {})
             experiment = entities.get(("experiments", fields.get("experiment_id")), {})
-            context = adapt_record({**dataset, **experiment, **fields})["context"]
+            configuration = entities.get(("configurations", fields.get("config_id")), {})
+            context = adapt_record({**configuration, **dataset, **experiment, **fields})["context"]
         sources = [{**asdict(s), "source_page": s.page, "source_fragment": s.fragment,
                     "grounding_status": s.status} for s in record.sources]
         yield {**fields, "record_id": record.record_id, "publication_id": document.article.publication_id,
@@ -124,7 +125,7 @@ def _validation_input(document, records):
 
 
 def _normalize(document, records):
-    from core.normalize import normalize_records
+    from core.normalize import normalize_records, normalize_illumination
 
     normalized = {row["record_id"]: row for row in normalize_records(
         list(_validation_input(document, records)), document.article.domain
@@ -136,12 +137,17 @@ def _normalize(document, records):
             out.append(record)
             continue
         names = ("normalized_value", "normalized_unit", "normalization_status", "normalization_note")
-        fields = {**record.fields, **{name: row[name] for name in names}}
-        exported_fields = names[:2]
+        fields = {**record.fields, **{name: row[name] for name in names},
+                  "validation_context": row["context"],
+                  "normalization_input": record.fields.get("normalization_input",
+                      {key: record.fields.get(key) for key in ("metric_value", "metric_unit")})}
+        # Official CSV fields must describe the same value/unit as normalization,
+        # for both domains. Original extraction numbers remain available above.
+        fields.update(metric_value=row["normalized_value"], metric_unit=row["normalized_unit"])
+        exported_fields = (*names[:2], "metric_value", "metric_unit")
         if document.article.domain == "solar":
-            fields.update(metric_value=row["normalized_value"], metric_unit=row["normalized_unit"],
-                          normalized_spread=row["normalized_spread"])
-            exported_fields += ("metric_value", "metric_unit")
+            fields["illumination_normalization"] = normalize_illumination(row)
+            fields["normalized_spread"] = row["normalized_spread"]
         statuses = dict(record.field_status)
         for name in exported_fields:
             if fields[name] is not None:

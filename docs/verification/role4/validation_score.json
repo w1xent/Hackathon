@@ -1,0 +1,1499 @@
+{
+  "dataset": "eval/cases/role4_validation.json",
+  "tp": 11,
+  "fp": 0,
+  "fn": 2,
+  "not_evaluable": 9,
+  "precision": 1.0,
+  "recall": 0.8461538461538461,
+  "f1": 0.9166666666666666,
+  "clean_cases": 9,
+  "clean_cases_with_false_positives": 0,
+  "clean_case_false_positive_rate": 0.0,
+  "cases": [
+    {
+      "name": "clean-solar",
+      "domain": "solar",
+      "case_kind": "synthetic_clean",
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "clean_cases": 1,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": 0.0,
+      "review": null,
+      "false_positives": [],
+      "false_negatives": [],
+      "not_evaluable_details": []
+    },
+    {
+      "name": "changed-Jsc",
+      "domain": "solar",
+      "case_kind": "synthetic_injection",
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "clean_cases": 0,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": null,
+      "review": null,
+      "false_positives": [],
+      "false_negatives": [],
+      "not_evaluable_details": []
+    },
+    {
+      "name": "clean-rag",
+      "domain": "rag",
+      "case_kind": "synthetic_clean",
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "clean_cases": 1,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": 0.0,
+      "review": null,
+      "false_positives": [],
+      "false_negatives": [],
+      "not_evaluable_details": []
+    },
+    {
+      "name": "decreasing-recall",
+      "domain": "rag",
+      "case_kind": "synthetic_injection",
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "clean_cases": 0,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": null,
+      "review": null,
+      "false_positives": [],
+      "false_negatives": [],
+      "not_evaluable_details": []
+    },
+    {
+      "name": "overlapping-chunks",
+      "domain": "rag",
+      "case_kind": "synthetic_injection",
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "clean_cases": 0,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": null,
+      "review": null,
+      "false_positives": [],
+      "false_negatives": [],
+      "not_evaluable_details": []
+    },
+    {
+      "name": "champion-mean-clean",
+      "domain": "solar",
+      "case_kind": "synthetic_clean",
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "clean_cases": 1,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": 0.0,
+      "review": null,
+      "false_positives": [],
+      "false_negatives": [],
+      "not_evaluable_details": []
+    },
+    {
+      "name": "champion-mean-injected",
+      "domain": "solar",
+      "case_kind": "synthetic_injection",
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "clean_cases": 0,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": null,
+      "review": null,
+      "false_positives": [],
+      "false_negatives": [],
+      "not_evaluable_details": []
+    },
+    {
+      "name": "same-context-repeat-clean",
+      "domain": "solar",
+      "case_kind": "synthetic_clean",
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "clean_cases": 1,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": 0.0,
+      "review": null,
+      "false_positives": [],
+      "false_negatives": [],
+      "not_evaluable_details": []
+    },
+    {
+      "name": "same-context-repeat-injected",
+      "domain": "solar",
+      "case_kind": "synthetic_injection",
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "clean_cases": 0,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": null,
+      "review": null,
+      "false_positives": [],
+      "false_negatives": [],
+      "not_evaluable_details": []
+    },
+    {
+      "name": "solar-scale-clean",
+      "domain": "solar",
+      "case_kind": "synthetic_clean",
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "clean_cases": 1,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": 0.0,
+      "review": null,
+      "false_positives": [],
+      "false_negatives": [],
+      "not_evaluable_details": []
+    },
+    {
+      "name": "solar-scale-injected",
+      "domain": "solar",
+      "case_kind": "synthetic_injection",
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "clean_cases": 0,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": null,
+      "review": null,
+      "false_positives": [],
+      "false_negatives": [],
+      "not_evaluable_details": []
+    },
+    {
+      "name": "rag-scale-clean",
+      "domain": "rag",
+      "case_kind": "synthetic_clean",
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "clean_cases": 1,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": 0.0,
+      "review": null,
+      "false_positives": [],
+      "false_negatives": [],
+      "not_evaluable_details": []
+    },
+    {
+      "name": "rag-scale-injected",
+      "domain": "rag",
+      "case_kind": "synthetic_injection",
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "clean_cases": 0,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": null,
+      "review": null,
+      "false_positives": [],
+      "false_negatives": [],
+      "not_evaluable_details": []
+    },
+    {
+      "name": "rag-k-clean",
+      "domain": "rag",
+      "case_kind": "synthetic_clean",
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "clean_cases": 1,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": 0.0,
+      "review": null,
+      "false_positives": [],
+      "false_negatives": [],
+      "not_evaluable_details": []
+    },
+    {
+      "name": "rag-k-injected",
+      "domain": "rag",
+      "case_kind": "synthetic_injection",
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "clean_cases": 0,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": null,
+      "review": null,
+      "false_positives": [],
+      "false_negatives": [],
+      "not_evaluable_details": []
+    },
+    {
+      "name": "pce-known-error-hidden-by-missing-FF-scale",
+      "domain": "solar",
+      "case_kind": "synthetic_ablation",
+      "tp": 0,
+      "fp": 0,
+      "fn": 1,
+      "not_evaluable": 1,
+      "precision": null,
+      "recall": 0.0,
+      "f1": 0.0,
+      "clean_cases": 0,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": null,
+      "review": {
+        "method": "synthetic ablation",
+        "note": "The Jsc error remains, but its FF scale evidence is removed; expect FN with not_evaluable reason, not a pass."
+      },
+      "false_positives": [],
+      "false_negatives": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "publication_id": "SYNTH-SOLAR",
+          "record_ids": [
+            "FF",
+            "Jsc",
+            "PCE",
+            "Pin",
+            "Voc"
+          ],
+          "reason": "not_evaluable",
+          "diagnostics": [
+            {
+              "issue_id": "de7bc45bc9f8d576958f",
+              "domain": "solar",
+              "publication_id": "SYNTH-SOLAR",
+              "rule_id": "solar.pce_consistency",
+              "check_name": "solar.pce_consistency",
+              "severity": "info",
+              "status": "not_evaluable",
+              "message": "Проверка не выполнена: несовместимые или неизвестные единицы/шкала. Не приведены: FF (ambiguous).",
+              "description": "Проверка не выполнена: несовместимые или неизвестные единицы/шкала. Не приведены: FF (ambiguous).",
+              "record_ids": [
+                "FF",
+                "Jsc",
+                "PCE",
+                "Pin",
+                "Voc"
+              ],
+              "sources": [],
+              "details": {
+                "reason": "incompatible_units",
+                "normalization": {
+                  "FF": "ambiguous"
+                },
+                "category": "normalization",
+                "source_confirmation": "incomplete",
+                "unconfirmed_sources": {
+                  "FF": "unconfirmed",
+                  "Jsc": "unconfirmed",
+                  "PCE": "unconfirmed",
+                  "Pin": "unconfirmed",
+                  "Voc": "unconfirmed"
+                }
+              },
+              "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+            }
+          ]
+        }
+      ],
+      "not_evaluable_details": [
+        {
+          "issue_id": "de7bc45bc9f8d576958f",
+          "domain": "solar",
+          "publication_id": "SYNTH-SOLAR",
+          "rule_id": "solar.pce_consistency",
+          "check_name": "solar.pce_consistency",
+          "severity": "info",
+          "status": "not_evaluable",
+          "message": "Проверка не выполнена: несовместимые или неизвестные единицы/шкала. Не приведены: FF (ambiguous).",
+          "description": "Проверка не выполнена: несовместимые или неизвестные единицы/шкала. Не приведены: FF (ambiguous).",
+          "record_ids": [
+            "FF",
+            "Jsc",
+            "PCE",
+            "Pin",
+            "Voc"
+          ],
+          "sources": [],
+          "details": {
+            "reason": "incompatible_units",
+            "normalization": {
+              "FF": "ambiguous"
+            },
+            "category": "normalization",
+            "source_confirmation": "incomplete",
+            "unconfirmed_sources": {
+              "FF": "unconfirmed",
+              "Jsc": "unconfirmed",
+              "PCE": "unconfirmed",
+              "Pin": "unconfirmed",
+              "Voc": "unconfirmed"
+            }
+          },
+          "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+        }
+      ]
+    },
+    {
+      "name": "D001-reviewed-solar.pce_consistency",
+      "domain": "solar",
+      "case_kind": "real_reviewed_violation",
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "clean_cases": 0,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": null,
+      "review": {
+        "method": "manual PDF inspection (text and rendered page)",
+        "pdf": "D001.pdf",
+        "pages": [
+          3,
+          2
+        ],
+        "pdf_sha256": "05df334d346559380be04c4afb90363e714c755330db18998691956e8b865f57",
+        "notes": "Page 3 explicitly prints FF 0.71%. Retained literally: predicted PCE 0.129860136 versus 12.89%. This is a source-level unit/formula inconsistency; no silent conversion of 0.71% to 71%. Illumination on page 2.",
+        "scope": "Manually transcribed rule input. Not Extractor output or Grounder verification."
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "not_evaluable_details": []
+    },
+    {
+      "name": "D021-reviewed-solar.pce_consistency",
+      "domain": "solar",
+      "case_kind": "real_reviewed_clean",
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "clean_cases": 1,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": 0.0,
+      "review": {
+        "method": "manual PDF inspection (text and rendered page)",
+        "pdf": "D021.pdf",
+        "pages": [
+          12,
+          4
+        ],
+        "pdf_sha256": "10ceb995601cd11a4c041d2930131b0b7c2953c85a82b550b60e0b0b9006567c",
+        "notes": "Table 4, A1: record values in parentheses with explicit mV, mA/cm2 and percent headers. Calculated PCE 3.234816%, within specified 3% relative tolerance. Irradiance 1000 W/m2 on page 4.",
+        "scope": "Manually transcribed rule input. Not Extractor output or Grounder verification."
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "not_evaluable_details": []
+    },
+    {
+      "name": "D021-single-injected-PCE",
+      "domain": "solar",
+      "case_kind": "synthetic_injection_from_real",
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "clean_cases": 0,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": null,
+      "review": {
+        "base": "D021-reviewed-solar.pce_consistency",
+        "changed_field": "PCE raw.value 3.24 -> 4; all other fields unchanged"
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "not_evaluable_details": []
+    },
+    {
+      "name": "D020-reviewed-table10-clean",
+      "domain": "rag",
+      "case_kind": "real_reviewed_clean",
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 4,
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "clean_cases": 1,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": 0.0,
+      "review": {
+        "method": "manual PDF inspection (rendered Table 10 and native text)",
+        "pdf": "RAG-D020.pdf",
+        "pages": [
+          7
+        ],
+        "pdf_sha256": "29f92a872d546e0f0ea28724af1617d68779f9eec280135e716f7260e5e14b78",
+        "notes": "Baseline Recall@3=0.88, @6=0.93; W-RAC @3=0.84, @6=0.91. Distinct configurations. Archive omits dataset_version, dataset_split, query_set_id, relevance_definition; retained as unknown. Recall rule must remain not_evaluable.",
+        "scope": "Real table numbers, manually specified entity context from diagnostic archive; not autonomous extraction."
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "not_evaluable_details": [
+        {
+          "issue_id": "5ba558598ecdccadf405",
+          "domain": "rag",
+          "publication_id": "D020",
+          "rule_id": "rag.recall_monotonicity",
+          "check_name": "rag.recall_monotonicity",
+          "severity": "info",
+          "status": "not_evaluable",
+          "message": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition",
+          "description": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition",
+          "record_ids": [
+            "C01-R6"
+          ],
+          "sources": [],
+          "details": {
+            "missing_context": [
+              "dataset_version",
+              "dataset_split",
+              "query_set_id",
+              "relevance_definition"
+            ],
+            "category": "matching",
+            "source_confirmation": "incomplete",
+            "unconfirmed_sources": {
+              "C01-R6": "unconfirmed"
+            }
+          },
+          "rule_source": "План: Recall@k при одинаковых внутренних условиях"
+        },
+        {
+          "issue_id": "8e2ce34010b332d3bae1",
+          "domain": "rag",
+          "publication_id": "D020",
+          "rule_id": "rag.recall_monotonicity",
+          "check_name": "rag.recall_monotonicity",
+          "severity": "info",
+          "status": "not_evaluable",
+          "message": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition",
+          "description": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition",
+          "record_ids": [
+            "C02-R6"
+          ],
+          "sources": [],
+          "details": {
+            "missing_context": [
+              "dataset_version",
+              "dataset_split",
+              "query_set_id",
+              "relevance_definition"
+            ],
+            "category": "matching",
+            "source_confirmation": "incomplete",
+            "unconfirmed_sources": {
+              "C02-R6": "unconfirmed"
+            }
+          },
+          "rule_source": "План: Recall@k при одинаковых внутренних условиях"
+        },
+        {
+          "issue_id": "9bfee7abe33deb303fbd",
+          "domain": "rag",
+          "publication_id": "D020",
+          "rule_id": "rag.recall_monotonicity",
+          "check_name": "rag.recall_monotonicity",
+          "severity": "info",
+          "status": "not_evaluable",
+          "message": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition",
+          "description": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition",
+          "record_ids": [
+            "C01-R3"
+          ],
+          "sources": [],
+          "details": {
+            "missing_context": [
+              "dataset_version",
+              "dataset_split",
+              "query_set_id",
+              "relevance_definition"
+            ],
+            "category": "matching",
+            "source_confirmation": "incomplete",
+            "unconfirmed_sources": {
+              "C01-R3": "unconfirmed"
+            }
+          },
+          "rule_source": "План: Recall@k при одинаковых внутренних условиях"
+        },
+        {
+          "issue_id": "a266183ebdd7302c3cf0",
+          "domain": "rag",
+          "publication_id": "D020",
+          "rule_id": "rag.recall_monotonicity",
+          "check_name": "rag.recall_monotonicity",
+          "severity": "info",
+          "status": "not_evaluable",
+          "message": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition",
+          "description": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition",
+          "record_ids": [
+            "C02-R3"
+          ],
+          "sources": [],
+          "details": {
+            "missing_context": [
+              "dataset_version",
+              "dataset_split",
+              "query_set_id",
+              "relevance_definition"
+            ],
+            "category": "matching",
+            "source_confirmation": "incomplete",
+            "unconfirmed_sources": {
+              "C02-R3": "unconfirmed"
+            }
+          },
+          "rule_source": "План: Recall@k при одинаковых внутренних условиях"
+        }
+      ]
+    },
+    {
+      "name": "D020-single-injected-scale",
+      "domain": "rag",
+      "case_kind": "synthetic_injection_from_real",
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "clean_cases": 0,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": null,
+      "review": {
+        "base": "D020-reviewed-table10-clean",
+        "changed_field": "C01-R6 raw_value 0.93 -> 1.93"
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "not_evaluable_details": []
+    },
+    {
+      "name": "D020-single-injected-recall-with-missing-context",
+      "domain": "rag",
+      "case_kind": "synthetic_injection_from_real",
+      "tp": 0,
+      "fp": 0,
+      "fn": 1,
+      "not_evaluable": 4,
+      "precision": null,
+      "recall": 0.0,
+      "f1": 0.0,
+      "clean_cases": 0,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": null,
+      "review": {
+        "base": "D020-reviewed-table10-clean",
+        "changed_field": "C01-R3 raw_value 0.88 -> 0.98",
+        "notes": "Reviewer sees violation within the baseline row of Table 10. Validator lacks required input context, so this remains an explained FN, not a pass."
+      },
+      "false_positives": [],
+      "false_negatives": [
+        {
+          "rule_id": "rag.recall_monotonicity",
+          "publication_id": "D020",
+          "record_ids": [
+            "C01-R3",
+            "C01-R6"
+          ],
+          "reason": "not_evaluable",
+          "diagnostics": [
+            {
+              "issue_id": "5ba558598ecdccadf405",
+              "domain": "rag",
+              "publication_id": "D020",
+              "rule_id": "rag.recall_monotonicity",
+              "check_name": "rag.recall_monotonicity",
+              "severity": "info",
+              "status": "not_evaluable",
+              "message": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition",
+              "description": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition",
+              "record_ids": [
+                "C01-R6"
+              ],
+              "sources": [],
+              "details": {
+                "missing_context": [
+                  "dataset_version",
+                  "dataset_split",
+                  "query_set_id",
+                  "relevance_definition"
+                ],
+                "category": "matching",
+                "source_confirmation": "incomplete",
+                "unconfirmed_sources": {
+                  "C01-R6": "unconfirmed"
+                }
+              },
+              "rule_source": "План: Recall@k при одинаковых внутренних условиях"
+            },
+            {
+              "issue_id": "9bfee7abe33deb303fbd",
+              "domain": "rag",
+              "publication_id": "D020",
+              "rule_id": "rag.recall_monotonicity",
+              "check_name": "rag.recall_monotonicity",
+              "severity": "info",
+              "status": "not_evaluable",
+              "message": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition",
+              "description": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition",
+              "record_ids": [
+                "C01-R3"
+              ],
+              "sources": [],
+              "details": {
+                "missing_context": [
+                  "dataset_version",
+                  "dataset_split",
+                  "query_set_id",
+                  "relevance_definition"
+                ],
+                "category": "matching",
+                "source_confirmation": "incomplete",
+                "unconfirmed_sources": {
+                  "C01-R3": "unconfirmed"
+                }
+              },
+              "rule_source": "План: Recall@k при одинаковых внутренних условиях"
+            }
+          ]
+        }
+      ],
+      "not_evaluable_details": [
+        {
+          "issue_id": "5ba558598ecdccadf405",
+          "domain": "rag",
+          "publication_id": "D020",
+          "rule_id": "rag.recall_monotonicity",
+          "check_name": "rag.recall_monotonicity",
+          "severity": "info",
+          "status": "not_evaluable",
+          "message": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition",
+          "description": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition",
+          "record_ids": [
+            "C01-R6"
+          ],
+          "sources": [],
+          "details": {
+            "missing_context": [
+              "dataset_version",
+              "dataset_split",
+              "query_set_id",
+              "relevance_definition"
+            ],
+            "category": "matching",
+            "source_confirmation": "incomplete",
+            "unconfirmed_sources": {
+              "C01-R6": "unconfirmed"
+            }
+          },
+          "rule_source": "План: Recall@k при одинаковых внутренних условиях"
+        },
+        {
+          "issue_id": "8e2ce34010b332d3bae1",
+          "domain": "rag",
+          "publication_id": "D020",
+          "rule_id": "rag.recall_monotonicity",
+          "check_name": "rag.recall_monotonicity",
+          "severity": "info",
+          "status": "not_evaluable",
+          "message": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition",
+          "description": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition",
+          "record_ids": [
+            "C02-R6"
+          ],
+          "sources": [],
+          "details": {
+            "missing_context": [
+              "dataset_version",
+              "dataset_split",
+              "query_set_id",
+              "relevance_definition"
+            ],
+            "category": "matching",
+            "source_confirmation": "incomplete",
+            "unconfirmed_sources": {
+              "C02-R6": "unconfirmed"
+            }
+          },
+          "rule_source": "План: Recall@k при одинаковых внутренних условиях"
+        },
+        {
+          "issue_id": "9bfee7abe33deb303fbd",
+          "domain": "rag",
+          "publication_id": "D020",
+          "rule_id": "rag.recall_monotonicity",
+          "check_name": "rag.recall_monotonicity",
+          "severity": "info",
+          "status": "not_evaluable",
+          "message": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition",
+          "description": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition",
+          "record_ids": [
+            "C01-R3"
+          ],
+          "sources": [],
+          "details": {
+            "missing_context": [
+              "dataset_version",
+              "dataset_split",
+              "query_set_id",
+              "relevance_definition"
+            ],
+            "category": "matching",
+            "source_confirmation": "incomplete",
+            "unconfirmed_sources": {
+              "C01-R3": "unconfirmed"
+            }
+          },
+          "rule_source": "План: Recall@k при одинаковых внутренних условиях"
+        },
+        {
+          "issue_id": "a266183ebdd7302c3cf0",
+          "domain": "rag",
+          "publication_id": "D020",
+          "rule_id": "rag.recall_monotonicity",
+          "check_name": "rag.recall_monotonicity",
+          "severity": "info",
+          "status": "not_evaluable",
+          "message": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition",
+          "description": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition",
+          "record_ids": [
+            "C02-R3"
+          ],
+          "sources": [],
+          "details": {
+            "missing_context": [
+              "dataset_version",
+              "dataset_split",
+              "query_set_id",
+              "relevance_definition"
+            ],
+            "category": "matching",
+            "source_confirmation": "incomplete",
+            "unconfirmed_sources": {
+              "C02-R3": "unconfirmed"
+            }
+          },
+          "rule_source": "План: Recall@k при одинаковых внутренних условиях"
+        }
+      ]
+    }
+  ],
+  "per_rule": [
+    {
+      "domain": "rag",
+      "rule_id": "contradiction",
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "clean_cases": 3,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": 0.0
+    },
+    {
+      "domain": "rag",
+      "rule_id": "rag.chunk_overlap",
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "clean_cases": 2,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": 0.0
+    },
+    {
+      "domain": "rag",
+      "rule_id": "rag.k",
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "clean_cases": 5,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": 0.0
+    },
+    {
+      "domain": "rag",
+      "rule_id": "rag.recall_monotonicity",
+      "tp": 1,
+      "fp": 0,
+      "fn": 1,
+      "not_evaluable": 8,
+      "precision": 1.0,
+      "recall": 0.5,
+      "f1": 0.6666666666666666,
+      "clean_cases": 3,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": 0.0
+    },
+    {
+      "domain": "rag",
+      "rule_id": "rag.scale",
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "clean_cases": 5,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": 0.0
+    },
+    {
+      "domain": "solar",
+      "rule_id": "contradiction",
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "clean_cases": 4,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": 0.0
+    },
+    {
+      "domain": "solar",
+      "rule_id": "solar.champion_mean",
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "clean_cases": 4,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": 0.0
+    },
+    {
+      "domain": "solar",
+      "rule_id": "solar.pce_consistency",
+      "tp": 3,
+      "fp": 0,
+      "fn": 1,
+      "not_evaluable": 1,
+      "precision": 1.0,
+      "recall": 0.75,
+      "f1": 0.8571428571428571,
+      "clean_cases": 2,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": 0.0
+    },
+    {
+      "domain": "solar",
+      "rule_id": "solar.scale",
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "clean_cases": 4,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": 0.0
+    }
+  ],
+  "by_case_kind": {
+    "real_reviewed_clean": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 4,
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "clean_cases": 2,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": 0.0,
+      "per_rule": [
+        {
+          "domain": "rag",
+          "rule_id": "rag.k",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "clean_cases": 1,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": 0.0
+        },
+        {
+          "domain": "rag",
+          "rule_id": "rag.recall_monotonicity",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 4,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "clean_cases": 1,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": 0.0
+        },
+        {
+          "domain": "rag",
+          "rule_id": "rag.scale",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "clean_cases": 1,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": 0.0
+        },
+        {
+          "domain": "solar",
+          "rule_id": "solar.pce_consistency",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "clean_cases": 1,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": 0.0
+        }
+      ]
+    },
+    "real_reviewed_violation": {
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "clean_cases": 0,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": null,
+      "per_rule": [
+        {
+          "domain": "solar",
+          "rule_id": "solar.pce_consistency",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "clean_cases": 0,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": null
+        }
+      ]
+    },
+    "synthetic_ablation": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 1,
+      "not_evaluable": 1,
+      "precision": null,
+      "recall": 0.0,
+      "f1": 0.0,
+      "clean_cases": 0,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": null,
+      "per_rule": [
+        {
+          "domain": "solar",
+          "rule_id": "contradiction",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "clean_cases": 1,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": 0.0
+        },
+        {
+          "domain": "solar",
+          "rule_id": "solar.champion_mean",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "clean_cases": 1,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": 0.0
+        },
+        {
+          "domain": "solar",
+          "rule_id": "solar.pce_consistency",
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "not_evaluable": 1,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "clean_cases": 0,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": null
+        },
+        {
+          "domain": "solar",
+          "rule_id": "solar.scale",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "clean_cases": 1,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": 0.0
+        }
+      ]
+    },
+    "synthetic_clean": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "clean_cases": 7,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": 0.0,
+      "per_rule": [
+        {
+          "domain": "rag",
+          "rule_id": "contradiction",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "clean_cases": 1,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": 0.0
+        },
+        {
+          "domain": "rag",
+          "rule_id": "rag.chunk_overlap",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "clean_cases": 1,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": 0.0
+        },
+        {
+          "domain": "rag",
+          "rule_id": "rag.k",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "clean_cases": 2,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": 0.0
+        },
+        {
+          "domain": "rag",
+          "rule_id": "rag.recall_monotonicity",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "clean_cases": 1,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": 0.0
+        },
+        {
+          "domain": "rag",
+          "rule_id": "rag.scale",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "clean_cases": 2,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": 0.0
+        },
+        {
+          "domain": "solar",
+          "rule_id": "contradiction",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "clean_cases": 2,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": 0.0
+        },
+        {
+          "domain": "solar",
+          "rule_id": "solar.champion_mean",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "clean_cases": 2,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": 0.0
+        },
+        {
+          "domain": "solar",
+          "rule_id": "solar.pce_consistency",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "clean_cases": 1,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": 0.0
+        },
+        {
+          "domain": "solar",
+          "rule_id": "solar.scale",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "clean_cases": 2,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": 0.0
+        }
+      ]
+    },
+    "synthetic_injection": {
+      "tp": 8,
+      "fp": 0,
+      "fn": 0,
+      "not_evaluable": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "clean_cases": 0,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": null,
+      "per_rule": [
+        {
+          "domain": "rag",
+          "rule_id": "contradiction",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "clean_cases": 2,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": 0.0
+        },
+        {
+          "domain": "rag",
+          "rule_id": "rag.chunk_overlap",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "clean_cases": 1,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": 0.0
+        },
+        {
+          "domain": "rag",
+          "rule_id": "rag.k",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "clean_cases": 2,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": 0.0
+        },
+        {
+          "domain": "rag",
+          "rule_id": "rag.recall_monotonicity",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "clean_cases": 1,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": 0.0
+        },
+        {
+          "domain": "rag",
+          "rule_id": "rag.scale",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "clean_cases": 2,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": 0.0
+        },
+        {
+          "domain": "solar",
+          "rule_id": "contradiction",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "clean_cases": 1,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": 0.0
+        },
+        {
+          "domain": "solar",
+          "rule_id": "solar.champion_mean",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "clean_cases": 1,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": 0.0
+        },
+        {
+          "domain": "solar",
+          "rule_id": "solar.pce_consistency",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "clean_cases": 0,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": null
+        },
+        {
+          "domain": "solar",
+          "rule_id": "solar.scale",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "clean_cases": 1,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": 0.0
+        }
+      ]
+    },
+    "synthetic_injection_from_real": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 1,
+      "not_evaluable": 4,
+      "precision": 1.0,
+      "recall": 0.6666666666666666,
+      "f1": 0.8,
+      "clean_cases": 0,
+      "clean_cases_with_false_positives": 0,
+      "clean_case_false_positive_rate": null,
+      "per_rule": [
+        {
+          "domain": "rag",
+          "rule_id": "rag.recall_monotonicity",
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "not_evaluable": 4,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "clean_cases": 0,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": null
+        },
+        {
+          "domain": "rag",
+          "rule_id": "rag.scale",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "clean_cases": 0,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": null
+        },
+        {
+          "domain": "solar",
+          "rule_id": "solar.pce_consistency",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "not_evaluable": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "clean_cases": 0,
+          "clean_cases_with_false_positives": 0,
+          "clean_case_false_positive_rate": null
+        }
+      ]
+    }
+  }
+}

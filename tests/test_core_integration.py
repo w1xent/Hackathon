@@ -265,16 +265,20 @@ def test_model_marks_wrong_block_and_figure_without_confirming_values(tmp_path, 
     assert "21.1" in rows["fallback"]["source_fragment"]
 
 
-@pytest.mark.parametrize("pce", ["15", "18"])
-def test_solar_validation_uses_extracted_measurement_power(tmp_path, monkeypatch, pce):
+@pytest.mark.parametrize("pce,missing_input", [("15", None), ("18", None), ("18", "FF"), ("18", "intensity_unit")])
+def test_solar_validation_uses_extracted_measurement_power(tmp_path, monkeypatch, pce, missing_input):
     raw = document()
     metrics = [("Voc", "1000 ± 20", "mV"), ("Jsc", "20", "mA/cm2"),
                ("FF", "75", "%"), ("PCE", pce, "%")]
     fixture = answers()
     fixture["measurements"]["Measurement"][0].update(light_intensity=1000, intensity_unit="W/m2")
+    if missing_input == "intensity_unit":
+        fixture["measurements"]["Measurement"][0]["intensity_unit"] = None
     raw["blocks"][3]["text_pdf"] += " Irradiance was 1000 W/m2."
     results = []
     for metric, value, unit in metrics:
+        if metric == missing_input:
+            unit = None
         block_id = f"p3_{metric}"
         raw["blocks"].append(dict(block_id=block_id, kind="text", page=3, text=f"{metric} = {value} {unit}"))
         results.append(dict(result_id=metric, metric_name=metric, raw_value=value, raw_unit=unit,
@@ -283,18 +287,26 @@ def test_solar_validation_uses_extracted_measurement_power(tmp_path, monkeypatch
     fixture["results"]["Result"] = results
     pdf_path = tmp_path / "DUMMY.pdf"
     _stage_fixture_pdf(raw, pdf_path, monkeypatch)
-    stages = adapter.build("solar", tmp_path, cache_dir=tmp_path / "cache", client=mock_client(fixture, []))
-
-    with Store(tmp_path / "results.sqlite") as store:
-        outcome = process_article(Article("solar", pdf_path), stages, store)
-        assert outcome.status == "ok", outcome
+    from core import llm
+    monkeypatch.setattr(llm, "create_client", lambda _: mock_client(fixture, []))
+    db = tmp_path / "results.sqlite"
+    assert main(["run", "solar", str(tmp_path), "--provider", "kie", "--db", str(db),
+                 "--cache-dir", str(tmp_path / "cache")]) == 0
+    with Store(db) as store:
         card = store.get_card("solar", "DUMMY", "Voc")
+        assert card["fields"]["illumination_normalization"]["normalized"]["value"] == (None if missing_input == "intensity_unit" else 100)
+        assert card["fields"]["illumination_normalization"]["raw"] == {"value": 1000, "unit": None if missing_input == "intensity_unit" else "W/m2"}
+        assert card["fields"]["validation_context"]["measurement_id"] == "MS1"
         assert card["fields"]["raw_value"] == "1000"
         assert card["fields"]["normalized_value"] == 1
         assert card["fields"]["spread_value"] == 20
         assert card["fields"]["normalized_spread"] == pytest.approx(0.020)
         issues = store.list_issues("solar", "DUMMY", check_name="solar.pce_consistency")
-        if pce == "15":
+        if missing_input:
+            issue, = issues
+            assert issue["status"] == "not_evaluable"
+            assert issue["details"]["reason"] == ("incompatible_units" if missing_input == "FF" else "missing_value")
+        elif pce == "15":
             assert not issues
         else:
             issue, = issues
@@ -304,9 +316,10 @@ def test_solar_validation_uses_extracted_measurement_power(tmp_path, monkeypatch
             assert any("PCE = 18" in (source["fragment"] or "") for source in issue["sources"])
 
 
+@pytest.mark.parametrize("chunk_unit,tokenizer", [("words", None), ("tokens", "explicit-tokenizer-v1")])
 @pytest.mark.parametrize(("overlap", "query_sets"), [(32, None), (256, ("Questions v1", "Questions v1")),
                                                      (32, ("Questions v1", "Questions v2"))])
-def test_rag_validation_uses_extracted_configuration_and_protocol(tmp_path, monkeypatch, overlap, query_sets):
+def test_rag_validation_uses_extracted_configuration_and_protocol(tmp_path, monkeypatch, overlap, query_sets, chunk_unit, tokenizer):
     from core.models import load_schema
     from eval.score_extraction import read_gold
 
@@ -314,7 +327,7 @@ def test_rag_validation_uses_extracted_configuration_and_protocol(tmp_path, monk
                blocks=[dict(block_id="p1_x1", kind="text", page=1, section="Evaluation", text=(
                    "We evaluate retrieval-augmented generation on a benchmark dataset. "
                    "The system uses an embedding retriever. "
-                   f"Chunks use 256 words with an overlap of {overlap} words.")),
+                   f"Chunks use 256 {chunk_unit} with an overlap of {overlap} {chunk_unit}. Tokenizer: {tokenizer}.")),
                    dict(block_id="p1_x2", kind="text", page=1, section="Evaluation", text="Recall@5 is 75%.")])
     fixture = {
         "publication_datasets_tasks": {
@@ -323,7 +336,7 @@ def test_rag_validation_uses_extracted_configuration_and_protocol(tmp_path, monk
             "Task": [dict(task_id="T1", provenance=proof("p1_x1"))],
         },
         "configurations": {"Configuration": [dict(config_id="C1", chunk_size=256, chunk_overlap=overlap,
-                                                  chunk_unit="words", provenance=proof("p1_x1"))]},
+                                                  chunk_unit=chunk_unit, tokenizer=tokenizer, provenance=proof("p1_x1"))]},
         "experiments": {"Experiment": [dict(experiment_id="E1", evaluation_protocol="fixed test split",
                                             provenance=proof("p1_x1"))]},
         "results": {"Result": [dict(result_id="R1", experiment_id="E1", config_id="C1", dataset_id="DS1",
@@ -342,13 +355,18 @@ def test_rag_validation_uses_extracted_configuration_and_protocol(tmp_path, monk
         )
     pdf_path = tmp_path / "DUMMY.pdf"
     _stage_fixture_pdf(raw, pdf_path, monkeypatch)
-    stages = adapter.build("rag", tmp_path, cache_dir=tmp_path / "cache", client=mock_client(fixture, []))
+    from core import llm
+    monkeypatch.setattr(llm, "create_client", lambda _: mock_client(fixture, []))
     db = tmp_path / "results.sqlite"
+    assert main(["run", "rag", str(tmp_path), "--provider", "kie", "--db", str(db),
+                 "--cache-dir", str(tmp_path / "cache")]) == 0
     with Store(db) as store:
-        outcome = process_article(Article("rag", pdf_path), stages, store)
-        assert outcome.status == "ok", outcome
         card = store.get_card("rag", "DUMMY", "R1")
         assert card["fields"]["normalized_value"] == 0.75
+        assert card["fields"]["metric_value"] == 0.75
+        assert card["fields"]["metric_unit"] == "dimensionless"
+        assert card["fields"]["raw_value"] == "75" and card["fields"]["raw_unit"] == "%"
+        assert card["fields"]["validation_context"]["tokenizer"] == tokenizer
         assert card["sources"][0]["status"] == "verified"
         recall = store.list_issues("rag", "DUMMY", check_name="rag.recall_monotonicity")
         if query_sets is None:
@@ -375,6 +393,7 @@ def test_rag_validation_uses_extracted_configuration_and_protocol(tmp_path, monk
     assert _csv(out / "configurations.csv")[0]["chunk_overlap"] == str(overlap)
     result, *_ = read_gold(out, load_schema("rag"), {"DUMMY"})["Result"]
     assert {"query_set_id", "relevance_definition"}.isdisjoint(result)
+    assert float(result["metric_value"]) == 0.75 and result["metric_unit"] == "dimensionless"
     if overlap == 256:
         issue, = [row for row in _csv(out / "issues.csv") if row["check_name"] == "rag.chunk_overlap"]
         assert "C1" in issue["description"]

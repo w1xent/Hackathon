@@ -158,7 +158,7 @@ checks:
     severity: warning
     source: 'План: champion ≥ mean для одного прибора/партии при одинаковых условиях'
 comparison:
-  required: [material_class, device_type, spectrum, light_intensity, active_area, area_unit, area_definition, statistic, scan_direction, certified, measurement_type]
+  required: [material_class, device_type, spectrum, light_intensity, intensity_unit, active_area, area_unit, area_definition, statistic, scan_direction, certified, measurement_type]
   optional_match: [temperature, measurement_method, architecture, stability_protocol]
   contradiction_context: [device_id, measurement_id, scan_direction, statistic]
   # Без measurement_id/scan_direction запись сравнивается, только если у прибора для этой

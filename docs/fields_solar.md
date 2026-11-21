@@ -36,6 +36,6 @@
 - `solar.pce_consistency`: поля Voc, Jsc, FF, Pin, PCE; контекст scan_direction, statistic. Источник: ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн..
 - `solar.champion_mean`: поля PCE; контекст одна запись. Источник: План: champion ≥ mean для одного прибора/партии при одинаковых условиях.
 
-Для сопоставления обязательны: material_class, device_type, spectrum, light_intensity, active_area, area_unit, area_definition, statistic, scan_direction, certified, measurement_type.
+Для сопоставления обязательны: material_class, device_type, spectrum, light_intensity, intensity_unit, active_area, area_unit, area_definition, statistic, scan_direction, certified, measurement_type.
 
 Идентификаторы сущностей разрешает вызывающий код; неизвестные значения остаются null. Составной ключ записи: (domain, publication_id, record_id).

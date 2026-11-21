@@ -1,0 +1,2228 @@
+[
+  {
+    "name": "clean-solar",
+    "domain": "solar",
+    "records": [
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "Voc",
+        "metric": "Voc",
+        "raw": {
+          "value": 1,
+          "unit": "V"
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "champion",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "Jsc",
+        "metric": "Jsc",
+        "raw": {
+          "value": 20,
+          "unit": "mA/cm^2"
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "champion",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "FF",
+        "metric": "FF",
+        "raw": {
+          "value": 75,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "champion",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "Pin",
+        "metric": "Pin",
+        "raw": {
+          "value": 100,
+          "unit": "mW/cm^2"
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "champion",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "PCE",
+        "metric": "PCE",
+        "raw": {
+          "value": 15,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "champion",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "mean-Voc",
+        "metric": "Voc",
+        "raw": {
+          "value": 1,
+          "unit": "V"
+        },
+        "context": {
+          "device_id": "batch-average",
+          "measurement_id": "mean-measurement",
+          "scan_direction": "reverse",
+          "statistic": "mean",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "mean-Jsc",
+        "metric": "Jsc",
+        "raw": {
+          "value": 20,
+          "unit": "mA/cm^2"
+        },
+        "context": {
+          "device_id": "batch-average",
+          "measurement_id": "mean-measurement",
+          "scan_direction": "reverse",
+          "statistic": "mean",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "mean-FF",
+        "metric": "FF",
+        "raw": {
+          "value": 70,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "batch-average",
+          "measurement_id": "mean-measurement",
+          "scan_direction": "reverse",
+          "statistic": "mean",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "mean-Pin",
+        "metric": "Pin",
+        "raw": {
+          "value": 100,
+          "unit": "mW/cm^2"
+        },
+        "context": {
+          "device_id": "batch-average",
+          "measurement_id": "mean-measurement",
+          "scan_direction": "reverse",
+          "statistic": "mean",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "mean",
+        "metric": "PCE",
+        "raw": {
+          "value": 14,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "batch-average",
+          "measurement_id": "mean-measurement",
+          "scan_direction": "reverse",
+          "statistic": "mean",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      }
+    ],
+    "expected": [],
+    "case_kind": "synthetic_clean",
+    "scored_rules": [
+      "solar.pce_consistency",
+      "solar.champion_mean",
+      "contradiction",
+      "solar.scale"
+    ]
+  },
+  {
+    "name": "changed-Jsc",
+    "domain": "solar",
+    "records": [
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "Voc",
+        "metric": "Voc",
+        "raw": {
+          "value": 1,
+          "unit": "V"
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "champion",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "Jsc",
+        "metric": "Jsc",
+        "raw": {
+          "value": 30,
+          "unit": "mA/cm^2"
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "champion",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "FF",
+        "metric": "FF",
+        "raw": {
+          "value": 75,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "champion",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "Pin",
+        "metric": "Pin",
+        "raw": {
+          "value": 100,
+          "unit": "mW/cm^2"
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "champion",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "PCE",
+        "metric": "PCE",
+        "raw": {
+          "value": 15,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "champion",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "mean-Voc",
+        "metric": "Voc",
+        "raw": {
+          "value": 1,
+          "unit": "V"
+        },
+        "context": {
+          "device_id": "batch-average",
+          "measurement_id": "mean-measurement",
+          "scan_direction": "reverse",
+          "statistic": "mean",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "mean-Jsc",
+        "metric": "Jsc",
+        "raw": {
+          "value": 20,
+          "unit": "mA/cm^2"
+        },
+        "context": {
+          "device_id": "batch-average",
+          "measurement_id": "mean-measurement",
+          "scan_direction": "reverse",
+          "statistic": "mean",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "mean-FF",
+        "metric": "FF",
+        "raw": {
+          "value": 70,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "batch-average",
+          "measurement_id": "mean-measurement",
+          "scan_direction": "reverse",
+          "statistic": "mean",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "mean-Pin",
+        "metric": "Pin",
+        "raw": {
+          "value": 100,
+          "unit": "mW/cm^2"
+        },
+        "context": {
+          "device_id": "batch-average",
+          "measurement_id": "mean-measurement",
+          "scan_direction": "reverse",
+          "statistic": "mean",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "mean",
+        "metric": "PCE",
+        "raw": {
+          "value": 14,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "batch-average",
+          "measurement_id": "mean-measurement",
+          "scan_direction": "reverse",
+          "statistic": "mean",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      }
+    ],
+    "expected": [
+      {
+        "rule_id": "solar.pce_consistency",
+        "publication_id": "SYNTH-SOLAR",
+        "record_ids": [
+          "Voc",
+          "Jsc",
+          "FF",
+          "Pin",
+          "PCE"
+        ]
+      }
+    ],
+    "case_kind": "synthetic_injection",
+    "scored_rules": [
+      "solar.pce_consistency",
+      "solar.champion_mean",
+      "contradiction",
+      "solar.scale"
+    ]
+  },
+  {
+    "name": "clean-rag",
+    "domain": "rag",
+    "records": [
+      {
+        "publication_id": "SYNTH-RAG",
+        "record_id": "Recall@5",
+        "metric": "Recall@5",
+        "raw": {
+          "value": 0.5,
+          "unit": "fraction"
+        },
+        "context": {
+          "task_id": "task-1",
+          "dataset_id": "dataset-1",
+          "dataset_version": "1",
+          "dataset_split": "test",
+          "protocol_id": "protocol-1",
+          "metric_variant": "document_recall",
+          "metric_direction": "higher",
+          "configuration_id": "configuration-1",
+          "experiment_id": "experiment-1",
+          "query_set_id": "queries-1",
+          "relevance_definition": "binary",
+          "tokenizer": "tokenizer-v1"
+        }
+      },
+      {
+        "publication_id": "SYNTH-RAG",
+        "record_id": "Recall@10",
+        "metric": "Recall@10",
+        "raw": {
+          "value": 0.7,
+          "unit": "fraction"
+        },
+        "context": {
+          "task_id": "task-1",
+          "dataset_id": "dataset-1",
+          "dataset_version": "1",
+          "dataset_split": "test",
+          "protocol_id": "protocol-1",
+          "metric_variant": "document_recall",
+          "metric_direction": "higher",
+          "configuration_id": "configuration-1",
+          "experiment_id": "experiment-1",
+          "query_set_id": "queries-1",
+          "relevance_definition": "binary",
+          "tokenizer": "tokenizer-v1"
+        }
+      },
+      {
+        "publication_id": "SYNTH-RAG",
+        "record_id": "chunk_size",
+        "metric": "chunk_size",
+        "raw": {
+          "value": 256,
+          "unit": "token"
+        },
+        "context": {
+          "task_id": "task-1",
+          "dataset_id": "dataset-1",
+          "dataset_version": "1",
+          "dataset_split": "test",
+          "protocol_id": "protocol-1",
+          "metric_variant": "document_recall",
+          "metric_direction": "higher",
+          "configuration_id": "configuration-1",
+          "experiment_id": "experiment-1",
+          "query_set_id": "queries-1",
+          "relevance_definition": "binary",
+          "tokenizer": "tokenizer-v1"
+        }
+      },
+      {
+        "publication_id": "SYNTH-RAG",
+        "record_id": "chunk_overlap",
+        "metric": "chunk_overlap",
+        "raw": {
+          "value": 32,
+          "unit": "token"
+        },
+        "context": {
+          "task_id": "task-1",
+          "dataset_id": "dataset-1",
+          "dataset_version": "1",
+          "dataset_split": "test",
+          "protocol_id": "protocol-1",
+          "metric_variant": "document_recall",
+          "metric_direction": "higher",
+          "configuration_id": "configuration-1",
+          "experiment_id": "experiment-1",
+          "query_set_id": "queries-1",
+          "relevance_definition": "binary",
+          "tokenizer": "tokenizer-v1"
+        }
+      }
+    ],
+    "expected": [],
+    "case_kind": "synthetic_clean",
+    "scored_rules": [
+      "rag.recall_monotonicity",
+      "rag.chunk_overlap",
+      "rag.k",
+      "rag.scale",
+      "contradiction"
+    ]
+  },
+  {
+    "name": "decreasing-recall",
+    "domain": "rag",
+    "records": [
+      {
+        "publication_id": "SYNTH-RAG",
+        "record_id": "Recall@5",
+        "metric": "Recall@5",
+        "raw": {
+          "value": 0.8,
+          "unit": "fraction"
+        },
+        "context": {
+          "task_id": "task-1",
+          "dataset_id": "dataset-1",
+          "dataset_version": "1",
+          "dataset_split": "test",
+          "protocol_id": "protocol-1",
+          "metric_variant": "document_recall",
+          "metric_direction": "higher",
+          "configuration_id": "configuration-1",
+          "experiment_id": "experiment-1",
+          "query_set_id": "queries-1",
+          "relevance_definition": "binary",
+          "tokenizer": "tokenizer-v1"
+        }
+      },
+      {
+        "publication_id": "SYNTH-RAG",
+        "record_id": "Recall@10",
+        "metric": "Recall@10",
+        "raw": {
+          "value": 0.7,
+          "unit": "fraction"
+        },
+        "context": {
+          "task_id": "task-1",
+          "dataset_id": "dataset-1",
+          "dataset_version": "1",
+          "dataset_split": "test",
+          "protocol_id": "protocol-1",
+          "metric_variant": "document_recall",
+          "metric_direction": "higher",
+          "configuration_id": "configuration-1",
+          "experiment_id": "experiment-1",
+          "query_set_id": "queries-1",
+          "relevance_definition": "binary",
+          "tokenizer": "tokenizer-v1"
+        }
+      },
+      {
+        "publication_id": "SYNTH-RAG",
+        "record_id": "chunk_size",
+        "metric": "chunk_size",
+        "raw": {
+          "value": 256,
+          "unit": "token"
+        },
+        "context": {
+          "task_id": "task-1",
+          "dataset_id": "dataset-1",
+          "dataset_version": "1",
+          "dataset_split": "test",
+          "protocol_id": "protocol-1",
+          "metric_variant": "document_recall",
+          "metric_direction": "higher",
+          "configuration_id": "configuration-1",
+          "experiment_id": "experiment-1",
+          "query_set_id": "queries-1",
+          "relevance_definition": "binary",
+          "tokenizer": "tokenizer-v1"
+        }
+      },
+      {
+        "publication_id": "SYNTH-RAG",
+        "record_id": "chunk_overlap",
+        "metric": "chunk_overlap",
+        "raw": {
+          "value": 32,
+          "unit": "token"
+        },
+        "context": {
+          "task_id": "task-1",
+          "dataset_id": "dataset-1",
+          "dataset_version": "1",
+          "dataset_split": "test",
+          "protocol_id": "protocol-1",
+          "metric_variant": "document_recall",
+          "metric_direction": "higher",
+          "configuration_id": "configuration-1",
+          "experiment_id": "experiment-1",
+          "query_set_id": "queries-1",
+          "relevance_definition": "binary",
+          "tokenizer": "tokenizer-v1"
+        }
+      }
+    ],
+    "expected": [
+      {
+        "rule_id": "rag.recall_monotonicity",
+        "publication_id": "SYNTH-RAG",
+        "record_ids": [
+          "Recall@5",
+          "Recall@10"
+        ]
+      }
+    ],
+    "case_kind": "synthetic_injection",
+    "scored_rules": [
+      "rag.recall_monotonicity",
+      "rag.chunk_overlap",
+      "rag.k",
+      "rag.scale",
+      "contradiction"
+    ]
+  },
+  {
+    "name": "overlapping-chunks",
+    "domain": "rag",
+    "records": [
+      {
+        "publication_id": "SYNTH-RAG",
+        "record_id": "Recall@5",
+        "metric": "Recall@5",
+        "raw": {
+          "value": 0.5,
+          "unit": "fraction"
+        },
+        "context": {
+          "task_id": "task-1",
+          "dataset_id": "dataset-1",
+          "dataset_version": "1",
+          "dataset_split": "test",
+          "protocol_id": "protocol-1",
+          "metric_variant": "document_recall",
+          "metric_direction": "higher",
+          "configuration_id": "configuration-1",
+          "experiment_id": "experiment-1",
+          "query_set_id": "queries-1",
+          "relevance_definition": "binary",
+          "tokenizer": "tokenizer-v1"
+        }
+      },
+      {
+        "publication_id": "SYNTH-RAG",
+        "record_id": "Recall@10",
+        "metric": "Recall@10",
+        "raw": {
+          "value": 0.7,
+          "unit": "fraction"
+        },
+        "context": {
+          "task_id": "task-1",
+          "dataset_id": "dataset-1",
+          "dataset_version": "1",
+          "dataset_split": "test",
+          "protocol_id": "protocol-1",
+          "metric_variant": "document_recall",
+          "metric_direction": "higher",
+          "configuration_id": "configuration-1",
+          "experiment_id": "experiment-1",
+          "query_set_id": "queries-1",
+          "relevance_definition": "binary",
+          "tokenizer": "tokenizer-v1"
+        }
+      },
+      {
+        "publication_id": "SYNTH-RAG",
+        "record_id": "chunk_size",
+        "metric": "chunk_size",
+        "raw": {
+          "value": 256,
+          "unit": "token"
+        },
+        "context": {
+          "task_id": "task-1",
+          "dataset_id": "dataset-1",
+          "dataset_version": "1",
+          "dataset_split": "test",
+          "protocol_id": "protocol-1",
+          "metric_variant": "document_recall",
+          "metric_direction": "higher",
+          "configuration_id": "configuration-1",
+          "experiment_id": "experiment-1",
+          "query_set_id": "queries-1",
+          "relevance_definition": "binary",
+          "tokenizer": "tokenizer-v1"
+        }
+      },
+      {
+        "publication_id": "SYNTH-RAG",
+        "record_id": "chunk_overlap",
+        "metric": "chunk_overlap",
+        "raw": {
+          "value": 256,
+          "unit": "token"
+        },
+        "context": {
+          "task_id": "task-1",
+          "dataset_id": "dataset-1",
+          "dataset_version": "1",
+          "dataset_split": "test",
+          "protocol_id": "protocol-1",
+          "metric_variant": "document_recall",
+          "metric_direction": "higher",
+          "configuration_id": "configuration-1",
+          "experiment_id": "experiment-1",
+          "query_set_id": "queries-1",
+          "relevance_definition": "binary",
+          "tokenizer": "tokenizer-v1"
+        }
+      }
+    ],
+    "expected": [
+      {
+        "rule_id": "rag.chunk_overlap",
+        "publication_id": "SYNTH-RAG",
+        "record_ids": [
+          "chunk_size",
+          "chunk_overlap"
+        ]
+      }
+    ],
+    "case_kind": "synthetic_injection",
+    "scored_rules": [
+      "rag.recall_monotonicity",
+      "rag.chunk_overlap",
+      "rag.k",
+      "rag.scale",
+      "contradiction"
+    ]
+  },
+  {
+    "name": "champion-mean-clean",
+    "domain": "solar",
+    "records": [
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "PCE",
+        "metric": "PCE",
+        "raw": {
+          "value": 15,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "champion",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "mean",
+        "metric": "PCE",
+        "raw": {
+          "value": 14,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "mean",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      }
+    ],
+    "scored_rules": [
+      "solar.champion_mean"
+    ],
+    "expected": [],
+    "case_kind": "synthetic_clean"
+  },
+  {
+    "name": "champion-mean-injected",
+    "domain": "solar",
+    "records": [
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "PCE",
+        "metric": "PCE",
+        "raw": {
+          "value": 15,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "champion",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "mean",
+        "metric": "PCE",
+        "raw": {
+          "value": 16,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "mean",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      }
+    ],
+    "scored_rules": [
+      "solar.champion_mean"
+    ],
+    "expected": [
+      {
+        "rule_id": "solar.champion_mean",
+        "publication_id": "SYNTH-SOLAR",
+        "record_ids": [
+          "PCE",
+          "mean"
+        ]
+      }
+    ],
+    "case_kind": "synthetic_injection"
+  },
+  {
+    "name": "same-context-repeat-clean",
+    "domain": "solar",
+    "records": [
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "PCE",
+        "metric": "PCE",
+        "raw": {
+          "value": 15,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "champion",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "repeat",
+        "metric": "PCE",
+        "raw": {
+          "value": 15,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "champion",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      }
+    ],
+    "scored_rules": [
+      "contradiction"
+    ],
+    "expected": [],
+    "case_kind": "synthetic_clean"
+  },
+  {
+    "name": "same-context-repeat-injected",
+    "domain": "solar",
+    "records": [
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "PCE",
+        "metric": "PCE",
+        "raw": {
+          "value": 15,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "champion",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "repeat",
+        "metric": "PCE",
+        "raw": {
+          "value": 16,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "champion",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      }
+    ],
+    "scored_rules": [
+      "contradiction"
+    ],
+    "expected": [
+      {
+        "rule_id": "contradiction",
+        "publication_id": "SYNTH-SOLAR",
+        "record_ids": [
+          "PCE",
+          "repeat"
+        ]
+      }
+    ],
+    "case_kind": "synthetic_injection"
+  },
+  {
+    "name": "solar-scale-clean",
+    "domain": "solar",
+    "records": [
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "PCE",
+        "metric": "PCE",
+        "raw": {
+          "value": 15,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "champion",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      }
+    ],
+    "scored_rules": [
+      "solar.scale"
+    ],
+    "expected": [],
+    "case_kind": "synthetic_clean"
+  },
+  {
+    "name": "solar-scale-injected",
+    "domain": "solar",
+    "records": [
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "PCE",
+        "metric": "PCE",
+        "raw": {
+          "value": 101,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "champion",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      }
+    ],
+    "scored_rules": [
+      "solar.scale"
+    ],
+    "expected": [
+      {
+        "rule_id": "solar.scale",
+        "publication_id": "SYNTH-SOLAR",
+        "record_ids": [
+          "PCE"
+        ]
+      }
+    ],
+    "case_kind": "synthetic_injection"
+  },
+  {
+    "name": "rag-scale-clean",
+    "domain": "rag",
+    "records": [
+      {
+        "publication_id": "SYNTH-RAG",
+        "record_id": "Recall@5",
+        "metric": "Recall@5",
+        "raw": {
+          "value": 0.5,
+          "unit": "fraction"
+        },
+        "context": {
+          "task_id": "task-1",
+          "dataset_id": "dataset-1",
+          "dataset_version": "1",
+          "dataset_split": "test",
+          "protocol_id": "protocol-1",
+          "metric_variant": "document_recall",
+          "metric_direction": "higher",
+          "configuration_id": "configuration-1",
+          "experiment_id": "experiment-1",
+          "query_set_id": "queries-1",
+          "relevance_definition": "binary",
+          "tokenizer": "tokenizer-v1"
+        }
+      }
+    ],
+    "scored_rules": [
+      "rag.scale"
+    ],
+    "expected": [],
+    "case_kind": "synthetic_clean"
+  },
+  {
+    "name": "rag-scale-injected",
+    "domain": "rag",
+    "records": [
+      {
+        "publication_id": "SYNTH-RAG",
+        "record_id": "Recall@5",
+        "metric": "Recall@5",
+        "raw": {
+          "value": 1.2,
+          "unit": "fraction"
+        },
+        "context": {
+          "task_id": "task-1",
+          "dataset_id": "dataset-1",
+          "dataset_version": "1",
+          "dataset_split": "test",
+          "protocol_id": "protocol-1",
+          "metric_variant": "document_recall",
+          "metric_direction": "higher",
+          "configuration_id": "configuration-1",
+          "experiment_id": "experiment-1",
+          "query_set_id": "queries-1",
+          "relevance_definition": "binary",
+          "tokenizer": "tokenizer-v1"
+        }
+      }
+    ],
+    "scored_rules": [
+      "rag.scale"
+    ],
+    "expected": [
+      {
+        "rule_id": "rag.scale",
+        "publication_id": "SYNTH-RAG",
+        "record_ids": [
+          "Recall@5"
+        ]
+      }
+    ],
+    "case_kind": "synthetic_injection"
+  },
+  {
+    "name": "rag-k-clean",
+    "domain": "rag",
+    "records": [
+      {
+        "publication_id": "SYNTH-RAG",
+        "record_id": "Recall@5",
+        "metric": "Recall@5",
+        "raw": {
+          "value": 0.5,
+          "unit": "fraction"
+        },
+        "context": {
+          "task_id": "task-1",
+          "dataset_id": "dataset-1",
+          "dataset_version": "1",
+          "dataset_split": "test",
+          "protocol_id": "protocol-1",
+          "metric_variant": "document_recall",
+          "metric_direction": "higher",
+          "configuration_id": "configuration-1",
+          "experiment_id": "experiment-1",
+          "query_set_id": "queries-1",
+          "relevance_definition": "binary",
+          "tokenizer": "tokenizer-v1"
+        }
+      }
+    ],
+    "scored_rules": [
+      "rag.k"
+    ],
+    "expected": [],
+    "case_kind": "synthetic_clean"
+  },
+  {
+    "name": "rag-k-injected",
+    "domain": "rag",
+    "records": [
+      {
+        "publication_id": "SYNTH-RAG",
+        "record_id": "Recall@5",
+        "metric": "Recall@5",
+        "raw": {
+          "value": 0.5,
+          "unit": "fraction"
+        },
+        "context": {
+          "task_id": "task-1",
+          "dataset_id": "dataset-1",
+          "dataset_version": "1",
+          "dataset_split": "test",
+          "protocol_id": "protocol-1",
+          "metric_variant": "document_recall",
+          "metric_direction": "higher",
+          "configuration_id": "configuration-1",
+          "experiment_id": "experiment-1",
+          "query_set_id": "queries-1",
+          "relevance_definition": "binary",
+          "tokenizer": "tokenizer-v1",
+          "k": 0
+        }
+      }
+    ],
+    "scored_rules": [
+      "rag.k"
+    ],
+    "expected": [
+      {
+        "rule_id": "rag.k",
+        "publication_id": "SYNTH-RAG",
+        "record_ids": [
+          "Recall@5"
+        ]
+      }
+    ],
+    "case_kind": "synthetic_injection"
+  },
+  {
+    "name": "pce-known-error-hidden-by-missing-FF-scale",
+    "domain": "solar",
+    "records": [
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "Voc",
+        "metric": "Voc",
+        "raw": {
+          "value": 1,
+          "unit": "V"
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "champion",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "Jsc",
+        "metric": "Jsc",
+        "raw": {
+          "value": 30,
+          "unit": "mA/cm^2"
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "champion",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "FF",
+        "metric": "FF",
+        "raw": {
+          "value": 75,
+          "unit": null
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "champion",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "Pin",
+        "metric": "Pin",
+        "raw": {
+          "value": 100,
+          "unit": "mW/cm^2"
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "champion",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "PCE",
+        "metric": "PCE",
+        "raw": {
+          "value": 15,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "device-1",
+          "measurement_id": "measurement-1",
+          "scan_direction": "reverse",
+          "statistic": "champion",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "mean-Voc",
+        "metric": "Voc",
+        "raw": {
+          "value": 1,
+          "unit": "V"
+        },
+        "context": {
+          "device_id": "batch-average",
+          "measurement_id": "mean-measurement",
+          "scan_direction": "reverse",
+          "statistic": "mean",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "mean-Jsc",
+        "metric": "Jsc",
+        "raw": {
+          "value": 20,
+          "unit": "mA/cm^2"
+        },
+        "context": {
+          "device_id": "batch-average",
+          "measurement_id": "mean-measurement",
+          "scan_direction": "reverse",
+          "statistic": "mean",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "mean-FF",
+        "metric": "FF",
+        "raw": {
+          "value": 70,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "batch-average",
+          "measurement_id": "mean-measurement",
+          "scan_direction": "reverse",
+          "statistic": "mean",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "mean-Pin",
+        "metric": "Pin",
+        "raw": {
+          "value": 100,
+          "unit": "mW/cm^2"
+        },
+        "context": {
+          "device_id": "batch-average",
+          "measurement_id": "mean-measurement",
+          "scan_direction": "reverse",
+          "statistic": "mean",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      },
+      {
+        "publication_id": "SYNTH-SOLAR",
+        "record_id": "mean",
+        "metric": "PCE",
+        "raw": {
+          "value": 14,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "batch-average",
+          "measurement_id": "mean-measurement",
+          "scan_direction": "reverse",
+          "statistic": "mean",
+          "batch_id": "batch-1",
+          "spectrum": "AM1.5G",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm^2",
+          "certified": false,
+          "measurement_type": "JV"
+        }
+      }
+    ],
+    "expected": [
+      {
+        "rule_id": "solar.pce_consistency",
+        "publication_id": "SYNTH-SOLAR",
+        "record_ids": [
+          "Voc",
+          "Jsc",
+          "FF",
+          "Pin",
+          "PCE"
+        ]
+      }
+    ],
+    "case_kind": "synthetic_ablation",
+    "scored_rules": [
+      "solar.pce_consistency",
+      "solar.champion_mean",
+      "contradiction",
+      "solar.scale"
+    ],
+    "review": {
+      "method": "synthetic ablation",
+      "note": "The Jsc error remains, but its FF scale evidence is removed; expect FN with not_evaluable reason, not a pass."
+    }
+  },
+  {
+    "name": "D001-reviewed-solar.pce_consistency",
+    "domain": "solar",
+    "records": [
+      {
+        "publication_id": "D001",
+        "record_id": "D001-review-Voc",
+        "metric": "Voc",
+        "raw": {
+          "value": 1197,
+          "unit": "mV"
+        },
+        "context": {
+          "device_id": "D001-pristine-text",
+          "measurement_id": "D001-reverse-JV",
+          "scan_direction": "reverse",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm2"
+        },
+        "source": {
+          "source_page": 3,
+          "source_fragment": "Voc: 1197 mV",
+          "grounding_status": "needs_review"
+        }
+      },
+      {
+        "publication_id": "D001",
+        "record_id": "D001-review-Jsc",
+        "metric": "Jsc",
+        "raw": {
+          "value": 15.28,
+          "unit": "mA/cm2"
+        },
+        "context": {
+          "device_id": "D001-pristine-text",
+          "measurement_id": "D001-reverse-JV",
+          "scan_direction": "reverse",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm2"
+        },
+        "source": {
+          "source_page": 3,
+          "source_fragment": "Jsc: 15.28 mA/cm2",
+          "grounding_status": "needs_review"
+        }
+      },
+      {
+        "publication_id": "D001",
+        "record_id": "D001-review-FF",
+        "metric": "FF",
+        "raw": {
+          "value": 0.71,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "D001-pristine-text",
+          "measurement_id": "D001-reverse-JV",
+          "scan_direction": "reverse",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm2"
+        },
+        "source": {
+          "source_page": 3,
+          "source_fragment": "FF: 0.71 %",
+          "grounding_status": "needs_review"
+        }
+      },
+      {
+        "publication_id": "D001",
+        "record_id": "D001-review-PCE",
+        "metric": "PCE",
+        "raw": {
+          "value": 12.89,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "D001-pristine-text",
+          "measurement_id": "D001-reverse-JV",
+          "scan_direction": "reverse",
+          "light_intensity": 100,
+          "intensity_unit": "mW/cm2"
+        },
+        "source": {
+          "source_page": 3,
+          "source_fragment": "PCE: 12.89 %",
+          "grounding_status": "needs_review"
+        }
+      }
+    ],
+    "scored_rules": [
+      "solar.pce_consistency"
+    ],
+    "expected": [
+      {
+        "rule_id": "solar.pce_consistency",
+        "publication_id": "D001",
+        "record_ids": [
+          "D001-review-Voc",
+          "D001-review-Jsc",
+          "D001-review-FF",
+          "D001-review-PCE"
+        ]
+      }
+    ],
+    "case_kind": "real_reviewed_violation",
+    "review": {
+      "method": "manual PDF inspection (text and rendered page)",
+      "pdf": "D001.pdf",
+      "pages": [
+        3,
+        2
+      ],
+      "pdf_sha256": "05df334d346559380be04c4afb90363e714c755330db18998691956e8b865f57",
+      "notes": "Page 3 explicitly prints FF 0.71%. Retained literally: predicted PCE 0.129860136 versus 12.89%. This is a source-level unit/formula inconsistency; no silent conversion of 0.71% to 71%. Illumination on page 2.",
+      "scope": "Manually transcribed rule input. Not Extractor output or Grounder verification."
+    }
+  },
+  {
+    "name": "D021-reviewed-solar.pce_consistency",
+    "domain": "solar",
+    "records": [
+      {
+        "publication_id": "D021",
+        "record_id": "D021-review-Voc",
+        "metric": "Voc",
+        "raw": {
+          "value": 324,
+          "unit": "mV"
+        },
+        "context": {
+          "device_id": "D021-A1",
+          "measurement_id": "D021-standard-JV",
+          "statistic": "champion",
+          "light_intensity": 1000,
+          "intensity_unit": "W/m2",
+          "temperature": 25,
+          "spectrum": "AM1.5G"
+        },
+        "source": {
+          "source_page": 12,
+          "source_fragment": "Voc: 324 mV",
+          "grounding_status": "needs_review"
+        }
+      },
+      {
+        "publication_id": "D021",
+        "record_id": "D021-review-Jsc",
+        "metric": "Jsc",
+        "raw": {
+          "value": 31.2,
+          "unit": "mA/cm2"
+        },
+        "context": {
+          "device_id": "D021-A1",
+          "measurement_id": "D021-standard-JV",
+          "statistic": "champion",
+          "light_intensity": 1000,
+          "intensity_unit": "W/m2",
+          "temperature": 25,
+          "spectrum": "AM1.5G"
+        },
+        "source": {
+          "source_page": 12,
+          "source_fragment": "Jsc: 31.2 mA/cm2",
+          "grounding_status": "needs_review"
+        }
+      },
+      {
+        "publication_id": "D021",
+        "record_id": "D021-review-FF",
+        "metric": "FF",
+        "raw": {
+          "value": 32,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "D021-A1",
+          "measurement_id": "D021-standard-JV",
+          "statistic": "champion",
+          "light_intensity": 1000,
+          "intensity_unit": "W/m2",
+          "temperature": 25,
+          "spectrum": "AM1.5G"
+        },
+        "source": {
+          "source_page": 12,
+          "source_fragment": "FF: 32 %",
+          "grounding_status": "needs_review"
+        }
+      },
+      {
+        "publication_id": "D021",
+        "record_id": "D021-review-PCE",
+        "metric": "PCE",
+        "raw": {
+          "value": 3.24,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "D021-A1",
+          "measurement_id": "D021-standard-JV",
+          "statistic": "champion",
+          "light_intensity": 1000,
+          "intensity_unit": "W/m2",
+          "temperature": 25,
+          "spectrum": "AM1.5G"
+        },
+        "source": {
+          "source_page": 12,
+          "source_fragment": "PCE: 3.24 %",
+          "grounding_status": "needs_review"
+        }
+      }
+    ],
+    "scored_rules": [
+      "solar.pce_consistency"
+    ],
+    "expected": [],
+    "case_kind": "real_reviewed_clean",
+    "review": {
+      "method": "manual PDF inspection (text and rendered page)",
+      "pdf": "D021.pdf",
+      "pages": [
+        12,
+        4
+      ],
+      "pdf_sha256": "10ceb995601cd11a4c041d2930131b0b7c2953c85a82b550b60e0b0b9006567c",
+      "notes": "Table 4, A1: record values in parentheses with explicit mV, mA/cm2 and percent headers. Calculated PCE 3.234816%, within specified 3% relative tolerance. Irradiance 1000 W/m2 on page 4.",
+      "scope": "Manually transcribed rule input. Not Extractor output or Grounder verification."
+    }
+  },
+  {
+    "name": "D021-single-injected-PCE",
+    "domain": "solar",
+    "records": [
+      {
+        "publication_id": "D021",
+        "record_id": "D021-review-Voc",
+        "metric": "Voc",
+        "raw": {
+          "value": 324,
+          "unit": "mV"
+        },
+        "context": {
+          "device_id": "D021-A1",
+          "measurement_id": "D021-standard-JV",
+          "statistic": "champion",
+          "light_intensity": 1000,
+          "intensity_unit": "W/m2",
+          "temperature": 25,
+          "spectrum": "AM1.5G"
+        },
+        "source": {
+          "source_page": 12,
+          "source_fragment": "Voc: 324 mV",
+          "grounding_status": "needs_review"
+        }
+      },
+      {
+        "publication_id": "D021",
+        "record_id": "D021-review-Jsc",
+        "metric": "Jsc",
+        "raw": {
+          "value": 31.2,
+          "unit": "mA/cm2"
+        },
+        "context": {
+          "device_id": "D021-A1",
+          "measurement_id": "D021-standard-JV",
+          "statistic": "champion",
+          "light_intensity": 1000,
+          "intensity_unit": "W/m2",
+          "temperature": 25,
+          "spectrum": "AM1.5G"
+        },
+        "source": {
+          "source_page": 12,
+          "source_fragment": "Jsc: 31.2 mA/cm2",
+          "grounding_status": "needs_review"
+        }
+      },
+      {
+        "publication_id": "D021",
+        "record_id": "D021-review-FF",
+        "metric": "FF",
+        "raw": {
+          "value": 32,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "D021-A1",
+          "measurement_id": "D021-standard-JV",
+          "statistic": "champion",
+          "light_intensity": 1000,
+          "intensity_unit": "W/m2",
+          "temperature": 25,
+          "spectrum": "AM1.5G"
+        },
+        "source": {
+          "source_page": 12,
+          "source_fragment": "FF: 32 %",
+          "grounding_status": "needs_review"
+        }
+      },
+      {
+        "publication_id": "D021",
+        "record_id": "D021-review-PCE",
+        "metric": "PCE",
+        "raw": {
+          "value": 4,
+          "unit": "%"
+        },
+        "context": {
+          "device_id": "D021-A1",
+          "measurement_id": "D021-standard-JV",
+          "statistic": "champion",
+          "light_intensity": 1000,
+          "intensity_unit": "W/m2",
+          "temperature": 25,
+          "spectrum": "AM1.5G"
+        },
+        "source": {
+          "source_page": 12,
+          "source_fragment": "PCE: 3.24 %",
+          "grounding_status": "needs_review"
+        }
+      }
+    ],
+    "scored_rules": [
+      "solar.pce_consistency"
+    ],
+    "expected": [
+      {
+        "rule_id": "solar.pce_consistency",
+        "publication_id": "D021",
+        "record_ids": [
+          "D021-review-Voc",
+          "D021-review-Jsc",
+          "D021-review-FF",
+          "D021-review-PCE"
+        ]
+      }
+    ],
+    "case_kind": "synthetic_injection_from_real",
+    "review": {
+      "base": "D021-reviewed-solar.pce_consistency",
+      "changed_field": "PCE raw.value 3.24 -> 4; all other fields unchanged"
+    }
+  },
+  {
+    "name": "D020-reviewed-table10-clean",
+    "domain": "rag",
+    "case_kind": "real_reviewed_clean",
+    "records": [
+      {
+        "record_id": "C01-R6",
+        "publication_id": "D020",
+        "metric_name": "Recall",
+        "raw_value": "0.93",
+        "raw_unit": "fraction",
+        "context": {
+          "result_origin": "primary",
+          "query_set_id": null,
+          "dataset_version": null,
+          "protocol_id": "Aggregate Retrieval Performance",
+          "metric_variant": "Retrieval",
+          "statistic": "mean",
+          "dataset_split": null,
+          "metric_direction": "higher_is_better",
+          "task_id": "T01",
+          "experiment_id": "E01",
+          "configuration_id": "C01",
+          "relevance_definition": null,
+          "measurement_kind": "mean",
+          "tokenizer": null,
+          "k": 6,
+          "dataset_id": "DS01",
+          "sample_size": null
+        }
+      },
+      {
+        "record_id": "C01-R3",
+        "publication_id": "D020",
+        "metric_name": "Recall",
+        "raw_value": "0.88",
+        "raw_unit": "fraction",
+        "context": {
+          "result_origin": "primary",
+          "query_set_id": null,
+          "dataset_version": null,
+          "protocol_id": "Aggregate Retrieval Performance",
+          "metric_variant": "Retrieval",
+          "statistic": "mean",
+          "dataset_split": null,
+          "metric_direction": "higher_is_better",
+          "task_id": "T01",
+          "experiment_id": "E01",
+          "configuration_id": "C01",
+          "relevance_definition": null,
+          "measurement_kind": "mean",
+          "tokenizer": null,
+          "k": 3,
+          "dataset_id": "DS01",
+          "sample_size": null
+        }
+      },
+      {
+        "record_id": "C02-R6",
+        "publication_id": "D020",
+        "metric_name": "Recall",
+        "raw_value": "0.91",
+        "raw_unit": "fraction",
+        "context": {
+          "result_origin": "primary",
+          "query_set_id": null,
+          "dataset_version": null,
+          "protocol_id": "Aggregate Retrieval Performance",
+          "metric_variant": "Retrieval",
+          "statistic": "mean",
+          "dataset_split": null,
+          "metric_direction": "higher_is_better",
+          "task_id": "T01",
+          "experiment_id": "E01",
+          "configuration_id": "C02",
+          "relevance_definition": null,
+          "measurement_kind": "mean",
+          "tokenizer": null,
+          "k": 6,
+          "dataset_id": "DS01",
+          "sample_size": null
+        }
+      },
+      {
+        "record_id": "C02-R3",
+        "publication_id": "D020",
+        "metric_name": "Recall",
+        "raw_value": "0.84",
+        "raw_unit": "fraction",
+        "context": {
+          "result_origin": "primary",
+          "query_set_id": null,
+          "dataset_version": null,
+          "protocol_id": "Aggregate Retrieval Performance",
+          "metric_variant": "Retrieval",
+          "statistic": "mean",
+          "dataset_split": null,
+          "metric_direction": "higher_is_better",
+          "task_id": "T01",
+          "experiment_id": "E01",
+          "configuration_id": "C02",
+          "relevance_definition": null,
+          "measurement_kind": "mean",
+          "tokenizer": null,
+          "k": 3,
+          "dataset_id": "DS01",
+          "sample_size": null
+        }
+      }
+    ],
+    "scored_rules": [
+      "rag.scale",
+      "rag.k",
+      "rag.recall_monotonicity"
+    ],
+    "expected": [],
+    "review": {
+      "method": "manual PDF inspection (rendered Table 10 and native text)",
+      "pdf": "RAG-D020.pdf",
+      "pages": [
+        7
+      ],
+      "pdf_sha256": "29f92a872d546e0f0ea28724af1617d68779f9eec280135e716f7260e5e14b78",
+      "notes": "Baseline Recall@3=0.88, @6=0.93; W-RAC @3=0.84, @6=0.91. Distinct configurations. Archive omits dataset_version, dataset_split, query_set_id, relevance_definition; retained as unknown. Recall rule must remain not_evaluable.",
+      "scope": "Real table numbers, manually specified entity context from diagnostic archive; not autonomous extraction."
+    }
+  },
+  {
+    "name": "D020-single-injected-scale",
+    "domain": "rag",
+    "case_kind": "synthetic_injection_from_real",
+    "records": [
+      {
+        "record_id": "C01-R6",
+        "publication_id": "D020",
+        "metric_name": "Recall",
+        "raw_value": "1.93",
+        "raw_unit": "fraction",
+        "context": {
+          "result_origin": "primary",
+          "query_set_id": null,
+          "dataset_version": null,
+          "protocol_id": "Aggregate Retrieval Performance",
+          "metric_variant": "Retrieval",
+          "statistic": "mean",
+          "dataset_split": null,
+          "metric_direction": "higher_is_better",
+          "task_id": "T01",
+          "experiment_id": "E01",
+          "configuration_id": "C01",
+          "relevance_definition": null,
+          "measurement_kind": "mean",
+          "tokenizer": null,
+          "k": 6,
+          "dataset_id": "DS01",
+          "sample_size": null
+        }
+      },
+      {
+        "record_id": "C01-R3",
+        "publication_id": "D020",
+        "metric_name": "Recall",
+        "raw_value": "0.88",
+        "raw_unit": "fraction",
+        "context": {
+          "result_origin": "primary",
+          "query_set_id": null,
+          "dataset_version": null,
+          "protocol_id": "Aggregate Retrieval Performance",
+          "metric_variant": "Retrieval",
+          "statistic": "mean",
+          "dataset_split": null,
+          "metric_direction": "higher_is_better",
+          "task_id": "T01",
+          "experiment_id": "E01",
+          "configuration_id": "C01",
+          "relevance_definition": null,
+          "measurement_kind": "mean",
+          "tokenizer": null,
+          "k": 3,
+          "dataset_id": "DS01",
+          "sample_size": null
+        }
+      },
+      {
+        "record_id": "C02-R6",
+        "publication_id": "D020",
+        "metric_name": "Recall",
+        "raw_value": "0.91",
+        "raw_unit": "fraction",
+        "context": {
+          "result_origin": "primary",
+          "query_set_id": null,
+          "dataset_version": null,
+          "protocol_id": "Aggregate Retrieval Performance",
+          "metric_variant": "Retrieval",
+          "statistic": "mean",
+          "dataset_split": null,
+          "metric_direction": "higher_is_better",
+          "task_id": "T01",
+          "experiment_id": "E01",
+          "configuration_id": "C02",
+          "relevance_definition": null,
+          "measurement_kind": "mean",
+          "tokenizer": null,
+          "k": 6,
+          "dataset_id": "DS01",
+          "sample_size": null
+        }
+      },
+      {
+        "record_id": "C02-R3",
+        "publication_id": "D020",
+        "metric_name": "Recall",
+        "raw_value": "0.84",
+        "raw_unit": "fraction",
+        "context": {
+          "result_origin": "primary",
+          "query_set_id": null,
+          "dataset_version": null,
+          "protocol_id": "Aggregate Retrieval Performance",
+          "metric_variant": "Retrieval",
+          "statistic": "mean",
+          "dataset_split": null,
+          "metric_direction": "higher_is_better",
+          "task_id": "T01",
+          "experiment_id": "E01",
+          "configuration_id": "C02",
+          "relevance_definition": null,
+          "measurement_kind": "mean",
+          "tokenizer": null,
+          "k": 3,
+          "dataset_id": "DS01",
+          "sample_size": null
+        }
+      }
+    ],
+    "scored_rules": [
+      "rag.scale"
+    ],
+    "expected": [
+      {
+        "rule_id": "rag.scale",
+        "publication_id": "D020",
+        "record_ids": [
+          "C01-R6"
+        ]
+      }
+    ],
+    "review": {
+      "base": "D020-reviewed-table10-clean",
+      "changed_field": "C01-R6 raw_value 0.93 -> 1.93"
+    }
+  },
+  {
+    "name": "D020-single-injected-recall-with-missing-context",
+    "domain": "rag",
+    "case_kind": "synthetic_injection_from_real",
+    "records": [
+      {
+        "record_id": "C01-R6",
+        "publication_id": "D020",
+        "metric_name": "Recall",
+        "raw_value": "0.93",
+        "raw_unit": "fraction",
+        "context": {
+          "result_origin": "primary",
+          "query_set_id": null,
+          "dataset_version": null,
+          "protocol_id": "Aggregate Retrieval Performance",
+          "metric_variant": "Retrieval",
+          "statistic": "mean",
+          "dataset_split": null,
+          "metric_direction": "higher_is_better",
+          "task_id": "T01",
+          "experiment_id": "E01",
+          "configuration_id": "C01",
+          "relevance_definition": null,
+          "measurement_kind": "mean",
+          "tokenizer": null,
+          "k": 6,
+          "dataset_id": "DS01",
+          "sample_size": null
+        }
+      },
+      {
+        "record_id": "C01-R3",
+        "publication_id": "D020",
+        "metric_name": "Recall",
+        "raw_value": "0.98",
+        "raw_unit": "fraction",
+        "context": {
+          "result_origin": "primary",
+          "query_set_id": null,
+          "dataset_version": null,
+          "protocol_id": "Aggregate Retrieval Performance",
+          "metric_variant": "Retrieval",
+          "statistic": "mean",
+          "dataset_split": null,
+          "metric_direction": "higher_is_better",
+          "task_id": "T01",
+          "experiment_id": "E01",
+          "configuration_id": "C01",
+          "relevance_definition": null,
+          "measurement_kind": "mean",
+          "tokenizer": null,
+          "k": 3,
+          "dataset_id": "DS01",
+          "sample_size": null
+        }
+      },
+      {
+        "record_id": "C02-R6",
+        "publication_id": "D020",
+        "metric_name": "Recall",
+        "raw_value": "0.91",
+        "raw_unit": "fraction",
+        "context": {
+          "result_origin": "primary",
+          "query_set_id": null,
+          "dataset_version": null,
+          "protocol_id": "Aggregate Retrieval Performance",
+          "metric_variant": "Retrieval",
+          "statistic": "mean",
+          "dataset_split": null,
+          "metric_direction": "higher_is_better",
+          "task_id": "T01",
+          "experiment_id": "E01",
+          "configuration_id": "C02",
+          "relevance_definition": null,
+          "measurement_kind": "mean",
+          "tokenizer": null,
+          "k": 6,
+          "dataset_id": "DS01",
+          "sample_size": null
+        }
+      },
+      {
+        "record_id": "C02-R3",
+        "publication_id": "D020",
+        "metric_name": "Recall",
+        "raw_value": "0.84",
+        "raw_unit": "fraction",
+        "context": {
+          "result_origin": "primary",
+          "query_set_id": null,
+          "dataset_version": null,
+          "protocol_id": "Aggregate Retrieval Performance",
+          "metric_variant": "Retrieval",
+          "statistic": "mean",
+          "dataset_split": null,
+          "metric_direction": "higher_is_better",
+          "task_id": "T01",
+          "experiment_id": "E01",
+          "configuration_id": "C02",
+          "relevance_definition": null,
+          "measurement_kind": "mean",
+          "tokenizer": null,
+          "k": 3,
+          "dataset_id": "DS01",
+          "sample_size": null
+        }
+      }
+    ],
+    "scored_rules": [
+      "rag.recall_monotonicity"
+    ],
+    "expected": [
+      {
+        "rule_id": "rag.recall_monotonicity",
+        "publication_id": "D020",
+        "record_ids": [
+          "C01-R3",
+          "C01-R6"
+        ]
+      }
+    ],
+    "review": {
+      "base": "D020-reviewed-table10-clean",
+      "changed_field": "C01-R3 raw_value 0.88 -> 0.98",
+      "notes": "Reviewer sees violation within the baseline row of Table 10. Validator lacks required input context, so this remains an explained FN, not a pass."
+    }
+  }
+]
