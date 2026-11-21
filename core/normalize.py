@@ -132,3 +132,36 @@ def normalize_record(record: dict, domain: str) -> dict:
 
 def normalize_records(records: list[dict], domain: str) -> list[dict]:
     return [normalize_record(record, domain) for record in records]
+
+
+def normalize_illumination(record: dict) -> dict:
+    """Normalize an explicitly reported illumination pair through the Pin contract.
+
+    No standard illumination or unit is inferred. The diagnostic is JSON-safe
+    and preserves both raw components even when normalization is impossible.
+    """
+    from core.contracts import missing
+    from core.rules import context
+    ctx = context(adapt_record(record))
+    raw = {"value": ctx.get("light_intensity"), "unit": ctx.get("intensity_unit")}
+    absent = [key for key in ("light_intensity", "intensity_unit") if missing(ctx.get(key))]
+    result = {"raw": deepcopy(raw), "normalized": {"value": None, "unit": "mW/cm^2"},
+              "missing_fields": absent, "status": "not_evaluable", "reason": None}
+    if absent:
+        result["reason"] = "missing_context"
+        return result
+    try:
+        UNITS.Quantity(Decimal(1), unit_name(raw["unit"])).to("mW/cm^2")
+    except (pint.PintError, ValueError, TypeError, AssertionError):
+        result["reason"] = "unsupported_intensity_unit"
+        return result
+    row = normalize_record({"metric": "Pin", "raw": raw}, "solar")
+    result["normalized"] = row["normalized"]
+    result["message"] = row["normalization_note"]
+    if row["normalization_status"] != "normalized":
+        result["reason"] = "invalid_intensity_value"
+    elif row["normalized_value"] <= 0:
+        result["reason"] = "nonpositive_intensity"
+    else:
+        result["status"] = "normalized"
+    return result

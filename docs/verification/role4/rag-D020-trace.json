@@ -1,0 +1,581 @@
+{
+  "input_metadata": {
+    "origin": "deterministic-native-pdf-table-10",
+    "status": "partial",
+    "diagnostics": [
+      {
+        "stage": "configurations",
+        "code": "context_limit",
+        "detail": "Omitted 18 whole blocks: p11_x14, p11_x15, p11_x17, p11_x19, p12_x16, p12_x17, p12_x18, p12_x19, p12_x20, p12_x25, p12_x30, p12_x31, p12_x32, p12_x35, p13_x12, p13_x13, p13_x14, p13_x15.",
+        "record_id": null,
+        "issues": []
+      }
+    ]
+  },
+  "scope": "saved_extraction_to_production_adapter_to_sqlite; not fresh CLI extraction",
+  "domain": "rag",
+  "publication_id": "D020",
+  "pdf_sha256": "29f92a872d546e0f0ea28724af1617d68779f9eec280135e716f7260e5e14b78",
+  "source_policy": "Archived Grounder outputs supplied; only verified sources retained on issues. Grounder is not rerun.",
+  "counts": {
+    "Publication": 1,
+    "Dataset": 1,
+    "Task": 1,
+    "Configuration": 2,
+    "Experiment": 1,
+    "Result": 4
+  },
+  "outcomes": {
+    "rag.recall_monotonicity:not_evaluable": 4
+  },
+  "all_context_preserved": true,
+  "records": [
+    {
+      "record_id": "C01-R6",
+      "metric": "Recall",
+      "adapter_context": {
+        "task_id": "T01",
+        "dataset_id": "DS01",
+        "tokenizer": null,
+        "query_set_id": null,
+        "dataset_split": null,
+        "statistic": "mean",
+        "relevance_definition": null,
+        "configuration_id": "C01",
+        "k": 6,
+        "sample_size": null,
+        "metric_direction": "higher_is_better",
+        "result_origin": "primary",
+        "protocol_id": "Aggregate Retrieval Performance",
+        "experiment_id": "E01",
+        "metric_variant": "Retrieval",
+        "dataset_version": null,
+        "measurement_kind": "mean"
+      },
+      "sqlite_context": {
+        "task_id": "T01",
+        "dataset_id": "DS01",
+        "tokenizer": null,
+        "query_set_id": null,
+        "dataset_split": null,
+        "statistic": "mean",
+        "relevance_definition": null,
+        "configuration_id": "C01",
+        "k": 6,
+        "sample_size": null,
+        "metric_direction": "higher_is_better",
+        "result_origin": "primary",
+        "protocol_id": "Aggregate Retrieval Performance",
+        "experiment_id": "E01",
+        "metric_variant": "Retrieval",
+        "dataset_version": null,
+        "measurement_kind": "mean"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "rag.recall_monotonicity",
+          "reason": null,
+          "missing_context": [
+            "dataset_version",
+            "dataset_split",
+            "query_set_id",
+            "relevance_definition"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition"
+        }
+      ]
+    },
+    {
+      "record_id": "C01-R3",
+      "metric": "Recall",
+      "adapter_context": {
+        "task_id": "T01",
+        "dataset_id": "DS01",
+        "tokenizer": null,
+        "query_set_id": null,
+        "dataset_split": null,
+        "statistic": "mean",
+        "relevance_definition": null,
+        "configuration_id": "C01",
+        "k": 3,
+        "sample_size": null,
+        "metric_direction": "higher_is_better",
+        "result_origin": "primary",
+        "protocol_id": "Aggregate Retrieval Performance",
+        "experiment_id": "E01",
+        "metric_variant": "Retrieval",
+        "dataset_version": null,
+        "measurement_kind": "mean"
+      },
+      "sqlite_context": {
+        "task_id": "T01",
+        "dataset_id": "DS01",
+        "tokenizer": null,
+        "query_set_id": null,
+        "dataset_split": null,
+        "statistic": "mean",
+        "relevance_definition": null,
+        "configuration_id": "C01",
+        "k": 3,
+        "sample_size": null,
+        "metric_direction": "higher_is_better",
+        "result_origin": "primary",
+        "protocol_id": "Aggregate Retrieval Performance",
+        "experiment_id": "E01",
+        "metric_variant": "Retrieval",
+        "dataset_version": null,
+        "measurement_kind": "mean"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "rag.recall_monotonicity",
+          "reason": null,
+          "missing_context": [
+            "dataset_version",
+            "dataset_split",
+            "query_set_id",
+            "relevance_definition"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition"
+        }
+      ]
+    },
+    {
+      "record_id": "C02-R6",
+      "metric": "Recall",
+      "adapter_context": {
+        "task_id": "T01",
+        "dataset_id": "DS01",
+        "tokenizer": null,
+        "query_set_id": null,
+        "dataset_split": null,
+        "statistic": "mean",
+        "relevance_definition": null,
+        "configuration_id": "C02",
+        "k": 6,
+        "sample_size": null,
+        "metric_direction": "higher_is_better",
+        "result_origin": "primary",
+        "protocol_id": "Aggregate Retrieval Performance",
+        "experiment_id": "E01",
+        "metric_variant": "Retrieval",
+        "dataset_version": null,
+        "measurement_kind": "mean"
+      },
+      "sqlite_context": {
+        "task_id": "T01",
+        "dataset_id": "DS01",
+        "tokenizer": null,
+        "query_set_id": null,
+        "dataset_split": null,
+        "statistic": "mean",
+        "relevance_definition": null,
+        "configuration_id": "C02",
+        "k": 6,
+        "sample_size": null,
+        "metric_direction": "higher_is_better",
+        "result_origin": "primary",
+        "protocol_id": "Aggregate Retrieval Performance",
+        "experiment_id": "E01",
+        "metric_variant": "Retrieval",
+        "dataset_version": null,
+        "measurement_kind": "mean"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "rag.recall_monotonicity",
+          "reason": null,
+          "missing_context": [
+            "dataset_version",
+            "dataset_split",
+            "query_set_id",
+            "relevance_definition"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition"
+        }
+      ]
+    },
+    {
+      "record_id": "C02-R3",
+      "metric": "Recall",
+      "adapter_context": {
+        "task_id": "T01",
+        "dataset_id": "DS01",
+        "tokenizer": null,
+        "query_set_id": null,
+        "dataset_split": null,
+        "statistic": "mean",
+        "relevance_definition": null,
+        "configuration_id": "C02",
+        "k": 3,
+        "sample_size": null,
+        "metric_direction": "higher_is_better",
+        "result_origin": "primary",
+        "protocol_id": "Aggregate Retrieval Performance",
+        "experiment_id": "E01",
+        "metric_variant": "Retrieval",
+        "dataset_version": null,
+        "measurement_kind": "mean"
+      },
+      "sqlite_context": {
+        "task_id": "T01",
+        "dataset_id": "DS01",
+        "tokenizer": null,
+        "query_set_id": null,
+        "dataset_split": null,
+        "statistic": "mean",
+        "relevance_definition": null,
+        "configuration_id": "C02",
+        "k": 3,
+        "sample_size": null,
+        "metric_direction": "higher_is_better",
+        "result_origin": "primary",
+        "protocol_id": "Aggregate Retrieval Performance",
+        "experiment_id": "E01",
+        "metric_variant": "Retrieval",
+        "dataset_version": null,
+        "measurement_kind": "mean"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "rag.recall_monotonicity",
+          "reason": null,
+          "missing_context": [
+            "dataset_version",
+            "dataset_split",
+            "query_set_id",
+            "relevance_definition"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition"
+        }
+      ]
+    }
+  ],
+  "issues": [
+    {
+      "issue_id": "5ba558598ecdccadf405",
+      "check_name": "rag.recall_monotonicity",
+      "description": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition",
+      "severity": "info",
+      "record_ids": [
+        "C01-R6"
+      ],
+      "sources": [
+        {
+          "page": 7,
+          "fragment": "Baseline 0.93",
+          "block_id": null,
+          "bboxes": [
+            [
+              78.57,
+              143.79,
+              105.19,
+              151.51
+            ],
+            [
+              147.06,
+              143.79,
+              160.59,
+              151.51
+            ]
+          ],
+          "section": null,
+          "table": "Table 10",
+          "figure": null,
+          "method": "native",
+          "status": "verified",
+          "field_name": null,
+          "detail": null,
+          "checker_ok": true,
+          "bbox_source": "pdf_words",
+          "bbox_precision": "word",
+          "reasons": [],
+          "engine": "pymupdf",
+          "bbox_exact": true,
+          "value_bboxes": [
+            [
+              147.06,
+              143.79,
+              160.59,
+              151.51
+            ]
+          ],
+          "region": [
+            147.06,
+            143.79,
+            160.59,
+            151.51
+          ],
+          "fragment_source": "suggested",
+          "rapidocr_found": null,
+          "tesseract_found": null
+        }
+      ],
+      "status": "not_evaluable",
+      "details": {
+        "missing_context": [
+          "dataset_version",
+          "dataset_split",
+          "query_set_id",
+          "relevance_definition"
+        ],
+        "category": "matching",
+        "source_confirmation": "complete"
+      },
+      "rule_source": "План: Recall@k при одинаковых внутренних условиях"
+    },
+    {
+      "issue_id": "8e2ce34010b332d3bae1",
+      "check_name": "rag.recall_monotonicity",
+      "description": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition",
+      "severity": "info",
+      "record_ids": [
+        "C02-R6"
+      ],
+      "sources": [
+        {
+          "page": 7,
+          "fragment": "W-RAC 0.91",
+          "block_id": null,
+          "bboxes": [
+            [
+              78.57,
+              152.25,
+              103.52,
+              159.98
+            ],
+            [
+              147.06,
+              152.25,
+              160.59,
+              159.98
+            ]
+          ],
+          "section": null,
+          "table": "Table 10",
+          "figure": null,
+          "method": "native",
+          "status": "verified",
+          "field_name": null,
+          "detail": null,
+          "checker_ok": true,
+          "bbox_source": "pdf_words",
+          "bbox_precision": "word",
+          "reasons": [],
+          "engine": "pymupdf",
+          "bbox_exact": true,
+          "value_bboxes": [
+            [
+              147.06,
+              152.25,
+              160.59,
+              159.98
+            ]
+          ],
+          "region": [
+            147.06,
+            152.25,
+            160.59,
+            159.98
+          ],
+          "fragment_source": "suggested",
+          "rapidocr_found": null,
+          "tesseract_found": null
+        }
+      ],
+      "status": "not_evaluable",
+      "details": {
+        "missing_context": [
+          "dataset_version",
+          "dataset_split",
+          "query_set_id",
+          "relevance_definition"
+        ],
+        "category": "matching",
+        "source_confirmation": "complete"
+      },
+      "rule_source": "План: Recall@k при одинаковых внутренних условиях"
+    },
+    {
+      "issue_id": "9bfee7abe33deb303fbd",
+      "check_name": "rag.recall_monotonicity",
+      "description": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition",
+      "severity": "info",
+      "record_ids": [
+        "C01-R3"
+      ],
+      "sources": [
+        {
+          "page": 7,
+          "fragment": "Baseline 0.93 0.88",
+          "block_id": null,
+          "bboxes": [
+            [
+              78.57,
+              143.79,
+              105.19,
+              151.51
+            ],
+            [
+              147.06,
+              143.79,
+              160.59,
+              151.51
+            ],
+            [
+              202.46,
+              143.79,
+              215.99,
+              151.51
+            ]
+          ],
+          "section": null,
+          "table": "Table 10",
+          "figure": null,
+          "method": "native",
+          "status": "verified",
+          "field_name": null,
+          "detail": null,
+          "checker_ok": true,
+          "bbox_source": "pdf_words",
+          "bbox_precision": "word",
+          "reasons": [],
+          "engine": "pymupdf",
+          "bbox_exact": true,
+          "value_bboxes": [
+            [
+              202.46,
+              143.79,
+              215.99,
+              151.51
+            ]
+          ],
+          "region": [
+            202.46,
+            143.79,
+            215.99,
+            151.51
+          ],
+          "fragment_source": "suggested",
+          "rapidocr_found": null,
+          "tesseract_found": null
+        }
+      ],
+      "status": "not_evaluable",
+      "details": {
+        "missing_context": [
+          "dataset_version",
+          "dataset_split",
+          "query_set_id",
+          "relevance_definition"
+        ],
+        "category": "matching",
+        "source_confirmation": "complete"
+      },
+      "rule_source": "План: Recall@k при одинаковых внутренних условиях"
+    },
+    {
+      "issue_id": "a266183ebdd7302c3cf0",
+      "check_name": "rag.recall_monotonicity",
+      "description": "Проверка невозможна: отсутствует контекст dataset_version, dataset_split, query_set_id, relevance_definition",
+      "severity": "info",
+      "record_ids": [
+        "C02-R3"
+      ],
+      "sources": [
+        {
+          "page": 7,
+          "fragment": "W-RAC 0.91 0.84",
+          "block_id": null,
+          "bboxes": [
+            [
+              78.57,
+              152.25,
+              103.52,
+              159.98
+            ],
+            [
+              147.06,
+              152.25,
+              160.59,
+              159.98
+            ],
+            [
+              202.46,
+              152.25,
+              215.99,
+              159.98
+            ]
+          ],
+          "section": null,
+          "table": "Table 10",
+          "figure": null,
+          "method": "native",
+          "status": "verified",
+          "field_name": null,
+          "detail": null,
+          "checker_ok": true,
+          "bbox_source": "pdf_words",
+          "bbox_precision": "word",
+          "reasons": [],
+          "engine": "pymupdf",
+          "bbox_exact": true,
+          "value_bboxes": [
+            [
+              202.46,
+              152.25,
+              215.99,
+              159.98
+            ]
+          ],
+          "region": [
+            202.46,
+            152.25,
+            215.99,
+            159.98
+          ],
+          "fragment_source": "suggested",
+          "rapidocr_found": null,
+          "tesseract_found": null
+        }
+      ],
+      "status": "not_evaluable",
+      "details": {
+        "missing_context": [
+          "dataset_version",
+          "dataset_split",
+          "query_set_id",
+          "relevance_definition"
+        ],
+        "category": "matching",
+        "source_confirmation": "complete"
+      },
+      "rule_source": "План: Recall@k при одинаковых внутренних условиях"
+    }
+  ],
+  "records_sha256": "04e0f78c04ab1c6f4354cbac204f8fc4ba70adb8497315b6678655e276218450"
+}

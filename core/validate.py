@@ -5,7 +5,7 @@ import json
 from core.contracts import missing
 from core.compare import valid_k
 from core.issues import make_issue
-from core.normalize import normalize_record, normalize_records
+from core.normalize import normalize_records, normalize_illumination
 from core.rules import canonical_metric, context, effective_k, load_rules, metric_spec
 from domains.solar.validators import check_champion_mean, check_pce
 
@@ -125,9 +125,8 @@ def _pce_consistency(records, rules, issues):
         by_metric = defaultdict(list)
         for row in group:
             by_metric[row["canonical_metric"]].append(row)
-        inconsistent = [key for key in CONDITIONS
-                        if len({json.dumps(_known(r, key), sort_keys=True) for r in group
-                                if _known(r, key) is not None}) > 1]
+        inconsistent = sorted({key for a, b in combinations(group, 2)
+                               for key in _condition_conflicts(a, b, CONDITIONS)})
         if inconsistent:
             issues.append(not_evaluable(rule, group, "conflicting_source_data",
                                         "Различаются: " + ", ".join(inconsistent) + ".",
@@ -143,18 +142,15 @@ def _pce_consistency(records, rules, issues):
             issues.append(not_evaluable(rule, group, "incompatible_units", "FF или PCE вне шкалы 0–100 %."))
             continue
         measurement_power = None
+        illumination = [dict(record_id=r["record_id"], **normalize_illumination(r)) for r in group]
         if "Pin" not in by_metric:
-            for row in group:
-                intensity, unit = _known(row, "light_intensity"), _known(row, "intensity_unit")
-                if intensity is None or unit is None:
-                    continue
-                measurement_power = normalize_record({"metric": "Pin", "raw_value": intensity, "raw_unit": unit},
-                                                     "solar")["normalized_value"]
-                break
+            measurement_power = next((v["normalized"]["value"] for v in illumination
+                                      if v["status"] == "normalized"), None)
         absent = sorted(set(cfg["inputs"]) - by_metric.keys() - ({"Pin"} if measurement_power is not None else set()))
         if absent:
             reason = "missing_measurement_kind" if statistic is None and len(kinds[base]) > 1 else "missing_value"
-            issues.append(not_evaluable(rule, group, reason, "Нет: " + ", ".join(absent) + ".", missing_inputs=absent))
+            issues.append(not_evaluable(rule, group, reason, "Нет: " + ", ".join(absent) + ".", missing_inputs=absent,
+                                        **({"illumination": illumination} if "Pin" in absent else {})))
             continue
         values = {metric: sorted(_values(rs)) for metric, rs in by_metric.items()}
         varying = sorted(metric for metric, vs in values.items() if len(vs) > 1)
@@ -186,8 +182,9 @@ def _intensity(row):
         return None
     if unit is None:
         return ("raw", str(value))
-    power = normalize_record({"metric": "Pin", "raw_value": value, "raw_unit": unit}, "solar")["normalized_value"]
-    return ("mW/cm^2", round(power, 9)) if power is not None else ("raw", str(value), str(unit))
+    illumination = normalize_illumination(row)
+    power = illumination["normalized"]["value"] if illumination["status"] == "normalized" else None
+    return ("mW/cm^2", power) if power is not None else ("raw", str(value), str(unit))
 
 
 def _condition_conflicts(left, right, keys):
@@ -195,15 +192,19 @@ def _condition_conflicts(left, right, keys):
     differ = [k for k in keys if k not in {"light_intensity", "intensity_unit"}
               and _known(left, k) is not None and _known(right, k) is not None and _known(left, k) != _known(right, k)]
     if "light_intensity" in keys:
-        a, b = _intensity(left), _intensity(right)
+        if _known(left, "intensity_unit") is None or _known(right, "intensity_unit") is None:
+            # Preserve domain-rule partial-context behavior. Strict UI comparison
+            # separately requires both units; an absent unit is not a known conflict.
+            a, b = _known(left, "light_intensity"), _known(right, "light_intensity")
+        else:
+            a, b = _intensity(left), _intensity(right)
         if a is not None and b is not None and a != b:
             differ.append("light_intensity")
     return differ
 
 
 def _comparable(left, right, keys):
-    differ = [k for k in keys if _known(left, k) is not None and _known(right, k) is not None
-              and _known(left, k) != _known(right, k)]
+    differ = _condition_conflicts(left, right, keys)
     unknown = [k for k in keys if (_known(left, k) is None) != (_known(right, k) is None)]
     return not differ, differ, unknown
 
@@ -268,8 +269,9 @@ def _champion_mean(records, rules, issues):
         # Один из агрегатов однозначен: каждая пара определена (каждый champion против
         # единственного mean и наоборот); при нескольких с обеих сторон — только единый вердикт.
         for champion_value, mean_value in distinct:
-            related = ([r for r in champions if _value(r) == champion_value]
-                       + [r for r in means if _value(r) == mean_value])
+            related = list({r["record_id"]: r for c, m in pairs
+                            if _value(c) == champion_value and _value(m) == mean_value
+                            for r in (c, m)}.values())
             issue = check_champion_mean(champion_value[0], mean_value[0], related, details=details)
             if issue:
                 issues.append(issue)
@@ -385,8 +387,18 @@ def _contradictions(records, domain, rules, issues):
         by_metric = defaultdict(list)
         for r in group:
             by_metric[(r["canonical_metric"], str(effective_k(r)))].append(r)
-        for rows in by_metric.values():
-            if len(_values(rows)) > 1:
+        for candidates in by_metric.values():
+            conditions = rules["comparison"].get("contradiction_conditions", [])
+            split = domain == "solar" and any(_condition_conflicts(a, b, conditions) for a, b in combinations(candidates, 2))
+            batches = [list(pair) for pair in combinations(candidates, 2)] if split else [candidates]
+            for rows in batches:
+                if len(_values(rows)) <= 1:
+                    continue
+                conflicts = _condition_conflicts(*rows, conditions) if split else []
+                if conflicts:
+                    issues.append(not_evaluable("contradiction", rows, "incomparable_conditions",
+                                                conflicting_context=conflicts))
+                    continue
                 partial = sorted(r["record_id"] for r in rows if r["record_id"] in inferred)
                 details = {"context_inferred": partial,
                            "unverified_context": sorted({k for rid in partial for k in unverified.get(rid, [])})} if partial else None
