@@ -16,6 +16,8 @@ forbidden_links:
   Result: [result_origin, cited, [experiment_id, config_id, dataset_id, task_id]]
 passes:
   - id: publication_datasets_tasks
+    part_input_bytes: 32000
+    max_output_tokens: 6144
     prompt: publication_datasets_tasks.md
     entities: [Publication, Dataset, Task]
     sections: [abstract, 'data|task|benchmark|experiment|evaluat']
@@ -24,6 +26,8 @@ passes:
     table_boost: 8
     kinds: [title, section_header, text, paragraph, table, caption, list_item]
   - id: configurations
+    part_input_bytes: 30000
+    max_output_tokens: 8192
     prompt: configurations.md
     entities: [Configuration]
     sections: ['method|system|framework|implementation|experiment']
@@ -31,6 +35,8 @@ passes:
     table_boost: 8
     kinds: [text, paragraph, table, caption, list_item]
   - id: experiments
+    part_input_bytes: 28000
+    max_output_tokens: 6144
     prompt: experiments.md
     entities: [Experiment]
     sections: ['experiment|evaluat|protocol|implementation|result']
@@ -38,6 +44,7 @@ passes:
     table_boost: 8
     kinds: [text, paragraph, table, caption, list_item]
   - id: results
+    max_output_tokens: 8192
     prompt: results.md
     entities: [Result]
     sections: ['result|evaluat|experiment|ablation|abstract|conclusion']

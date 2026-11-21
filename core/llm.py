@@ -103,6 +103,11 @@ def validate_answer(content: str | None, response_model: type[Response]) -> Resp
     answer = re.sub(r"\A\s*(?:<think>.*?</think>\s*)+", "", content, flags=re.DOTALL)
     if not answer.strip() or answer.lstrip().startswith("<think>"):
         raise LLMError("reasoning_only", "The response contains no complete final answer.")
+    # Some gateways leak the synthetic final-channel delimiter after valid JSON.
+    # Remove only that delimiter; strict parsing still rejects extra content.
+    answer = answer.strip()
+    if answer.endswith("</final>"):
+        answer = answer.removesuffix("</final>").rstrip().removeprefix("<final>").strip()
     try:
         payload = json.loads(answer, object_pairs_hook=_unique_keys, parse_constant=_reject_constant)
     except (ValueError, RecursionError):
@@ -298,7 +303,20 @@ def _kie_client(model: str | None, timeout: float) -> "LLMClient":
                         break
             if isinstance(body.get("credits_consumed"), (int, float)):
                 client_wrapper.last_usage["credits_consumed"] = body["credits_consumed"]
-        content = _kie_answer(body, mode)
+        try:
+            content = _kie_answer(body, mode)
+        except LLMError as exc:
+            if exc.code == "output_limit" and isinstance(body, dict):
+                if mode == "chat_completions":
+                    message = body["choices"][0].get("message") or {}
+                    truncated = message.get("content")
+                else:
+                    truncated = "".join(part["text"] for item in body.get("output", [])
+                                        if item.get("type") == "message" for part in item.get("content", [])
+                                        if part.get("type") == "output_text" and isinstance(part.get("text"), str))
+                if isinstance(truncated, str) and not truncated.lstrip().startswith("<think>"):
+                    exc.raw_response = truncated.replace(key, "[redacted]")
+            raise
         return content.replace(key, "[redacted]") if isinstance(content, str) else content
 
     client_wrapper = LLMClient(model, generate, default_options=defaults)

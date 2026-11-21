@@ -1,0 +1,161 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from core import adapter, bibliography, parse
+from core.contracts import Article, Document, Record
+from core.export import export_csv
+from core.extract import Extractor
+from core.llm import LLMClient, LLMError
+from core.pipeline import process_article
+from core.store import Store
+
+from .test_role3_extract import answers, decision, document, mock_client
+
+
+def test_all_passes_partition_and_resume_after_truncation(tmp_path):
+    parsed = document()
+    parsed["blocks"].append({"block_id": "p3_x99", "kind": "text", "page": 3,
+                             "section": "Experimental methods and results",
+                             "text": "Perovskite solar cell fabrication and J-V measurement showed PCE 22.4%. " * 330})
+    extractor = Extractor("solar", cache_dir=tmp_path)
+    extractor.stages = [(spec.model_copy(update={"part_input_bytes": 18000}), response, prompt)
+                        for spec, response, prompt in extractor.stages]
+    calls = []
+    truncated = True
+
+    def transport(_, messages, schema, options):
+        stage = schema["title"].removeprefix("Pass_")
+        payload = json.loads(messages[1]["content"])
+        number = payload.get("part", {}).get("number", len([call for call in calls if call[0] == stage]) + 1)
+        calls.append((stage, number))
+        if truncated and stage == "devices_layers" and number == 2:
+            error = LLMError("output_limit", "fixture truncation")
+            error.raw_response = '{"Device": ['
+            raise error
+        block = payload["blocks"][0]
+        evidence = {"source_page": block["page"], "source_block_ids": [block["block_id"]]}
+        prior = payload["prior"]
+        ids = {entity: records[0].get(key) for entity, key in (
+            ("Material", "material_id"), ("Device", "device_id"), ("Measurement", "measurement_id"),
+        ) if (records := prior.get(entity))}
+        rows = {
+            "publication_materials": {"Publication": [{"title": "Solar", "provenance": evidence}] if number == 1 else [],
+                                      "Material": [{"material_id": "M", "provenance": evidence}]},
+            "devices_layers": {"Device": [{"device_id": "D", "device_label": f"variant {number}",
+                                          "absorber_material_id": ids.get("Material"), "provenance": evidence}],
+                               "Layer": [{"layer_id": "L", "device_id": "D", "provenance": evidence}]},
+            "measurements": {"Measurement": [{"measurement_id": "MS", "device_id": [ids["Device"]],
+                                              "provenance": evidence}] if "Device" in ids else []},
+            "results": {"Result": [{"result_id": "R", "device_id": ids.get("Device"),
+                                    "measurement_id": ids.get("Measurement"), "provenance": evidence}]},
+        }
+        return json.dumps(rows[stage])
+
+    llm = LLMClient("offline-fixture", transport)
+    identities = {"Material": [{"material_id": "M"}],
+                  "Device": [{"device_id": "D", "device_label": "variant 1", "absorber_material_id": "M"}]}
+    partial = extractor.extract(parsed, decision(), llm, identity_reference=identities)
+    assert partial.status == "partial" and partial.incomplete
+    assert "devices_layers" in partial.unprocessed_blocks
+    assert "measurements" not in partial.passes
+    assert partial.records["Layer"][0].device_id == partial.records["Device"][0].device_id
+    assert any(json.loads(p.read_bytes())["raw_response"] == '{"Device": ['
+               for p in tmp_path.glob("*.failure.json"))
+    previously_sent = set(calls)
+    truncated = False
+    calls.clear()
+    full = extractor.extract(parsed, decision(), llm, identity_reference=identities)
+    assert not full.incomplete and full.links_valid, full.diagnostics
+    assert {part["stage"] for part in full.parts} == {spec.id for spec, _, _ in extractor.stages}
+    assert ("devices_layers", 1) in previously_sent
+    assert ("devices_layers", 1) not in calls
+    assert {"D"}.issubset({row.device_id for row in full.records["Device"]})
+    assert len({row.device_id for row in full.records["Device"]}) == len(full.records["Device"])
+    calls.clear()
+    reopened = extractor.extract(parsed, decision(), llm, max_requests=0, identity_reference=identities)
+    assert not calls and not reopened.incomplete
+
+
+def test_role1_records_partial_as_failed_and_refuses_export(tmp_path, monkeypatch):
+    pdf = tmp_path / "DUMMY.pdf"
+    pdf.touch()
+    parsed = document()
+    parsed.update(pdf=str(pdf), status="success",
+                  pages=[{"page": i, "width": 600, "height": 800} for i in range(1, 4)])
+    for block in parsed["blocks"]:
+        block.setdefault("text", block.get("text_pdf", ""))
+        if block["block_id"] == "p2_x1":
+            block["text"] = "We fabricated thin-film perovskite solar cells in a planar n-i-p architecture."
+        for cell in block.get("cells", ()):
+            cell.setdefault("text", cell["text_pdf"])
+    monkeypatch.setattr(parse, "parse_cached", lambda *a, **k: parsed)
+    monkeypatch.setattr(bibliography, "extract", lambda *a: dict.fromkeys(("title", "year", "doi", "authors")))
+    calls = []
+    stages = adapter.build("solar", tmp_path, cache_dir=tmp_path / "cache", max_requests=0,
+                           client=mock_client(answers(), calls))
+    with Store(tmp_path / "test.sqlite") as store:
+        result = process_article(Article("solar", pdf), stages, store)
+        assert result.status == "failed" and result.stage == "extract"
+        assert "unprocessed_blocks" in result.message
+        assert store.attempts("solar", tmp_path)["DUMMY"]["status"] == "failed"
+        with pytest.raises(ValueError, match="Missing or failed"):
+            export_csv(store, "solar", tmp_path, [pdf], tmp_path / "out")
+        assert not (tmp_path / "out").exists()
+    assert not calls
+
+
+def test_fill_factor_column_rejects_pce_and_keeps_literal_scale():
+    parsed = document()
+    table = next(row for row in parsed["blocks"] if row["kind"] == "table")
+    table["cells"][0]["text_pdf"] = "FF (%)"
+    table["cells"][2]["text_pdf"] = "42.2"
+    fixture = answers()
+    row = fixture["results"]["Result"][0]
+    row.update(raw_value="42.2", raw_unit=None)
+    row["provenance"]["validation"] = {"scale": "percent", "scale_evidence_kind": "header",
+                                       "scale_evidence_text": "FF (%)"}
+    incorrect = Extractor("solar").extract(parsed, decision(), mock_client(fixture, []))
+    assert incorrect.incomplete
+    assert any(d.code == "metric_column_mismatch" for d in incorrect.diagnostics)
+    assert all(record.result_id != "R1" for record in incorrect.records["Result"])
+    row["metric_name"] = "FF"
+    fixture["results"]["Result"] = [row]
+    corrected = Extractor("solar").extract(parsed, decision(), mock_client(fixture, []))
+    assert not corrected.incomplete
+    assert corrected.records["Result"][0].provenance.validation.scale == "percent"
+
+
+def test_rag_validator_receives_linked_protocol_and_evidence():
+    rows = (
+        Record("datasets", "DS", {"dataset_name": "Corpus", "dataset_version": "2", "data_split": "test"}),
+        Record("configurations", "C", {"tokenizer": "cl100k_base"}),
+        Record("experiments", "E", {"evaluation_protocol": "retrieval test", "query_set_id": "queries-v2",
+                                   "relevance_definition": "reviewer labels"}),
+        Record("results", "R", {"dataset_id": "DS", "config_id": "C", "experiment_id": "E",
+                               "task_id": "T", "metric_name": "Recall@5", "metric_k": 5, "raw_value": "80",
+                               "result_origin": "primary", "scale": "percent",
+                               "scale_evidence_kind": "header", "scale_evidence_text": "Recall (%)"}),
+    )
+    (result,) = adapter._validation_input(Document(Article("rag", Path("DUMMY.pdf")), (), ()), rows)
+    assert result["context"] == {
+        "dataset_id": "DS", "dataset_version": "2", "dataset_split": "test", "configuration_id": "C",
+        "experiment_id": "E", "task_id": "T", "protocol_id": "retrieval test", "k": 5,
+        "tokenizer": "cl100k_base", "query_set_id": "queries-v2",
+        "relevance_definition": "reviewer labels", "result_origin": "primary",
+    }
+    assert result["scale_evidence"] == {"kind": "header", "text": "Recall (%)"}
+
+
+def test_solar_measurement_registry_keeps_ids_without_layer_payload():
+    extractor = Extractor("solar")
+    spec = next(spec for spec, _, _ in extractor.stages if spec.id == "measurements")
+    devices = [{"device_id": f"device-{i}", "device_label": f"sample-{i}",
+                "absorber_material_id": "absorber", "architecture": "planar"} for i in range(58)]
+    prior = {"Device": devices, "Layer": [{"layer_id": f"layer-{i}", "note": "x" * 500} for i in range(244)]}
+    registry = extractor._request_prior(spec, prior)
+    assert set(registry) == {"Device"}
+    assert [row["device_id"] for row in registry["Device"]] == [row["device_id"] for row in devices]
+    assert all(row["architecture"] == "planar" and "absorber_material_id" not in row
+               for row in registry["Device"])

@@ -941,6 +941,7 @@ def main():
     raw_records = defaultdict(list)
     grounding = []
     archive_ids = set()
+    run_metadata = {}
     if args.grounding and len(args.records) != 1:
         parser.error("Use embedded grounding when scoring multiple archives")
     for path in args.records:
@@ -952,6 +953,9 @@ def main():
         if archive_ids & ids:
             parser.error(f"Repeated publication archive: {sorted(archive_ids & ids)}")
         archive_ids.update(ids)
+        run_metadata.update({pid: {key: archive.get(key) for key in (
+            "status", "incomplete", "model", "pdf_type", "requests_used",
+        ) if key in archive} for pid in ids})
         for entity, rows in rows_by_entity.items():
             raw_records[entity].extend(rows)
         grounding.extend(archive.get("grounding", []))
@@ -967,6 +971,36 @@ def main():
         grounding = read_json(args.grounding)
     scorer = {"solar": score_solar, "rag": score_rag}[args.domain]
     result = scorer(records, gold, grounding, documents, closed_gold=args.closed_gold)
+    parsed_types = {doc["publication_id"]: "scan_or_mixed" if doc.get("ocr_pages") else
+                    "tables" if any(b["kind"] == "table" for b in doc["blocks"]) else "text"
+                    for doc in documents}
+
+    def profile(ids, output):
+        matched = output["matched_records"]
+        value_fields = ("raw_value", "metric_value", "normalized_value")
+        return {
+            "publications": sorted(ids), "metrics": output["metrics"],
+            "null_agreement_on_pairs": count_accuracy(
+                any(clean(item["prediction"].get(field)) for field in value_fields)
+                == any(clean(item["gold"].get(field)) for field in value_fields)
+                for item in matched
+            ),
+        }
+
+    def evaluate(ids):
+        actual = {name: [row for row in items if row["publication_id"] in ids] for name, items in records.items()}
+        expected = {name: [row for row in items if row["publication_id"] in ids] for name, items in gold.items()}
+        return scorer(actual, expected, [item for item in grounding if item.get("publication_id") in ids
+                                        or len(publications) == 1],
+                      [doc for doc in documents if doc["publication_id"] in ids], closed_gold=args.closed_gold)
+
+    pdf_types = defaultdict(set)
+    for pid in sorted(publications):
+        kind = parsed_types.get(pid) or run_metadata.get(pid, {}).get("pdf_type") or "unknown"
+        pdf_types[kind].add(pid)
+    result["profiles"] = {"overall": profile(publications, result), "by_publication": {
+        pid: {**profile({pid}, evaluate({pid})), **run_metadata.get(pid, {})} for pid in sorted(publications)
+    }, "by_pdf_type": {kind: profile(ids, evaluate(ids)) for kind, ids in sorted(pdf_types.items())}}
     if args.domain == "rag":
         args.output.mkdir(parents=True, exist_ok=True)
         for name, value in result.items():

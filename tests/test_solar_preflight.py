@@ -39,6 +39,10 @@ def test_d021_filter_and_conflicting_pce_are_available_to_results():
         assert any(entry["value"] == value and entry["result_parts"] for entry in located)
     assert any(entry["value"] == "5.25" and entry["source_id"] == "p12_x1" and entry["result_parts"]
                for entry in located)
+    table = next(block for block in parsed["blocks"] if block["block_id"] == "p13_t1")
+    ff = next(cell for cell in table["cells"] if cell["cell_id"] == "p13_t1_r5c3")
+    assert Extractor._printed_metric_column(table, ff, "42.2") == "FF"
+    assert any({"p12_x1", "p13_c1"}.issubset(group["source_ids"]) for group in planned["results"]["groups"])
 
 
 @pytest.mark.data

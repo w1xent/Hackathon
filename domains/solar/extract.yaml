@@ -1,4 +1,4 @@
-# Whole blocks only. The UTF-8 budget also includes the prompt and schema.
+# UTF-8 budgets include the prompt, response schema and previous entity IDs.
 max_input_bytes: 32000
 grounding_checker: alnum
 prior_fields:
@@ -16,6 +16,8 @@ forbidden_links:
   Result: [result_origin, cited, [device_id, measurement_id]]
 passes:
   - id: publication_materials
+    part_input_bytes: 32000
+    max_output_tokens: 6144
     prompt: publication_materials.md
     entities: [Publication, Material]
     sections: ['abstract', 'material|method|experimental', 'introduction']
@@ -24,6 +26,8 @@ passes:
     table_boost: 12
     kinds: [title, section_header, text, paragraph, caption, table, list_item]
   - id: devices_layers
+    part_input_bytes: 32000
+    max_output_tokens: 12288
     prompt: devices_layers.md
     entities: [Device, Layer]
     sections: ['method|experimental|fabrication|preparation|device']
@@ -32,6 +36,10 @@ passes:
     table_boost: 12
     kinds: [text, paragraph, caption, table, picture, list_item]
   - id: measurements
+    part_input_bytes: 28000
+    max_output_tokens: 8192
+    input_prior_fields:
+      Device: [device_label, device_role, architecture, active_area, area_unit]
     prompt: measurements.md
     entities: [Measurement]
     sections: ['method|experimental|characteriz|measurement|result']
@@ -39,10 +47,15 @@ passes:
     kinds: [text, paragraph, caption, table, picture, list_item]
     table_boost: 8
   - id: results
+    max_output_tokens: 8192
     prompt: results.md
     entities: [Result]
-    part_input_bytes: 18500
+    part_input_bytes: 30000
     part_prior_entities: [Material, Device, Measurement]
+    input_prior_fields:
+      Material: [material_name_raw, additives]
+      Device: [device_label, device_role, absorber_material_id]
+      Measurement: [device_id, measurement_type, scan_direction, spectrum, light_intensity, intensity_unit, stability_protocol]
     table_boost: 12
     sections: ['result|discussion|abstract|conclusion']
     terms: ['\bpce\b|\befficienc(?:y|ies)\b|fill factor|voltage|current density',

@@ -29,15 +29,17 @@ def plan(extractor, parsed, *, prior=None, identities=None):
     stages = {}
     previous = {}
     for spec, response, prompt in extractor.stages:
-        instructions, request = extractor._stage_request(spec, prompt, parsed["publication_id"], previous, identities)
+        instructions, request = extractor._stage_request(
+            spec, prompt, parsed["publication_id"], extractor._request_prior(spec, previous), identities,
+        )
         omitted = []
-        if spec.part_input_bytes is not None:
+        blocks, _, overflow = extractor._stage_context(
+            document, spec, response.model_json_schema(), instructions, request, omitted,
+        )
+        if overflow:
             instructions, request = extractor._part_inputs(spec, instructions, request)
             groups, omitted = extractor._part_requests(document, spec, response, instructions, request)
         else:
-            blocks, _, _ = extractor._stage_context(
-                document, spec, response.model_json_schema(), instructions, request, omitted,
-            )
             groups = [blocks] if blocks else []
         stages[spec.id] = {"omitted": omitted, "groups": [
             {"block_ids": [block["block_id"] for block in group],
@@ -56,7 +58,7 @@ def percentage_locations(parsed, plans):
     for block in parsed["blocks"]:
         for node in (block, *block.get("cells", ())):
             value = " ".join((node.get("text") or "", node.get("text_pdf") or ""))
-            for candidate in ("5.25", "3.85"):
+            for candidate in ("5.25", "3.85", "42.2"):
                 if re.search(r"(?<!\d)" + candidate.replace(".", "[.,]") + r"(?!\d)", value):
                     key = node.get("cell_id") or node["block_id"]
                     entries.append({"value": candidate, "source_id": key, "page": block["page"],

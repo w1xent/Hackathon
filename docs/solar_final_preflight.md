@@ -12,13 +12,13 @@ python -m eval.refresh_solar_d001 --max-requests 0
 
 ## D001
 
-Офлайн-режим воспроизводит сохранённый GPT 6 Astra и проверяет связи и источники. Режим обновления допускает до двух запросов к GPT 6 Astra для Publication/Material и Device/Layer. Старые ID подаются как подсказки только для тех же сущностей. Measurement и Result восстанавливаются из архива при совпадении идентифицирующих полей. При смене ID или его смысла сценарий сохраняет новые данные и останавливается для проверки связей.
+Офлайн-режим воспроизводит сохранённый GPT 6 Astra и проверяет связи и источники. Режим обновления запрашивает только этапы Publication/Material и Device/Layer. Каждый этап может разделиться на части. Укажите утверждённый общий бюджет из актуального предпросмотра. Старые ID подаются как подсказки только для тех же сущностей. Measurement и Result восстанавливаются из архива при совпадении идентифицирующих полей. При смене ID или его смысла сценарий сохраняет новые данные и останавливается для проверки связей.
 
 `main` повысил версию текстового слоя до 5. Для этого эксперимента нужен сохранённый JSON D001 с версией 4, на которой получен архив. Храните его отдельно от обновляемого кэша парсера.
 
 ```powershell
 $env:KIE_MODEL = 'gpt-6-astra'
-python -m eval.refresh_solar_d001 --run --max-requests 2 --parsed data/reports/role3/solar/final_preflight/D001-paid-parse.json --output data/reports/role3/solar/final_preflight/D001-refresh.json
+python -m eval.refresh_solar_d001 --run --max-requests 4 --parsed data/reports/role3/solar/final_preflight/D001-paid-parse.json --output data/reports/role3/solar/final_preflight/D001-refresh.json
 ```
 
 ## D021

@@ -80,6 +80,8 @@ def _records(document, schema, extraction):
                 fields[column] = value
             if table == "results" and fields.get("extraction_status") is None and fields.get("raw_value"):
                 fields["extraction_status"] = "extracted"
+            validation = (row.get("provenance") or {}).get("validation") or {}
+            fields.update({name: value for name, value in validation.items() if value is not None})
             ground = extraction.grounding.get((name, record_id), {}).get("_ground", {})
             sources = (_source(row, ground, document),) if table == "results" else ()
             field_status = {key: "not_reported" for key, value in fields.items() if value is None}
@@ -93,17 +95,26 @@ def _validation_input(document, records):
         if record.table != "results":
             continue
         fields = record.fields
-        device = entities.get(("devices", fields.get("device_id")), {})
-        material_id = fields.get("material_id") or device.get("absorber_material_id")
-        material = entities.get(("materials", material_id), {})
-        measurement = entities.get(("measurements", fields.get("measurement_id")), {})
-        context = adapt_record({**material, **device, **measurement, **fields})["context"]
-        for key in ("device_id", "measurement_id", "material_id"):
-            context[key] = fields.get(key)
+        if document.article.domain == "rag":
+            dataset = entities.get(("datasets", fields.get("dataset_id")), {})
+            experiment = entities.get(("experiments", fields.get("experiment_id")), {})
+            configuration = entities.get(("configurations", fields.get("config_id")), {})
+            context = adapt_record({**dataset, **configuration, **experiment, **fields})["context"]
+        else:
+            device = entities.get(("devices", fields.get("device_id")), {})
+            material_id = fields.get("material_id") or device.get("absorber_material_id")
+            material = entities.get(("materials", material_id), {})
+            measurement = entities.get(("measurements", fields.get("measurement_id")), {})
+            context = adapt_record({**material, **device, **measurement, **fields})["context"]
+            context.update(device_id=fields.get("device_id"), measurement_id=fields.get("measurement_id"),
+                           material_id=fields.get("material_id"), intensity_unit=measurement.get("intensity_unit"))
         sources = [{**asdict(s), "source_page": s.page, "source_fragment": s.fragment,
                     "grounding_status": s.status} for s in record.sources]
-        yield {**fields, "record_id": record.record_id, "publication_id": document.article.publication_id,
-               "context": context, "sources": sources}
+        payload = {**fields, "record_id": record.record_id, "publication_id": document.article.publication_id,
+                   "context": context, "sources": sources}
+        if fields.get("scale") and fields.get("scale_evidence_text") and fields.get("scale_evidence_kind"):
+            payload["scale_evidence"] = {"kind": fields["scale_evidence_kind"], "text": fields["scale_evidence_text"]}
+        yield payload
 
 
 def _normalize(document, records):
@@ -155,9 +166,10 @@ def _validate(document, records):
 
 
 def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"), max_part_requests=None,
+          max_requests=None,
           client=None):
     """Build the production stages for a configured extraction domain."""
-    from core.extract import Extractor
+    from core.extract import Extractor, IncompleteExtraction
     from core.filter import load_filter
     from core.llm import create_client
     from core.models import DOMAINS_DIR, load_schema
@@ -202,7 +214,10 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
         result = extractor.extract(
             document.parsed, classifier.classify(document.parsed), client,
             verify_pdf=True, stop_on_llm_error=True, max_part_requests=max_part_requests,
+            max_requests=max_requests,
         )
+        if result.incomplete:
+            raise IncompleteExtraction(result)
         if (not result.links_valid or len(result.passes) != len(extractor.stages)
                 or any(status not in {"completed", "cached"} for status in result.passes.values())
                 or any(d.code in {"wrong_publication", "invalid_record_id", "invalid_record"}

@@ -5,7 +5,7 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 
-from core.extract import Extractor, _atomic_write
+from core.extract import Extractor, _atomic_write, _digest
 from core.filter import load_filter, resolve_review
 from core.llm import GenerationOptions, create_client
 
@@ -16,11 +16,24 @@ def run_document(extractor, classifier, parsed, llm, *, budget, options, pass_op
     decision = resolve_review(parsed, automatic, **review) if review is not None else automatic
     result = extractor.extract(parsed, decision, llm, options=options, pass_options=pass_options, max_requests=budget,
                                verify_pdf=verify_pdf, stop_on_llm_error=True)
+    stages = {}
+    for spec, response, prompt in extractor.stages:
+        effective = (pass_options or {}).get(spec.id, options)
+        if effective is None and spec.max_output_tokens is not None:
+            effective = GenerationOptions(max_tokens=spec.max_output_tokens)
+        stages[spec.id] = {"input_bytes": spec.part_input_bytes or extractor.config.max_input_bytes,
+                           "max_output_tokens": llm.generation_options(effective).max_tokens,
+                           "prompt_sha256": _digest(prompt), "schema_sha256": _digest(response.model_json_schema())}
     return {
         "domain": result.domain, "publication_id": result.publication_id, "status": result.status,
         "model": llm.model, "decision": decision.model_dump(mode="json"),
         "automatic_decision": automatic.model_dump(mode="json"),
-        "requests_used": result.requests_used,
+        "requests_used": result.requests_used, "incomplete": result.incomplete,
+        "unprocessed_blocks": result.unprocessed_blocks, "request_log": result.request_log,
+        "parser_version": parsed.get("parser_version"), "pdf_sha256": parsed.get("sha256"),
+        "configuration": stages, "cache_namespace": extractor.cache_namespace,
+        "pdf_type": "scan_or_mixed" if parsed.get("ocr_pages") else
+                    "tables" if any(block["kind"] == "table" for block in parsed["blocks"]) else "text",
         "passes": {spec.id: result.passes.get(spec.id, "not_started") for spec, _, _ in extractor.stages},
         "parts": result.parts, "diagnostics": [asdict(item) for item in result.diagnostics],
         "links_valid": result.links_valid,
@@ -38,13 +51,13 @@ def main():
     parser.add_argument("--provider", required=True, choices=["kie", "mock"])
     parser.add_argument("--model")
     parser.add_argument("--max-requests", type=int, default=0)
-    parser.add_argument("--max-output-tokens", type=int, default=4096)
+    parser.add_argument("--max-output-tokens", type=int)
     parser.add_argument("--pass-max-tokens", action="append", default=[], metavar="PASS=TOKENS")
     parser.add_argument("--cache-dir", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--reviews", type=Path)
     args = parser.parse_args()
-    if args.max_requests < 0 or args.max_output_tokens <= 0:
+    if args.max_requests < 0 or (args.max_output_tokens is not None and args.max_output_tokens <= 0):
         parser.error("Use a nonnegative request budget and a positive output token limit")
     docs = [json.loads(path.read_bytes()) for path in args.parsed]
     ids = [doc["publication_id"] for doc in docs]
@@ -58,7 +71,7 @@ def main():
         parser.error("Reviews must be keyed by IDs of the submitted publications")
     classifier, llm = load_filter(args.domain), create_client(args.provider, model=args.model)
     extractor = Extractor(args.domain, cache_dir=args.cache_dir, cache_namespace=f"benchmark-{args.provider}")
-    options = GenerationOptions(max_tokens=args.max_output_tokens)
+    options = GenerationOptions(max_tokens=args.max_output_tokens) if args.max_output_tokens is not None else None
     stage_ids = {spec.id for spec, _, _ in extractor.stages}
     pass_options = {}
     for override in args.pass_max_tokens:

@@ -34,6 +34,7 @@ def _args(argv):
                         help="replay reference annotations from dev_gold for an integration run")
     run.add_argument("--cache-dir", type=Path, default=Path("data/cache/viniti"))
     run.add_argument("--max-part-requests", type=int, help="maximum new result-part requests per PDF")
+    run.add_argument("--max-requests", type=int, help="maximum new model requests across all passes per PDF")
     run.add_argument("--ocr-language", help="Tesseract language for the dev_gold replay")
     run.add_argument("--failed-only", action="store_true", help="retry previously failed PDFs only")
     run.add_argument("--report", type=Path, help="write JSONL with one outcome per attempted PDF")
@@ -57,6 +58,8 @@ def _adapter(spec, domain, directory):
 def _run(args, directory, pdfs, store):
     if args.max_part_requests is not None and (not args.provider or args.max_part_requests < 0):
         raise ValueError("--max-part-requests requires --provider and a nonnegative limit")
+    if args.max_requests is not None and (not args.provider or args.max_requests < 0):
+        raise ValueError("--max-requests requires --provider and a nonnegative limit")
     if args.replay_dev_gold:
         if directory.name != "dev":
             raise ValueError("dev_gold replay requires the participant dev/ directory")
@@ -71,7 +74,7 @@ def _run(args, directory, pdfs, store):
             from core.llm import LLMError
             try:
                 stages = build(args.domain, directory, provider=args.provider, cache_dir=args.cache_dir,
-                               max_part_requests=args.max_part_requests)
+                               max_part_requests=args.max_part_requests, max_requests=args.max_requests)
             except LLMError as exc:
                 raise ValueError(f"{exc.code}: {exc}") from exc
         else:

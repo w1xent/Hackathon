@@ -51,11 +51,12 @@ def test_rag_extract_and_resume_with_total_budget(tmp_path):
     result = run_document(extractor, classifier, RAG_PAPER, llm, budget=2, options=None, verify_pdf=False)
     assert result["requests_used"] == 2
     assert result["links_valid"]
-    assert [part["stage"] for part in result["parts"]] == ["results"]
+    assert result["passes"]["results"] == "completed"
+    assert result["parts"] == []
     assert result["records"]["Result"][0]["metric_k"] == 5
     result = run_document(extractor, classifier, RAG_PAPER, llm, budget=0, options=None, verify_pdf=False)
     assert result["requests_used"] == 0
-    assert result["parts"][0]["cached"]
+    assert result["passes"]["results"] == "cached"
     assert len(calls) == 4
 
 

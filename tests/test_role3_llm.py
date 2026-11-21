@@ -79,6 +79,12 @@ class LLMTests(unittest.TestCase):
             self.assertEqual(error.exception.code, code)
         content = "<think>private reasoning</think>" + json.dumps(fixture())
         self.assert_results(self.generate(create_client(mock_response=content)))
+        for prefix in ("", "<final>"):
+            content = prefix + json.dumps(fixture()) + "</final>"
+            self.assert_results(self.generate(create_client(mock_response=content)))
+        for content in ('{"bad":</final>', "<final>{}{}</final>", "{}<extra></extra></final>"):
+            with self.subTest(content=content), self.assertRaisesRegex(LLMError, "valid JSON"):
+                self.generate(create_client(mock_response=content))
 
     def test_strict_schema_and_unextractable_value(self):
         valid = fixture()["results"][0]

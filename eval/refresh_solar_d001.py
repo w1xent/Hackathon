@@ -70,8 +70,8 @@ def main():
     parser.add_argument("--parsed", type=Path, default=Path("data/parsed/solar/dev/D001.json"))
     parser.add_argument("--output", type=Path, default=REPORT.parent / "final_preflight" / "D001-replay.json")
     args = parser.parse_args()
-    if args.max_requests not in (0, 1, 2) or bool(args.max_requests) != args.run:
-        parser.error("Offline replay uses zero requests. Paid refresh requires --run and a budget of one or two.")
+    if args.max_requests < 0 or bool(args.max_requests) != args.run:
+        parser.error("Offline replay uses zero requests. A refresh requires --run and an explicit positive budget.")
     parsed = _read(args.parsed)
     decision = load_filter("solar").classify(parsed)
     original, downstream, identities = load_replay(parsed)
@@ -94,6 +94,8 @@ def main():
     _save(args.output, {
         "domain": "solar", "publication_id": "D001", "model": MODEL, "status": result.status,
         "requests_used": result.requests_used, "passes": result.passes, "links_valid": result.links_valid,
+        "incomplete": result.incomplete, "unprocessed_blocks": result.unprocessed_blocks,
+        "parts": result.parts, "request_log": result.request_log,
         "diagnostics": [asdict(item) for item in result.diagnostics], "records": records,
         "grounding": [{"entity": entity, "record_id": key, "publication_id": "D001", **value}
                       for (entity, key), value in result.grounding.items()],
