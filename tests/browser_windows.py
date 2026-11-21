@@ -1,20 +1,25 @@
 """Exercise SciExtract.exe with Chromium and synthetic data only."""
 
 from base64 import b64decode
+from csv import DictReader
+from hashlib import file_digest, sha256
 from io import BytesIO
+import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import time
 from zipfile import ZipFile
 
 from PIL import Image
 from playwright.sync_api import Locator, Page, expect, sync_playwright
-import pymupdf
 
 from core.submission import HEADERS
-from launch_sciextract import HOST, free_port, stop_server, wait_until_ready
+from launch_sciextract import is_ready, stop_server
+from tests.windows_fixtures import mock_kie, synthetic_paper
 
 
 def select_first_row(page: Page) -> None:
@@ -54,7 +59,6 @@ def check_solar(page: Page) -> None:
     expect(page.get_by_text("По этим условиям результатов нет.", exact=True)).to_be_visible()
     search.fill("Voc")
     search.press("Enter")
-    select_first_row(page)
     expect(page.get_by_text("D001 · S3", exact=True)).to_be_visible()
     check_highlight(page)
 
@@ -100,72 +104,178 @@ def check_rag(page: Page) -> None:
             raise AssertionError("RAG results are missing from the downloaded archive")
 
 
-def check_pdf_upload(page: Page) -> None:
+def open_uploads(page):
     page.locator(".st-key-navlink_upload button").click()
-    with pymupdf.open() as pdf:
-        for index in range(1, 3):
-            pdf.new_page().insert_text((45, 60), f"Synthetic page {index}")
-        contents = pdf.tobytes()
-    uploader = page.locator('input[type="file"]')
-    uploader.set_input_files({"name": "browser-fixture.pdf", "mimeType": "application/pdf", "buffer": contents})
-    expect(page.get_by_role("heading", name="browser-fixture.pdf")).to_be_visible()
-    expect(page.get_by_role("img", name="Страница 1 PDF")).to_be_visible()
-    page_number = page.locator('[class*="st-key-upload_page_upload-"] input')
-    page_number.fill("2")
-    page_number.press("Enter")
-    expect(page.get_by_role("img", name="Страница 2 PDF")).to_be_visible()
+
+
+def upload_fixture(page: Page, name: str) -> str:
+    contents = synthetic_paper(name)
+    page.locator('input[type="file"]').set_input_files(
+        {"name": name, "mimeType": "application/pdf", "buffer": contents}
+    )
+    expect(page.get_by_role("heading", name=name)).to_be_visible()
     page.get_by_role("button", name="Сохранить PDF").click()
     expect(page.get_by_text("PDF сохранён в корпусе загрузок.")).to_be_visible()
+    return f"upload-{sha256(contents).hexdigest()}"
+
+
+def submit_pdf(page, label):
+    label_text = "Разрешаю отправить данные этой публикации в KIE"
+    if not page.get_by_role("checkbox", name=label_text).is_checked():
+        page.get_by_text(label_text, exact=True).click()
+    page.get_by_role("button", name=label, exact=True).click()
+
+
+def successful_upload(page):
+    expect(page.get_by_text("Обработка завершена. Данные сохранены в SQLite.")).to_be_visible(timeout=300000)
+    page.get_by_role("button", name="Открыть записи", exact=True).click()
+    expect(page.get_by_role("button", name="Открыть PDF")).to_be_visible(timeout=20000)
+
+
+def check_csv(page, publication_id):
+    page.get_by_role("button", name="Выгрузить CSV", exact=True).click()
+    page.get_by_role("button", name="Сформировать ZIP").click()
+    with page.expect_download() as saved:
+        page.get_by_role("button", name="Скачать ZIP").click()
+    with ZipFile(saved.value.path()) as archive:
+        assert set(archive.namelist()) == {f"{table}.csv" for table in HEADERS["solar"]}
+        rows = list(DictReader(archive.read("results.csv").decode("utf-8").splitlines()))
+        row, = rows
+        assert row["publication_id"] == publication_id and row["raw_value"] == "22.4", row
+        assert row["source_page"] == "1" and "22.4" in row["source_fragment"], row
+
+
+def set_key(page, key):
+    settings = page.get_by_text("Ключ API KIE", exact=True)
+    if not page.get_by_label("Ключ KIE", exact=True).is_visible():
+        settings.click()
+    page.get_by_label("Ключ KIE", exact=True).fill(key)
+    page.get_by_role("button", name="Сохранить ключ KIE").click()
+    expect(page.get_by_text("Ключ KIE сохранён на этом компьютере.")).to_be_visible()
+
+
+def check_portable_upload(page, mock, user_dir):
+    open_uploads(page)
+    tesseract = Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe").is_file() or Path(
+        r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe").is_file()
+    if not tesseract:
+        expect(page.get_by_text("Tesseract не найден.", exact=False)).to_be_visible()
+    pid = upload_fixture(page, "fresh paper.pdf")
+    expect(page.get_by_role("img", name="Страница 1 PDF")).to_be_visible()
+    expect(page.get_by_role("button", name=re.compile("Убрать файл"))).to_be_visible()
     page.get_by_role("button", name=re.compile("Убрать файл")).click()
-    expect(page.get_by_role("heading", name="browser-fixture.pdf")).to_have_count(0)
     page.reload()
-    page.locator(".st-key-navlink_upload button").click()
-    saved_pdf = page.get_by_role("combobox", name="PDF из корпуса загрузок")
-    select_option(page, saved_pdf, r"^browser-fixture\.pdf · ")
-    page.get_by_text("Разрешаю отправить данные этой публикации в KIE", exact=True).click()
-    page.get_by_role("button", name="Обработать PDF").click()
-    expect(page.get_by_text("Обработка завершена. Данные сохранены в SQLite.")).to_be_visible(timeout=20000)
-    page.get_by_role("button", name="Открыть записи").click()
-    expect(page.get_by_test_id("stDataFrame")).to_be_visible()
+    open_uploads(page)
+    saved = page.get_by_role("combobox", name="PDF из корпуса загрузок")
+    expect(saved).to_have_value(re.compile(r"^fresh paper\.pdf · "))
+
+    submit_pdf(page, "Обработать PDF")
+    expect(page.get_by_text("Сохрани ключ в разделе", exact=False)).to_be_visible(timeout=45000)
+    set_key(page, "invalid-test-key")
+    submit_pdf(page, "Повторить обработку")
+    expect(page.get_by_text("KIE отклонил ключ или доступ.", exact=False)).to_be_visible(timeout=300000)
+    print("New PDF: missing and rejected API keys diagnosed by the packaged CLI", flush=True)
+    set_key(page, "synthetic-test-key")
+    assert 'KIE_API_KEY="synthetic-test-key"' in (user_dir / "SciExtract" / ".env").read_text(encoding="utf-8")
+    submit_pdf(page, "Повторить обработку")
+    successful_upload(page)
+    expect(page.get_by_text("Источник подтверждён", exact=True)).to_be_visible()
+    expect(page.get_by_text("22.4%", exact=False).first).to_be_visible()
+    page.get_by_role("button", name="Открыть PDF").click()
+    expect(page.get_by_role("img", name="Страница 1 PDF")).to_be_visible()
+    page.get_by_role("button", name=re.compile("К записи")).click()
+    check_csv(page, pid)
+    print("New PDF: saved after reload, bundled CLI ran, verified source opened, seven CSVs checked", flush=True)
+
+    open_uploads(page)
+    mock.fail_results = True
+    interrupted = upload_fixture(page, "retry paper.pdf")
+    submit_pdf(page, "Обработать PDF")
+    expect(page.get_by_text("KIE требует оплату.", exact=False)).to_be_visible(timeout=300000)
+    expect(page.get_by_text("Шаг конвейера — results", exact=True)).to_be_visible()
+    page.get_by_text("Предпросмотр сохранённого PDF", exact=True).click()
+    expect(page.get_by_role("img", name="Страница 1 PDF").last).to_be_visible()
+    export_page = page.context.new_page()
+    try:
+        export_page.goto(page.url)
+        export_page.get_by_role("button", name="Выгрузить CSV", exact=True).click()
+        expect(export_page.get_by_role("button", name="Сформировать ZIP")).to_be_disabled()
+        expect(export_page.get_by_role("button", name="Скачать ZIP")).to_have_count(0)
+    finally:
+        export_page.close()
+    selected = page.get_by_role("combobox", name="PDF из корпуса загрузок")
+    expect(selected).to_have_value(re.compile(r"^retry paper\.pdf · "))
+    mock.fail_results = False
+    before_retry = len(mock.calls)
+    submit_pdf(page, "Повторить обработку")
+    successful_upload(page)
+    assert mock.calls[before_retry:] == [(interrupted, "results")], mock.calls[before_retry:]
+    print("Incomplete PDF: billing and stage shown, PDF accessible, export blocked, retry reused cached passes",
+          flush=True)
+
+    open_uploads(page)
+    mock.dispute = True
+    upload_fixture(page, "disputed paper.pdf")
+    submit_pdf(page, "Обработать PDF")
+    expect(page.get_by_text("Записей для ручной сверки источника: 1.", exact=False)).to_be_visible(timeout=300000)
+    successful_upload(page)
+    expect(page.get_by_text("Нужна ручная сверка", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Открыть PDF").click()
+    expect(page.get_by_role("img", name="Страница 1 PDF")).to_be_visible()
+    page.get_by_role("button", name=re.compile("К записи")).click()
+    page.get_by_role("button", name="Выгрузить CSV", exact=True).click()
+    expect(page.get_by_role("button", name="Сформировать ZIP")).to_be_enabled()
+    print("Disputed source: run completed, record and PDF visible, final export available", flush=True)
 
 
-def fixture_engine(directory: Path) -> Path:
-    folder = directory / "test engine"
-    folder.mkdir()
-    project = Path(__file__).resolve().parents[1]
-    (folder / "cli.py").write_text(
-        "import sys\n"
-        f"sys.path.insert(0, {str(project)!r})\n"
-        "from cli import main\n"
-        "args = sys.argv[1:]\n"
-        "idx = args.index('--provider')\n"
-        "args[idx:idx + 2] = ['--adapter', 'tests.test_ui_ingest:fixture_stages']\n"
-        "raise SystemExit(main(args))\n",
-        encoding="utf-8",
-    )
-    return folder
+def launcher_url(process, log):
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            details = log.read_text(encoding="utf-8", errors="replace")
+            raise RuntimeError(f"SciExtract exited at launch with code {process.returncode}\n{details}")
+        if match := re.search(r"SciExtract: http://127\.0\.0\.1:(\d+)", log.read_text(encoding="utf-8",
+                                                                                     errors="replace")):
+            if is_ready(int(match[1])):
+                return f"http://127.0.0.1:{match[1]}"
+        time.sleep(0.2)
+    details = log.read_text(encoding="utf-8", errors="replace")
+    raise RuntimeError(f"No SciExtract URL in the startup log\n{details}")
 
 
-def main() -> None:
-    sys.stdout.reconfigure(encoding="utf-8")
-    executable = Path(sys.argv[1]).resolve()
-    if not executable.is_file():
-        raise FileNotFoundError(executable)
-    output = Path("build/browser-check")
-    output.mkdir(parents=True, exist_ok=True)
-    port = free_port()
-    url = f"http://{HOST}:{port}"
-    with TemporaryDirectory(prefix="sciextract-browser-") as directory, (output / "server.log").open("wb") as log:
-        data = Path(directory)
-        engine = fixture_engine(data)
-        server = subprocess.Popen([str(executable), "--serve", str(port), "--engine-project", str(engine),
-                                   "--engine-python", sys.executable, "--uploads-dir", str(data / "uploads")],
-                                  cwd=executable.parent,
-                                  stdout=log, stderr=subprocess.STDOUT)
+def portable_environment(profile, mock, certificate):
+    env = {key.upper(): value for key, value in os.environ.items()
+           if not key.upper().startswith(("KIE_", "SCIEXTRACT_", "PYTHON", "HF_", "DOCLING_"))
+           and key.upper() not in {"TESSERACT_CMD", "TESSDATA_PREFIX", "VINITI_ENV_FILE"}}
+    windir = Path(env["SYSTEMROOT"])
+    env["PATH"] = os.pathsep.join(map(str, (windir / "System32", windir)))
+    assert shutil.which("python.exe", path=env["PATH"]) is None
+    env.update(LOCALAPPDATA=str(profile), HF_HUB_OFFLINE="1", KIE_BASE_URL=mock.url,
+               KIE_STRUCTURED_OUTPUTS="json_schema", SSL_CERT_FILE=str(certificate), NO_PROXY="127.0.0.1")
+    return env
+
+
+def verify_browser(executable, directory, output):
+    log_path = output / "portable-server.log"
+    profile = directory / "Чистый профиль"
+    profile.mkdir()
+    with mock_kie(directory) as (mock, certificate), log_path.open("wb") as log:
+        env = portable_environment(profile, mock, certificate)
+        engine = executable.parent / "engine"
+        python = engine / "python.exe"
+        check_env = {**env, "DOCLING_ARTIFACTS_PATH": str(engine / "models"),
+                     "HF_HOME": str(profile / "ocr-hf-cache")}
+        checker = Path(__file__).with_name("check_windows_ocr.py").resolve()
+        with (output / "ocr.log").open("wb") as check_log:
+            ocr = subprocess.run([python, "-I", "-X", "utf8", checker], cwd=profile, env=check_env,
+                                 stdout=check_log, stderr=subprocess.STDOUT, timeout=300)
+        print((output / "ocr.log").read_text(encoding="utf-8", errors="replace").strip(), flush=True)
+        print("Launch: no arguments, no Python on PATH, fresh profile, relocated ZIP, offline model files", flush=True)
+
+        server = subprocess.Popen([str(executable)], cwd=profile, env=env, stdout=log, stderr=subprocess.STDOUT)
         try:
-            wait_until_ready(server, port)
-            with sync_playwright() as playwright:
-                browser = playwright.chromium.launch()
+            url = launcher_url(server, log_path)
+            with sync_playwright() as playwright, playwright.chromium.launch() as browser:
                 context = browser.new_context(viewport={"width": 1440, "height": 900}, accept_downloads=True)
                 context.route("**/*", lambda route: (
                     route.continue_() if route.request.url.startswith(url + "/") else route.abort()
@@ -173,28 +283,57 @@ def main() -> None:
                 context.tracing.start(screenshots=True, snapshots=True)
                 failures = []
                 try:
-                    for check in (check_solar, check_rag, check_pdf_upload):
+                    for name, check in (
+                        ("solar_demo", check_solar), ("rag_demo", check_rag),
+                        ("portable_upload", lambda page: check_portable_upload(page, mock, profile)),
+                    ):
                         page = context.new_page()
+                        page.on("pageerror", lambda error: print(f"Browser error: {error}", flush=True))
                         try:
                             page.goto(url)
                             expect(page).to_have_title("SciExtract")
                             check(page)
                             expect(page.get_by_test_id("stException")).to_have_count(0)
-                            print(f"{check.__name__}: OK", flush=True)
+                            print(f"{name}: OK", flush=True)
                         except Exception as error:
-                            error.add_note(check.__name__)
+                            error.add_note(name)
                             failures.append(error)
                             print(page.locator("main").inner_text(timeout=2000)[:4500], flush=True)
-                            page.screenshot(path=output / f"{check.__name__}.png", full_page=True)
+                            page.screenshot(path=output / f"{name}-failed.png", full_page=True)
                         finally:
                             page.close()
                     if failures:
                         context.tracing.stop(path=output / "trace.zip")
                         raise ExceptionGroup("SciExtract browser checks failed", failures)
                 finally:
-                    browser.close()
+                    context.close()
         finally:
+            if server.poll() is None:
+                subprocess.run([str(Path(env["SYSTEMROOT"]) / "System32" / "taskkill.exe"),
+                                "/PID", str(server.pid), "/T", "/F"], stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, check=False)
             stop_server(server)
+        ocr.check_returncode()
+
+
+def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")
+    archive = Path(sys.argv[1]).resolve()
+    with archive.open("rb") as handle:
+        digest = file_digest(handle, "sha256").hexdigest()
+    assert archive.with_suffix(".zip.sha256").read_text(encoding="ascii").split()[0] == digest
+    print(f"SHA-256 {digest}  {archive.name}", flush=True)
+    output = Path("build/browser-check").resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix="sciextract-") as workspace:
+        directory = Path(workspace)
+        package = directory / "Новая папка"
+        with ZipFile(archive) as zipped:
+            required = {"SciExtract.exe", "engine/python.exe", "engine/.env.example",
+                        "engine/Lib/site-packages/cli.py"}
+            assert required.issubset(zipped.namelist()), sorted(required - set(zipped.namelist()))
+            zipped.extractall(package)
+        verify_browser(package / "SciExtract.exe", directory, output)
 
 
 if __name__ == "__main__":

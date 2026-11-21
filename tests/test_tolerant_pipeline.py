@@ -125,8 +125,9 @@ def _many_results_document():
     return parsed
 
 
-def _part_failing_client(calls):
+def _part_failing_client(calls, error=None):
     seen = {"results": 0}
+    error = error or LLMError("schema_validation", "JSON failed schema validation: extra_forbidden")
 
     def transport(_model, messages, schema, _options):
         stage = schema["title"].removeprefix("Pass_")
@@ -134,34 +135,37 @@ def _part_failing_client(calls):
         if stage == "results":
             seen["results"] += 1
             if seen["results"] == 1:
-                raise LLMError("schema_validation", "JSON failed schema validation: extra_forbidden")
+                raise error
             return json.dumps({"Result": []})
         return json.dumps(answers()[stage])
 
     return LLMClient("test-mock", transport)
 
 
-def _results_parts(tmp_path, monkeypatch, tolerant_mode):
+def _results_parts(tmp_path, monkeypatch, tolerant_mode, error=None):
     if tolerant_mode:
         monkeypatch.setenv("VINITI_TOLERANT", "1")
     else:
         monkeypatch.delenv("VINITI_TOLERANT", raising=False)
     calls = []
     extractor = Extractor("solar", domains_dir=_small_parts_domain(tmp_path))
-    result = extractor.extract(_many_results_document(), decision(), _part_failing_client(calls))
+    result = extractor.extract(_many_results_document(), decision(), _part_failing_client(calls, error))
     return calls, [p for p in result.parts if p["stage"] == "results"]
 
 
-def test_failed_part_blocks_rest_by_default(tmp_path, monkeypatch):
-    calls, parts = _results_parts(tmp_path, monkeypatch, tolerant_mode=False)
-    assert len(parts) >= 2 and calls.count("results") == 1
-    assert [p["status"] for p in parts][1:] == ["pending"] * (len(parts) - 1)
-
-
-def test_failed_part_does_not_block_rest_in_tolerant_mode(tmp_path, monkeypatch):
-    calls, parts = _results_parts(tmp_path, monkeypatch, tolerant_mode=True)
+@pytest.mark.parametrize("tolerant_mode", [False, True])
+def test_failed_part_does_not_block_rest(tmp_path, monkeypatch, tolerant_mode):
+    """Цикл частей роли 3 (`_request_part`): сбой одной части не останавливает остальные части этапа."""
+    calls, parts = _results_parts(tmp_path, monkeypatch, tolerant_mode)
     assert len(parts) >= 2 and calls.count("results") == len(parts)
     assert parts[0]["status"] == "failed" and all(p["status"] == "completed" for p in parts[1:])
+
+
+@pytest.mark.parametrize("tolerant_mode", [False, True])
+def test_billing_error_stops_remaining_parts(tmp_path, monkeypatch, tolerant_mode):
+    calls, parts = _results_parts(tmp_path, monkeypatch, tolerant_mode, LLMError("billing_required", "No balance"))
+    assert len(parts) >= 2 and calls.count("results") == 1
+    assert parts[0]["status"] == "failed" and all(p["status"] == "pending" for p in parts[1:])
 
 
 # ---------------------------------------------------------------- значения графиков и таблицы с числами

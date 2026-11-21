@@ -227,7 +227,8 @@ def _kie_client(model: str | None, timeout: float, *, offline=False) -> "LLMClie
     except ImportError:
         raise LLMError("missing_dependency", "Install python-dotenv to load KIE settings.") from None
 
-    config = dotenv_values(_PROJECT_ENV, interpolate=False, encoding="utf-8-sig")
+    config = dotenv_values(os.environ.get("VINITI_ENV_FILE") or _PROJECT_ENV,
+                           interpolate=False, encoding="utf-8-sig")
 
     def setting(name: str, default: str = "") -> str:
         return (os.environ.get(name, config.get(name)) or default).strip()

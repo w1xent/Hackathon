@@ -71,7 +71,7 @@ def comparison_input(card: dict) -> dict:
     }
 
 
-def make_export(store: Store, domain: str, corpus: Corpus, selected: list[str] | None):
+def make_export(store: Store, domain: str, corpus: Corpus, selected: list[str] | None, *, review=None):
     if selected == []:
         raise ValueError("Выбери хотя бы одну публикацию.")
     pdfs = select_pdfs(corpus.pdf_dir, selected or ())
@@ -80,7 +80,7 @@ def make_export(store: Store, domain: str, corpus: Corpus, selected: list[str] |
         check_template(domain, template)
     with TemporaryDirectory(prefix="sciextract-") as temp:
         target = Path(temp) / "csv"
-        counts = export_csv(store, domain, corpus.pdf_dir, pdfs, target)
+        counts = export_csv(store, domain, corpus.pdf_dir, pdfs, target, review=review)
         result = BytesIO()
         with ZipFile(result, "w", compression=ZIP_DEFLATED) as archive:
             for csv_file in sorted(target.glob("*.csv")):

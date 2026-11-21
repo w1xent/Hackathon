@@ -36,7 +36,7 @@ def plan(extractor, parsed, *, prior=None, identities=None, records=None):
         blocks, _, overflow = extractor._stage_context(
             document, spec, response.model_json_schema(), instructions, request, omitted,
         )
-        if overflow:
+        if overflow or any(extractor._table_over_limit(block, spec) for block in blocks):
             instructions, request = extractor._part_inputs(spec, instructions, request)
             groups, omitted = extractor._part_requests(document, spec, response, instructions, request)
         else:
