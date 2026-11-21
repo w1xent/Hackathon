@@ -167,7 +167,8 @@ def check_portable_upload(page, mock, user_dir):
     page.get_by_role("button", name=re.compile("Убрать файл")).click()
     page.reload()
     open_uploads(page)
-    expect(page.locator(".st-key-saved_pdf_solar")).to_contain_text("fresh paper.pdf")
+    saved = page.get_by_role("combobox", name="PDF из корпуса загрузок")
+    expect(saved).to_have_value(re.compile(r"^fresh paper\.pdf · "))
 
     submit_pdf(page, "Обработать PDF")
     expect(page.get_by_text("Сохрани ключ в разделе", exact=False)).to_be_visible(timeout=45000)
