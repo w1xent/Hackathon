@@ -146,7 +146,8 @@ def test_solar_d006_title_and_authors():
     pdf = ROOT / "data" / "packs" / "solar" / "dev" / "D006.pdf"
     if not pdf.exists():
         pytest.skip("нет Solar D006")
-    r = extract(pdf, load_parsed("solar", "dev", "D006"))
+    parsed = load_parsed("solar", "dev", "D006") or {"domain": "solar", "blocks": []}
+    r = extract(pdf, parsed)
     assert r["title"].startswith("Band Gap Narrowing in Lead-Halide Perovskites") and r["title_source"] == "layout"
     assert r["authors"] == "Shi Y.; Chu W.; Zhang L.; Wang B.; Saidi W.A.; Zhao J.; Prezhdo O.V."
     assert r["missing_reasons"] == {}
