@@ -10,7 +10,7 @@ from core.llm import GenerationOptions, LLMError, create_client
 from eval.run_extraction import _persist, check_resume, run_document
 
 from .test_core_integration import _stage_fixture_pdf
-from .test_role3_extract import answers, document, mock_client
+from .test_role3_extract import answers, decision, document, mock_client
 
 
 def test_budget_limited_blocks_are_saved_and_block_export(tmp_path, monkeypatch, capsys):
@@ -67,6 +67,52 @@ def test_result_part_includes_figure_without_numeric_ocr():
     assert not omitted
     assert {b["block_id"] for b in groups[0]} == {"p6_f7", "p6_x1"}
     assert {b["block_id"] for b in groups[1]} == {"p7_x1"}
+
+
+@pytest.mark.parametrize("domain", ["solar", "rag"])
+def test_image_readings_are_evidence_even_without_caption_or_ocr(domain):
+    extractor = Extractor(domain)
+    spec, response, prompt = extractor.stages[-1]
+    figure = {"block_id": "p6_f7", "page": 6, "kind": "picture", "label": "Figure 7",
+              "chart_values": [{"value": "0.85", "printed": False, "unit": None}]}
+    document = _Document({"blocks": [figure]})
+    expected = [{"value": "0.85", "printed": False}]
+    blocks, ids, omitted = document.context(spec, 1000)
+    assert not omitted
+    assert ids == {"p6_f7"} and blocks[0]["chart_values"] == expected
+    assert all(not b.get("chart_values") for earlier, _, _ in extractor.stages[:-1]
+               for b in document.context(earlier, 1000)[0])
+    groups, omitted = extractor._part_requests(document, spec, response, prompt, {})
+    assert not omitted and groups[0][0]["chart_values"] == expected
+    figure["chart_values"][0]["value"] = "0" * 40000
+    groups, omitted = extractor._part_requests(document, spec, response, prompt, {})
+    assert not groups and omitted == ["p6_f7"]
+
+
+@pytest.mark.parametrize("partitioned", [False, True])
+def test_image_readings_add_instructions_only_to_requests_that_use_them(tmp_path, partitioned):
+    raw = document()
+    calls = []
+    client = mock_client(answers(), calls)
+    extractor = Extractor("solar", cache_dir=tmp_path / "cache")
+    options = {"max_part_requests": 10} if partitioned else {}
+    if partitioned:
+        spec, response, prompt = extractor.stages[-1]
+        extractor.stages[-1] = (spec.model_copy(update={"table_rows_per_part": 1}), response, prompt)
+        table = next(b for b in raw["blocks"] if b["kind"] == "table")
+        table["cells"].append({"cell_id": "p3_t1_r2c1", "row": 2, "col": 1, "text_pdf": "20.5"})
+    extractor.extract(raw, decision(), client, **options)
+    assert all("chart_values are readings" not in prompt for _, _, prompt in calls)
+
+    calls.clear()
+    raw["blocks"].append({"block_id": "p4_f7", "page": 4, "kind": "picture", "label": "Figure 7",
+                          "chart_values": [{"value": "0.85", "printed": False}]})
+    extractor.extract(raw, decision(), client, **options)
+    assert calls
+    assert all(stage == "results" for stage, _, _ in calls)
+    assert any(any(block.get("chart_values") for block in payload["blocks"]) for _, payload, _ in calls)
+    for _, payload, prompt in calls:
+        assert ("chart_values are readings" in prompt) == any(b.get("chart_values") for b in payload["blocks"])
 
 
 def test_d002_resume_requires_original_count_and_next_request_key():

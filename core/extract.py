@@ -22,6 +22,12 @@ from core.solar_records import make_table_record, table_record_value
 
 
 _FIGURE_REFERENCE = re.compile(r"\b(?:fig\.?|figure)\s*(\d+)\b", re.I)
+_FIGURE_KINDS = {"picture", "chart", "figure"}
+_CHART_INSTRUCTIONS = (
+    "\nchart_values are readings from the figure image. For a result from chart_values, set source_figure "
+    "to the figure label and cite only its block_id in provenance.source_block_ids. Copy value to raw_value, "
+    "prefixed with ~ if printed is false. Leave source_fragment unset: the reading requires visual review."
+)
 _STOP_REQUESTS = {"authorization", "billing_required", "missing_token", "rate_limit"}
 _GATEWAY_STATUS = {502, 503, 504}
 
@@ -193,7 +199,10 @@ class _Document:
     def context(self, spec: PassSpec, budget: int, *, omitted_ids: list[str] | None = None) -> tuple[list[dict], set[str], int]:
         ranked = []
         for block_id, block in self.blocks.items():
-            if block.get("kind") not in spec.kinds:
+            chart_values = (
+                block.get("chart_values") if "Result" in spec.entities and block.get("kind") in _FIGURE_KINDS else None
+            )
+            if block.get("kind") not in spec.kinds and not chart_values:
                 continue
             section = self.sections[block_id]
             if re.search(r"\b(?:references|bibliography|literature cited)\b", section, re.I):
@@ -233,20 +242,24 @@ class _Document:
             if spec.part_selection == "context" and block["kind"] == "table":
                 score += 1
             captioned_figure = spec.include_captioned_figures and block["kind"] in {"picture", "chart"} and captions
-            if not (score or priority_table or captioned_figure) or not searchable.strip():
+            if not chart_values and (not (score or priority_table or captioned_figure) or not searchable.strip()):
                 continue
             if block.get("kind") == "table":
                 score += spec.table_boost
             priority_section = any(re.search(pattern, section, re.I) for pattern in spec.priority_sections)
-            ranked.append((priority_table, priority_section, score, block, captions))
+            ranked.append((priority_table, priority_section, score, block, captions, chart_values))
         chosen, ids, omitted = [], set(), 0
-        for _, _, _, block, captions in sorted(ranked, key=lambda item: item[:3], reverse=True):
+        for _, _, _, block, captions, chart_values in sorted(ranked, key=lambda item: item[:3], reverse=True):
             payload = {
                 key: block[key] for key in
                 ("block_id", "page", "kind", "text", "text_pdf", "label", "markdown", "flags", "reviewed_context")
                 if key in block
             }
             payload["section"] = self.sections[block["block_id"]]
+            if chart_values:
+                payload["chart_values"] = [
+                    {key: value for key, value in item.items() if value is not None} for item in chart_values
+                ]
             if " ".join((payload.get("text") or "").split()) == " ".join((payload.get("text_pdf") or "").split()):
                 payload.pop("text", None)
             if block.get("cells"):
@@ -419,6 +432,8 @@ class Extractor:
                     break
                 continue
             request["blocks"] = blocks
+            if any(block.get("chart_values") for block in blocks):
+                instructions += _CHART_INSTRUCTIONS
             key = _digest({
                 "version": 3, "namespace": self.cache_namespace, "domain": self.domain,
                 "parser_version": parsed.get("parser_version"), "pdf_sha256": parsed.get("sha256"),
@@ -586,7 +601,7 @@ class Extractor:
                 continue
             content = " ".join(block.get(key) or "" for key in ("text", "text_pdf", "markdown"))
             content = re.sub(r"https?://\S+", "", content)
-            if spec.part_selection == "context" or block["kind"] == "table" or (
+            if spec.part_selection == "context" or block["kind"] == "table" or block.get("chart_values") or (
                 spec.include_captioned_figures and block["kind"] in {"picture", "chart"} and block.get("captions")
             ) or (
                 re.search(r"\d", content) and any(re.search(term, content, re.I) for term in spec.terms)
@@ -595,7 +610,7 @@ class Extractor:
         base = len((instructions + json.dumps(response.model_json_schema(), ensure_ascii=False)
                     + _json(request)).encode("utf-8")) + 512
         budget = (spec.part_input_bytes or self.config.max_input_bytes) - base - 512
-        groups = self._figure_evidence_groups(candidates, budget) if spec.include_captioned_figures else []
+        groups = self._figure_evidence_groups(candidates, budget, spec.include_captioned_figures)
         grouped = {block["block_id"] for group in groups for block in group}
         oversized = []
         current, cost = [], 0
@@ -621,8 +636,8 @@ class Extractor:
                         if not residual:
                             oversized.append(f"{block['block_id']} ({key})")
                         fragments.extend(residual)
-            elif block["kind"] == "table":
-                # With no structured rows there is no safe way to repeat column headers.
+            elif block["kind"] == "table" or block.get("chart_values"):
+                # Keep unsplittable table and figure evidence visible in the completeness report.
                 oversized.append(block["block_id"])
                 continue
             else:
@@ -647,12 +662,14 @@ class Extractor:
         return groups, oversized
 
     @staticmethod
-    def _figure_evidence_groups(blocks, budget):
+    def _figure_evidence_groups(blocks, budget, include_captioned=True):
         """Keep figures with passages referring to them on the same page when the group fits."""
         figures = {block["block_id"] for block in blocks
-                   if block["kind"] in {"picture", "chart"} and block.get("captions")}
+                   if block.get("chart_values") or (
+                       include_captioned and block["kind"] in {"picture", "chart"} and block.get("captions")
+                   )}
         figure_refs = {(block["page"], ref) for block in blocks if block["block_id"] in figures
-                       for evidence in [block, *block["captions"]] for field in ("label", "text", "text_pdf")
+                       for evidence in [block, *block.get("captions", [])] for field in ("label", "text", "text_pdf")
                        for ref in _FIGURE_REFERENCE.findall(evidence.get(field) or "")}
 
         def has_figure_evidence(block):
@@ -779,6 +796,9 @@ class Extractor:
         first_part = len(result.parts)
         for number, blocks in enumerate(groups, 1):
             payload = {**request, "blocks": blocks}
+            part_instructions = instructions
+            if any(block.get("chart_values") for block in blocks):
+                part_instructions += _CHART_INSTRUCTIONS
             if "part" in request:
                 payload["part"] = {"number": number}
             allowed = set()
@@ -791,7 +811,7 @@ class Extractor:
                 "domain": self.domain, "parser_version": parsed.get("parser_version"),
                 "text_version": parsed.get("text_version"), "sha256": parsed.get("sha256"),
                 "model": llm.model, "options": llm.generation_options(options).model_dump(mode="json"),
-                "prompt": instructions, "schema": schema, "payload": payload,
+                "prompt": part_instructions, "schema": schema, "payload": payload,
                 "replayed_requests": result.replayed_requests,
             })
             entry = {
@@ -799,7 +819,7 @@ class Extractor:
                 "cell_ids": [cell["cell_id"] for block in blocks for cell in block.get("cells", [])],
                 "source_ids": sorted(allowed),
                 "context_bytes": len(_json(blocks).encode("utf-8")),
-                "input_bytes": len((instructions + _json(payload) + json.dumps(schema, ensure_ascii=False)).encode("utf-8")),
+                "input_bytes": len((part_instructions + _json(payload) + json.dumps(schema, ensure_ascii=False)).encode("utf-8")),
                 "max_output_tokens": llm.generation_options(options).max_tokens,
                 "status": "pending", "cached": False, "requests": 0, "row_count": 0,
             }
@@ -838,7 +858,7 @@ class Extractor:
                         _atomic_write(path.with_suffix(".invalid-cache.json"),
                                       _json({"raw_cache": invalid_cache.decode("utf-8", errors="replace")}))
                     answer, halt_requests = self._request_part(
-                        path, entry, llm, response, options, instructions, payload, schema, limit,
+                        path, entry, llm, response, options, part_instructions, payload, schema, limit,
                     )
                 except OSError:
                     entry.update(status="failed", error="cache_write")
@@ -1463,7 +1483,8 @@ class Extractor:
                 ]
                 if evidence.source_figure:
                     usable = [] if invalid or evidence.source_page is None else sorted(
-                        source_ids, key=lambda bid: not document.sources[bid].get("parent"))
+                        (bid for bid in source_ids if not document.sources[bid].get("chart_values")),
+                        key=lambda bid: not document.sources[bid].get("parent"))
                     review = self._ground_figure(grounder, document, result.publication_id, evidence,
                                                  context, usable)
                 elif invalid or not source_ids or evidence.source_page is None:
