@@ -52,7 +52,10 @@ class Provenance(_StrictModel):
     raw_value: str | None = None
     raw_unit: str | None = None
     missing_reason: Literal["not_reported"] | None = None
-c
+    grounding_status: Annotated[
+        Literal["verified", "visual_only", "needs_review"],
+        WithJsonSchema({"enum": ["verified", "needs_review"], "type": "string"}),
+    ] | None = None
     result_origin: Literal["primary", "cited"] | None = None
 
 

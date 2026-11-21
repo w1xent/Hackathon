@@ -33,7 +33,9 @@ def _read_pdf(article, *, ocr_language=None):
             method = "native"
             if not words and ocr_language:
                 try:
-                    textpage = page.get_textpage_ocr(language=ocr_language, dpi=300, full=True)
+                    from core.tesseract import tessdata_dir  # PyMuPDF без TESSDATA_PREFIX не находит модели
+                    textpage = page.get_textpage_ocr(language=ocr_language, dpi=300, full=True,
+                                                     tessdata=tessdata_dir())
                 except RuntimeError as exc:
                     raise RuntimeError(f"OCR failed on page {number}: {exc}") from exc
                 words = page.get_text("words", textpage=textpage)
