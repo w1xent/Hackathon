@@ -108,3 +108,59 @@ def test_page1_authors_regressions(rag_dev, pub, expected):
     """Без кэша разбора и без метаданных: авторы берутся со страницы под блоком названия."""
     r = extract(pathlib.Path(rag_dev / f"{pub}.pdf"), None)
     assert expected <= {_fold(n.split()[-1]) for n in r["authors_list"]}
+
+
+# ---------------------------------------------------------------- P1: служебные заголовки, формат Solar, сканы
+
+from core.bibliography import _COUNTRY_TAIL, junk_title  # noqa: E402
+
+
+@pytest.mark.parametrize("title,junk", [
+    ("cm4c02530 1..10", True), ("fenrg-2021-692059 1..7", True), ("degruyter_htmp_htmp-2021-0047 439..445 ++", True),
+    ("PathTowardHigh-EﬃciencyCZTSSolar CellswithBuﬀerLayerOptimization", True), ("Microsoft Word - draft", True),
+    ("Band Gap Narrowing in Lead-Halide Perovskites by Dynamic Defect Self-Doping", False),
+    ("MoRSE: Bridging the Gap in Cybersecurity", False),
+])
+def test_junk_titles(title, junk):
+    assert junk_title(title) is junk
+
+
+def test_solar_author_format_particles_and_caps():
+    assert format_authors(["Elena Del Canale", "Jia-Ahn Pan", "D. WIDHIYANURIYAWAN"], "surname_initials") == \
+        "Del Canale E.; Pan J.-A.; Widhiyanuriyawan D."
+
+
+@pytest.mark.parametrize("page", [
+    "2605.14488v1 [cs.AI] 14 May 2026\nDeepchecks", "14 May 2026 [cs.AI] 2605.14488v!\nDeepchecks"])
+def test_arxiv_stamp_year(page):
+    assert publication_year(page, "", None) == (2026, "arxiv_stamp")
+
+
+def test_affiliation_line_with_country():
+    assert _COUNTRY_TAIL.search("} Deepchecks, Ramat Gan, Israel")
+    assert not _COUNTRY_TAIL.search("Israel Cohen, Dana Levi")
+
+
+@pytest.mark.data
+def test_solar_d006_title_and_authors():
+    pdf = ROOT / "data" / "packs" / "solar" / "dev" / "D006.pdf"
+    if not pdf.exists():
+        pytest.skip("нет Solar D006")
+    r = extract(pdf, load_parsed("solar", "dev", "D006"))
+    assert r["title"].startswith("Band Gap Narrowing in Lead-Halide Perovskites") and r["title_source"] == "layout"
+    assert r["authors"] == "Shi Y.; Chu W.; Zhang L.; Wang B.; Saidi W.A.; Zhao J.; Prezhdo O.V."
+    assert r["missing_reasons"] == {}
+
+
+@pytest.mark.data
+def test_rag_d021_scan_title_year_authors(rag_dev):
+    from core import tesseract
+    if not tesseract.available():
+        pytest.skip("Tesseract не установлен")
+    r = extract(rag_dev / "D021.pdf", load_parsed("rag", "dev", "D021"))
+    assert r["title"] == "Deepchecks: Evaluating Retrieval-Augmented Generation (RAG)"
+    assert r["title_source"] == "tesseract_layout" and (r["year"], r["year_source"]) == (2026, "arxiv_stamp")
+    names = r["authors"].split("; ")
+    assert names[0] == "Assaf Gerner" and "Jonatan Liberman" in names and names[-1] == "Lior Rokach"
+    assert not any(n in names for n in ("Generation RAG", "Israel", "Deepchecks"))
+    assert r["missing_reasons"] == {"doi": "doi_not_found_in_metadata_or_text"}
