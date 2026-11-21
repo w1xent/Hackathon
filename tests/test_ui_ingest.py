@@ -11,8 +11,8 @@ from unittest.mock import patch
 import pymupdf
 
 from app.ingest import UploadEngine, UploadOutcome, UploadQueue, configured_engine, recorded_outcome, upload_id
-from core.contracts import Decision, Document, Page, Record, Review
-from core.pipeline import Stages
+from core.contracts import Decision, Document, Page, Record, Review, Source
+from core.pipeline import Extraction, Stages
 from core.store import Store
 
 
@@ -37,8 +37,21 @@ def fixture_stages(domain, directory):
         return Decision(True, bibliography={"title": f"Test publication {domain}"})
 
     def extract(document, decision):
+        data = document.article.path.read_bytes()
+        if data.endswith(b"billing"):
+            marker = directory / "paid"
+            if not marker.exists():
+                marker.touch()
+                return Extraction(Review(()), {
+                    "incomplete": True, "processing_diagnostics": [],
+                    "unprocessed_blocks": {"results": ["p1_x1"]},
+                    "parts": [{"stage": "results", "error": "billing_required", "status": "failed"}],
+                })
+        source = Source(1, status="needs_review") if data.endswith(b"disputed") else Source(
+            1, fragment="Synthetic publication", status="verified", method="native", checker_ok=True,
+        )
         return (Record("results", "R01", {"metric_name": "PCE" if domain == "solar" else "Recall",
-                                         "extraction_status": "extracted"}),)
+                                         "extraction_status": "extracted"}, (source,)),)
 
     return Stages("offline-upload-test", parse, screen, extract,
                   lambda _doc, records: Review(records),
@@ -73,14 +86,31 @@ class UploadQueueTest(unittest.TestCase):
 
     def test_failure_and_review_outcomes_are_preserved(self):
         corpus = self.queue.corpus("solar")
-        for suffix, outcome in ((b"parse failed", UploadOutcome("failed", "parse")),
-                                (b"manual", UploadOutcome("needs_review", "screen"))):
+        for suffix, outcome in ((b"parse failed", UploadOutcome("failed", "parse",
+                                                               message="ValueError: Unreadable test publication")),
+                                (b"manual", UploadOutcome("needs_review", "screen", message="Needs a manual decision"))):
             data = pdf_bytes(suffix)
             job = self.queue.submit("solar", "same-name.pdf", data)
             self.assertEqual(job.future.result(timeout=15), outcome)
             self.assertEqual(recorded_outcome(corpus, "solar", upload_id(data)), outcome)
         with Store(corpus.db) as store:
             self.assertEqual(store.list_publications("solar", corpus.pdf_dir), [])
+
+    def test_incomplete_billing_attempt_can_retry_while_disputed_source_finishes(self):
+        corpus = self.queue.corpus("rag")
+        job = self.queue.submit("rag", "resume.pdf", pdf_bytes(b"billing"))
+        failure = job.future.result(timeout=15)
+        self.assertTrue(failure.incomplete)
+        self.assertEqual((failure.error_code, failure.failed_pass, failure.pending_count),
+                         ("billing_required", "results", 1))
+        self.assertEqual(recorded_outcome(corpus, "rag", job.publication_id), failure)
+        self.assertTrue((corpus.pdf_dir / f"{job.publication_id}.pdf").is_file())
+        retry = self.queue.submit_saved("rag", job.publication_id)
+        self.assertEqual(retry.future.result(timeout=15), UploadOutcome("ok", "complete", True))
+        job = self.queue.submit("rag", "review.pdf", pdf_bytes(b"disputed"))
+        outcome = job.future.result(timeout=15)
+        self.assertEqual(outcome, UploadOutcome("ok", "complete", True, review_count=1))
+        self.assertEqual(recorded_outcome(corpus, "rag", job.publication_id), outcome)
 
     def test_repeated_click_cannot_start_a_second_job_in_the_same_domain(self):
         started, release = Event(), Event()
