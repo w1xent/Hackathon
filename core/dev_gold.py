@@ -106,6 +106,62 @@ def _check_sources(doc, items):
         yield replace(item, sources=sources)
 
 
+_CONTEXT_SUFFIXES = ("_name", "_label", "_variant", "_model")
+
+
+def _context(domain, fields, by_key):
+    """Подписи для выбора ячейки, как в конвейере: метрика записи и имена связанных сущностей."""
+    out = [str(v) for k, v in fields.items() if k.endswith(_CONTEXT_SUFFIXES) and v]
+    keys = {key_column(domain, table): table for table in HEADERS[domain] if table != "publications"}
+    for column, value in fields.items():
+        if not value or column == "duplicate_of" or not column.endswith("_id"):
+            continue
+        table = keys.get(column) or next((t for k, t in keys.items() if column.endswith("_" + k)), None)
+        linked = by_key.get((table, value)) if table else None
+        if linked:
+            out += [str(v) for k, v in linked.items() if k.endswith(_CONTEXT_SUFFIXES) and v]
+    return out
+
+
+def _ground_sources(document, items, dev_dir, publication_records):
+    """Подтверждение источников проверкой роли 2 (core.batch.Grounder) — той же, что в рабочем
+    конвейере: статусы verified/visual_only/needs_review, рамки рисунков и таблиц, правило Tesseract
+    для сканов. None — нет кэша разбора Docling (тогда работает упрощённая проверка _check_sources)."""
+    from core.adapter import _source
+    from core.batch import Grounder
+    from core.parse import load_parsed
+
+    article = document.article
+    if load_parsed(article.domain, dev_dir.name, article.publication_id) is None:
+        return None
+    by_key = {(r.table, r.record_id): r.fields for r in publication_records}
+    grounder = Grounder(article.domain, dev_dir.name, pdf_dir=dev_dir)
+    out = []
+    try:
+        for item in items:
+            if not item.sources:
+                out.append(item)
+                continue
+            gold = item.sources[0]
+            fields = item.fields if isinstance(item, Record) else {}
+            rec = {"publication_id": article.publication_id, "source_page": str(gold.page),
+                   "source_fragment": gold.fragment or "", "raw_value": fields.get("raw_value"),
+                   "source_table": gold.table or "", "source_figure": gold.figure or "",
+                   "source_section": gold.section}
+            if gold.table:
+                rec["context"] = _context(article.domain, fields, by_key)
+            g = grounder.ground_record(rec, suggest=False)["_ground"]
+            src = _source(rec, g, document)
+            # указатели эталона сохраняются как есть (их и выгружает CSV); статус, координаты,
+            # рамка рисунка и показатели проверки — из привязки роли 2
+            src = replace(src, fragment=gold.fragment, section=gold.section, table=gold.table,
+                          figure=gold.figure, page=src.page if src.page is not None else gold.page)
+            out.append(replace(item, sources=(src, *item.sources[1:])))
+    finally:
+        grounder.close()
+    return out
+
+
 def _detach_source(row):
     page = row.pop("source_page", None)
     locations = {name: row.pop(f"source_{name}", None)
@@ -152,10 +208,13 @@ def build(domain: str, dev_dir: Path, *, ocr_language=None, reader=None) -> Stag
         return tuple(records[document.article.publication_id])
 
     def verify(document, candidates):
-        return Review(tuple(_check_sources(document, candidates)))
+        grounded = _ground_sources(document, candidates, dev_dir, records[document.article.publication_id])
+        return Review(tuple(grounded if grounded is not None else _check_sources(document, candidates)))
 
     def validate(document, _records):
-        return tuple(_check_sources(document, issues[document.article.publication_id]))
+        items = issues[document.article.publication_id]
+        grounded = _ground_sources(document, items, dev_dir, records[document.article.publication_id])
+        return tuple(grounded if grounded is not None else _check_sources(document, items))
 
     return Stages(
         version=f"dev-gold-v1:{ocr_language or 'native'}",

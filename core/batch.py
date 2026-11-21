@@ -118,9 +118,10 @@ class Grounder:
     """Привязка записей одного набора с кэшем PDF и разборов."""
 
     def __init__(self, domain: str, set_name: str, packs: Path = Path("data/packs"),
-                 parsed_root: Path = Path("data/parsed"), checker: str | None = None):
+                 parsed_root: Path = Path("data/parsed"), checker: str | None = None,
+                 pdf_dir: Path | None = None):
         self.domain, self.set_name = domain, set_name
-        self.pdf_dir = packs / domain / set_name
+        self.pdf_dir = Path(pdf_dir) if pdf_dir else packs / domain / set_name  # явный каталог PDF важнее
         self.parsed_root = parsed_root
         self.checker = checker or pack_config(domain).get("checker", "nfkc")
         self._docs: dict[str, PdfDoc] = {}

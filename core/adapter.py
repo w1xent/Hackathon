@@ -54,7 +54,10 @@ def _source(row, ground, document):
     if block_id and not any(block.block_id == block_id and block.page == page for block in document.blocks):
         block_id = None
     return Source(
-        page, fragment=ground.get("fragment") if status == "verified" else None,
+        # Цитата выгружается, только если чекер её засчитает. Для visual_only это подпись рисунка
+        # («Figure 3»): место подтверждено, значение с графика — нет (это отражает status).
+        page, fragment=(ground.get("fragment") or payload["fragment"])
+        if status in ("verified", "visual_only") and payload["checker_ok"] is True else None,
         block_id=block_id, bboxes=boxes, section=payload["section"],
         table=payload["table"], figure=payload["figure"], method=payload["method"], status=status,
         field_name=payload["field_name"], detail="; ".join(reasons) or None,
