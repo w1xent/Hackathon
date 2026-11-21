@@ -1,0 +1,280 @@
+{
+  "input_metadata": {
+    "origin": "archived-local-model-excerpts-plus-manual-entity-fixture",
+    "status": "partial",
+    "diagnostics": [
+      {
+        "stage": "publication_materials",
+        "code": "context_limit",
+        "detail": "Omitted 31 whole blocks: p11_x11, p15_x12, p2_x11, p2_x13, p2_x14, p2_x15, p3_x12, p3_x13, p4_x14, p5_x12, p5_x14, p6_x11, p7_x12, p7_x23, p7_x32, p7_x38, p9_x12, p9_x13, p10_x12, p10_x13, p10_x14, p11_x12, p12_x11, p12_x12, p12_x13, p13_x12, p13_x2, p14_x12, p14_x22, p15_x11, p16_x11.",
+        "record_id": null,
+        "issues": []
+      },
+      {
+        "stage": "publication_materials",
+        "code": "block_not_in_context",
+        "detail": "p13_x2",
+        "record_id": "D021",
+        "issues": []
+      },
+      {
+        "stage": "devices_layers",
+        "code": "context_limit",
+        "detail": "Omitted 44 whole blocks: p2_x11, p3_x11, p4_x15, p5_x11, p5_x13, p5_x14, p5_x15, p7_x12, p7_x22, p7_x23, p7_x38, p10_x15, p11_x11, p13_x28, p13_x30, p13_x32, p1_x16, p1_x34, p1_x39, p2_x13, p2_x14, p2_x15, p2_x16, p3_x12, p4_x12, p5_x12, p6_x13, p7_x14, p7_x25, p7_x32, p7_x39, p9_x12, p9_x13, p9_x26, p10_x11, p10_x12, p10_x13, p10_x14, p12_x13, p13_x12, p13_x2, p14_x11, p14_x12, p15_x11.",
+        "record_id": null,
+        "issues": []
+      },
+      {
+        "stage": "devices_layers",
+        "code": "block_not_in_context",
+        "detail": "p13_x2",
+        "record_id": "B4",
+        "issues": []
+      },
+      {
+        "stage": "results",
+        "code": "context_limit",
+        "detail": "Omitted 5 whole blocks: p13_x30, p14_x12, p14_x22, p15_x12, p16_x11.",
+        "record_id": null,
+        "issues": []
+      },
+      {
+        "stage": "ground",
+        "code": "needs_review",
+        "detail": "value_outside_source_blocks",
+        "record_id": "R1",
+        "issues": []
+      }
+    ]
+  },
+  "scope": "saved_extraction_to_production_adapter_to_sqlite; not fresh CLI extraction",
+  "domain": "solar",
+  "publication_id": "D021",
+  "pdf_sha256": "10ceb995601cd11a4c041d2930131b0b7c2953c85a82b550b60e0b0b9006567c",
+  "source_policy": "Archived Grounder outputs supplied; only verified sources retained on issues. Grounder is not rerun.",
+  "counts": {
+    "Publication": 1,
+    "Material": 0,
+    "Device": 1,
+    "Layer": 0,
+    "Measurement": 1,
+    "Result": 2
+  },
+  "outcomes": {
+    "solar.pce_consistency:not_evaluable": 1
+  },
+  "all_context_preserved": true,
+  "records": [
+    {
+      "record_id": "R1",
+      "metric": "PCE",
+      "adapter_context": {
+        "statistic": "champion",
+        "certified": null,
+        "area_unit": null,
+        "device_id": "B4",
+        "architecture": null,
+        "scan_rate": null,
+        "material_id": null,
+        "intensity_unit": "W/m2",
+        "area_definition": null,
+        "spectrum": null,
+        "stability_protocol": null,
+        "measurement_id": "MS1",
+        "measurement_type": "J-V",
+        "light_intensity": 1000.0,
+        "temperature": null,
+        "device_type": null,
+        "scan_direction": null,
+        "measurement_kind": "champion",
+        "result_origin": "primary",
+        "active_area": null
+      },
+      "sqlite_context": {
+        "statistic": "champion",
+        "certified": null,
+        "area_unit": null,
+        "device_id": "B4",
+        "architecture": null,
+        "scan_rate": null,
+        "material_id": null,
+        "intensity_unit": "W/m2",
+        "area_definition": null,
+        "spectrum": null,
+        "stability_protocol": null,
+        "measurement_id": "MS1",
+        "measurement_type": "J-V",
+        "light_intensity": 1000.0,
+        "temperature": null,
+        "device_type": null,
+        "scan_direction": null,
+        "measurement_kind": "champion",
+        "result_origin": "primary",
+        "active_area": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_value",
+          "missing_context": [],
+          "missing_inputs": [
+            "FF",
+            "Jsc",
+            "Voc"
+          ],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: отсутствует значение. Нет: FF, Jsc, Voc."
+        }
+      ]
+    },
+    {
+      "record_id": "R2",
+      "metric": "PCE",
+      "adapter_context": {
+        "statistic": "champion",
+        "certified": null,
+        "area_unit": null,
+        "device_id": "B4",
+        "architecture": null,
+        "scan_rate": null,
+        "material_id": null,
+        "intensity_unit": "W/m2",
+        "area_definition": null,
+        "spectrum": null,
+        "stability_protocol": null,
+        "measurement_id": "MS1",
+        "measurement_type": "J-V",
+        "light_intensity": 1000.0,
+        "temperature": null,
+        "device_type": null,
+        "scan_direction": null,
+        "measurement_kind": "champion",
+        "result_origin": "primary",
+        "active_area": null
+      },
+      "sqlite_context": {
+        "statistic": "champion",
+        "certified": null,
+        "area_unit": null,
+        "device_id": "B4",
+        "architecture": null,
+        "scan_rate": null,
+        "material_id": null,
+        "intensity_unit": "W/m2",
+        "area_definition": null,
+        "spectrum": null,
+        "stability_protocol": null,
+        "measurement_id": "MS1",
+        "measurement_type": "J-V",
+        "light_intensity": 1000.0,
+        "temperature": null,
+        "device_type": null,
+        "scan_direction": null,
+        "measurement_kind": "champion",
+        "result_origin": "primary",
+        "active_area": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_value",
+          "missing_context": [],
+          "missing_inputs": [
+            "FF",
+            "Jsc",
+            "Voc"
+          ],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: отсутствует значение. Нет: FF, Jsc, Voc."
+        }
+      ]
+    }
+  ],
+  "issues": [
+    {
+      "issue_id": "19d378cd546ae62650d5",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: отсутствует значение. Нет: FF, Jsc, Voc.",
+      "severity": "info",
+      "record_ids": [
+        "R1",
+        "R2"
+      ],
+      "sources": [
+        {
+          "page": 13,
+          "fragment": "0.39 (3.85)",
+          "block_id": null,
+          "bboxes": [
+            [
+              303.34,
+              165.94,
+              319.03,
+              174.91
+            ],
+            [
+              286.38,
+              176.9,
+              308.04,
+              185.87
+            ]
+          ],
+          "section": null,
+          "table": "Table 4",
+          "figure": null,
+          "method": "native",
+          "status": "verified",
+          "field_name": null,
+          "detail": null,
+          "checker_ok": true,
+          "bbox_source": "pdf_words",
+          "bbox_precision": "word",
+          "reasons": [],
+          "engine": "pymupdf",
+          "bbox_exact": true,
+          "value_bboxes": [
+            [
+              286.38,
+              176.9,
+              308.04,
+              185.87
+            ]
+          ],
+          "region": [
+            268,
+            164.95,
+            323,
+            185.87
+          ],
+          "fragment_source": "suggested",
+          "rapidocr_found": null,
+          "tesseract_found": null
+        }
+      ],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_value",
+        "missing_inputs": [
+          "FF",
+          "Jsc",
+          "Voc"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "R1": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    }
+  ],
+  "records_sha256": "d8980fa58bff9635d2977f2559741515017f5e9beb05d46c8e0bc3f2c708ffbc"
+}

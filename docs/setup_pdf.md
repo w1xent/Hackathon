@@ -17,11 +17,23 @@ pip install -e ".[dev]" -c constraints.txt
 Сетевые обращения в коде роли 2 есть только у `core.bibliography --online` (Crossref) — это
 необязательный режим, по умолчанию выключен.
 
-### Tesseract (необязательно, для проверки цитат на сканах RAG)
+### Tesseract: необязателен для запуска, обязателен для подтверждения цитат на сканах
 
-Основное распознавание сканов — RapidOCR через Docling. Tesseract используется как дополнительная
-проверка: тем же способом, что `tools/check_submission.py --ocr` (300 dpi, `-l eng --psm 3`).
-Без него на страницах-сканах `checker_ok = None`. Проверено: Tesseract 5.4.0 (UB-Mannheim), на 1 046 цитатах сканов эталона RAG решение совпадает с чекером `--ocr` в 100 % случаев.
+**Конвейер работает и без Tesseract**: разбор, OCR сканов (RapidOCR через Docling), привязка, экспорт.
+Но официальный чекер RAG проверяет цитаты на сканах **именно Tesseract** (`check_submission.py --ocr`:
+300 dpi, `-l eng --psm 3`), поэтому:
+
+- на странице-скане статус `verified` (и `visual_only`) ставится **только при положительном ответе
+  Tesseract** (`tesseract_found = true`, `checker_ok = true`);
+- Tesseract отклонил цитату — `needs_review`, причина `tesseract_mismatch`;
+- **Tesseract не установлен или не дал результата — `needs_review`, причина `checker_unverified`**:
+  отсутствие проверки не считается её прохождением. Без Tesseract доля `verified` на сканах падает почти до
+  нуля — это ожидаемо и честно: подтвердить такие цитаты по правилам чекера нечем.
+
+Что нашёл наш OCR и что подтвердил Tesseract, хранится раздельно: `rapidocr_found` и `tesseract_found`.
+На текстовых PDF Tesseract не участвует (оба поля `null`). Проверено: Tesseract 5.4.0 (UB-Mannheim) — на 1 046 цитатах
+сканов эталона RAG решение совпадает с чекером `--ocr` в 100 % случаев; без Tesseract до исправления было
+31 ложное verified на сканах, после — 0.
 
 ```powershell
 winget install -e --id UB-Mannheim.TesseractOCR      # Windows; Linux: apt install tesseract-ocr
@@ -48,7 +60,7 @@ data/packs/solar/{dev,dev_gold,test,tools,submission_template}
 | Разбор PDF (с кэшем) | `python -m core.parse data/packs/solar/test --domain solar --set test` | `data/parsed/solar/test/*.json` |
 | Импорт эталона | `python -m eval.convert_gold --pack data/packs/rag --set dev --domain rag` | `data/gold/rag/dev/` + `report.md` |
 | Привязка записей конвейера | `python -m core.batch in.jsonl out.jsonl --domain rag --set dev` | записи + `_ground` |
-| Сверка с официальным чекером по записям | `python -m eval.checker_agreement data/packs/rag/dev_gold --domain rag --set dev --ocr` | ложные verified, расхождения |
+| Сверка с официальным чекером по записям | `python -m eval.checker_agreement <папка CSV> --domain rag --set dev --ocr --gold data/packs/rag/dev_gold` | ложные verified, полнота по эталону, разбивка по категориям источников |
 | Оценка подбора цитат | `python -m eval.eval_quotes --domain solar` | таблица в консоли |
 | Библиография | `python -m core.bibliography data/packs/solar/dev --domain solar --gold data/packs/solar/dev_gold/publications.csv` | сверка с эталоном |
 | Примеры подсветки для UI | `python -m eval.make_ui_examples` | `docs/examples/highlight_examples.json` |
@@ -61,6 +73,25 @@ data/packs/solar/{dev,dev_gold,test,tools,submission_template}
 
 Время разбора на CPU: ~1 с/стр. для текстовых PDF, ~6 с/стр. со сканами (OCR). Solar test (90 PDF,
 1000 стр.) — ~15 мин.
+
+### Режим OCR и кэш разбора
+
+`--ocr auto` (по умолчанию) распознаёт страницы без текстового слоя **и** с подозрительным слоем
+(`pages[].text_quality.status`): `garbled` — более 10 % испорченных символов (U+FFFD, управляющие, частная зона
+Unicode); `image_little_text` — картинка на большей части страницы при менее чем 200 символах текста.
+`--ocr on` — все страницы, `--ocr off` — ни одной. Кэш годен, только если совпадает режим OCR (`ocr_mode`) и все
+страницы, которым сейчас нужен OCR, в нём распознаны; иначе PDF разбирается заново (смена режима не берёт старый
+результат). На страницах с текстовым слоем основой остаётся слой PDF; OCR-слова — запасной путь привязки.
+
+Повторный разбор и пакетная привязка используют кэш только при совпадении SHA‑256 с текущим PDF.
+Если файл изменился во время разбора, попытка завершается ошибкой без записи нового кэша.
+При воспроизведении `dev_gold` без подходящего кэша используется упрощённая проверка по тексту текущего PDF.
+
+### Официальный чекер RAG — только с OCR
+
+Без `--ocr` чекер RAG не читает страницы-сканы, и **все** цитаты на них остаются неподтверждёнными — это не
+ошибка привязки. Для сравнимых цифр запускайте `check_submission.py … --ocr --tesseract "<путь к tesseract>"`
+или `eval.checker_agreement … --ocr` (Tesseract — см. выше). Стык с ядром и интерфейсом — `docs/integration_role2.md`.
 
 ## Python API
 

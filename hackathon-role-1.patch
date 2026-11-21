@@ -1,0 +1,327 @@
+--- a/README.md
++++ b/README.md
+@@ -57,6 +57,7 @@
+ - Папка экспорта предназначена для семи CSV одного домена. При обновлении конвейер сначала записывает весь новый комплект, затем заменяет каталог. При ошибке переименования восстанавливается прежний комплект, если путь свободен. Если процесс прервался между переименованиями, предыдущий комплект доступен в соседнем каталоге `.<имя>-previous-*`.
+ - В `issues.csv` попадают нарушения. Статус `not_evaluable` и причины недоступности правила доступны в SQLite.
+ - SQLite различает одинаковые имена PDF в разных каталогах. При открытии старой БД структура мигрирует автоматически. Для карточек и замечаний передавайте `pdf_dir`, если в БД несколько корпусов.
++- Перед публикацией CSV экспорт сверяет SHA-256 каждого PDF с хешем сохранённого прогона. Если файл изменился или запись появилась до сохранения хешей, повторите `run` с нужными `--pdf` и той же БД. Для этого повтора уберите `--failed-only`, поскольку прошлый запуск мог завершиться успешно. При несовпадении хеша существующий каталог CSV сохраняется.
+ 
+ Контракты модулей описаны в [PDF и источники](docs/pdf_contract.md) и [нормализация и проверки](docs/role4.md).
+ Датасеты, PDF, виртуальное окружение и секреты в репозиторий не включаются.
+--- a/core/export.py
++++ b/core/export.py
+@@ -6,6 +6,7 @@
+ from shutil import rmtree
+ from tempfile import TemporaryDirectory, mkdtemp
+ 
++from core.filehash import sha256_file
+ from core.store import Store
+ from core.submission import HEADERS, key_column
+ 
+@@ -57,7 +58,7 @@
+ 
+ def export_csv(store: Store, domain: str, pdf_dir: Path, pdfs: list[Path], output: Path):
+     """Export selected publications only if each has a complete current result."""
+-    expected = {path.stem: str(path.resolve()) for path in pdfs}
++    expected = {path.stem: path for path in pdfs}
+     if not expected:
+         raise ValueError("Cannot export an empty selection")
+     headers = HEADERS[domain]
+@@ -73,7 +74,7 @@
+             attempts = store.attempts(domain, pdf_dir)
+             ready = {
+                 pid: publications[pid] for pid, path in expected.items()
+-                if pid in publications and publications[pid]["pdf_path"] == path
++                if pid in publications and publications[pid]["pdf_path"] == str(path.resolve())
+                 and pid in attempts and attempts[pid]["status"] == "ok"
+             }
+             if pending := expected.keys() - ready.keys():
+@@ -102,6 +103,11 @@
+                             writer.writerow([_csv_value(row.get(column)) for column in columns])
+                             count += 1
+                 counts[table] = count
++        stale = [pid for pid, publication in ready.items()
++                 if publication["pdf_sha256"] is None or sha256_file(expected[pid]) != publication["pdf_sha256"]]
++        if stale:
++            identifiers = ", ".join(sorted(stale))
++            raise ValueError(f"PDF changed or has no stored SHA-256: {identifiers}. Reprocess these PDFs with run.")
+         _publish(staging, output, headers)
+     return counts
+ 
+--- /dev/null
++++ b/core/filehash.py
+@@ -0,0 +1,18 @@
++"""File content fingerprints shared by parsing, storage and export."""
++
++from hashlib import file_digest
++from os import fstat, stat_result
++from pathlib import Path
++
++
++def _file_state(stat: stat_result) -> tuple[int, int, int, int, int]:
++    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
++
++
++def sha256_file(path: Path) -> str:
++    with path.open("rb") as stream:
++        before = fstat(stream.fileno())
++        digest = file_digest(stream, "sha256")
++        if _file_state(before) != _file_state(path.stat()):
++            raise OSError(f"File changed while computing SHA-256: {path}")
++    return digest.hexdigest()
+--- a/core/parse.py
++++ b/core/parse.py
+@@ -18,7 +18,6 @@
+ from __future__ import annotations
+ 
+ import argparse
+-import hashlib
+ import json
+ import re
+ import sys
+@@ -28,6 +27,7 @@
+ 
+ import pymupdf
+ 
++from .filehash import sha256_file as sha256
+ from .pdftext import PageText, Rect
+ from .textnorm import norm_text
+ 
+@@ -61,14 +61,6 @@
+ 
+ def parser_version() -> str:
+     return f"viniti-parse/{PARSER_SCHEMA}+docling/{version('docling')}+pymupdf/{version('pymupdf')}"
+-
+-
+-def sha256(path: Path) -> str:
+-    h = hashlib.sha256()
+-    with path.open("rb") as f:
+-        for chunk in iter(lambda: f.read(1 << 20), b""):
+-            h.update(chunk)
+-    return h.hexdigest()
+ 
+ 
+ # ------------------------------------------------------------------ координаты
+--- a/core/pipeline.py
++++ b/core/pipeline.py
+@@ -6,6 +6,7 @@
+ from pathlib import Path
+ 
+ from core.contracts import Article, ArticleResult, Decision, Document, Issue, Record, Review, Source
++from core.filehash import sha256_file
+ from core.store import Store
+ from core.submission import HEADERS, REFERENCES, key_column
+ 
+@@ -190,6 +191,7 @@
+ def process_article(article: Article, stages: Stages, store: Store, mode="pipeline") -> Outcome:
+     stage = "parse"
+     try:
++        pdf_sha256 = sha256_file(article.path)
+         document = stages.parse(article)
+         stage = "screen"
+         decision = stages.screen(document)
+@@ -217,7 +219,7 @@
+         result = ArticleResult(document, decision, review)
+         _check_result(article, result)
+         stage = "store"
+-        store.replace_article(result, stages.version, mode)
++        store.replace_article(result, stages.version, mode, expected_pdf_sha256=pdf_sha256)
+     except Exception as exc:
+         message = f"{type(exc).__name__}: {exc}"
+         store.record_failure(article, stage, message, stages.version, mode)
+--- a/core/store.py
++++ b/core/store.py
+@@ -8,6 +8,7 @@
+ from pathlib import Path
+ 
+ from core.contracts import Article, ArticleResult
++from core.filehash import sha256_file
+ from core.submission import HEADERS, REFERENCES
+ 
+ SCHEMA = """
+@@ -21,6 +22,7 @@
+     decision_blocks TEXT NOT NULL,
+     pipeline_version TEXT NOT NULL,
+     mode TEXT NOT NULL,
++    pdf_sha256 TEXT,
+     PRIMARY KEY (domain, pdf_dir, publication_id)
+ );
+ CREATE TABLE IF NOT EXISTS records (
+@@ -126,7 +128,11 @@
+         with self._db:
+             self._db.execute("BEGIN IMMEDIATE")
+             version = self._db.execute("PRAGMA user_version").fetchone()[0]
++            if version == 3:
++                return
+             if version == 2:
++                self._db.execute("ALTER TABLE publications ADD COLUMN pdf_sha256 TEXT")
++                self._db.execute("PRAGMA user_version = 3")
+                 return
+             if version != 0:
+                 raise ValueError(f"Unsupported database schema version: {version}")
+@@ -142,7 +148,15 @@
+             for statement in SCHEMA.strip().rstrip(";").split(";"):
+                 self._db.execute(statement)
+             if legacy:
+-                self._db.execute("INSERT INTO publications SELECT * FROM legacy_publications")
++                self._db.execute("""
++                    INSERT INTO publications (
++                        domain, publication_id, pdf_dir, pdf_path, pages, fields,
++                        decision_blocks, pipeline_version, mode
++                    )
++                    SELECT domain, publication_id, pdf_dir, pdf_path, pages, fields,
++                           decision_blocks, pipeline_version, mode
++                    FROM legacy_publications
++                """)
+                 projections = {
+                     "records": "table_name, record_id, old.fields, field_status",
+                     "issues": "issue_id, check_name, description, severity, 'violation', '{}', NULL",
+@@ -157,7 +171,7 @@
+                 self._db.execute("INSERT INTO attempts SELECT * FROM legacy_attempts")
+                 for table in reversed(tables):
+                     self._db.execute(f"DROP TABLE legacy_{table}")
+-            self._db.execute("PRAGMA user_version = 2")
++            self._db.execute("PRAGMA user_version = 3")
+ 
+     def __enter__(self):
+         return self
+@@ -175,8 +189,12 @@
+             self._db.execute("BEGIN")
+             yield
+ 
+-    def replace_article(self, result: ArticleResult, version: str, mode: str):
++    def replace_article(self, result: ArticleResult, version: str, mode: str, *,
++                        expected_pdf_sha256: str | None = None):
+         article = result.document.article
++        pdf_sha256 = sha256_file(article.path)
++        if expected_pdf_sha256 is not None and pdf_sha256 != expected_pdf_sha256:
++            raise ValueError(f"{article.publication_id}: PDF changed during processing; run it again")
+         key = (article.domain, str(article.path.parent.resolve()), article.publication_id)
+         decision = result.decision
+         publication = {
+@@ -191,10 +209,13 @@
+                 "DELETE FROM publications WHERE domain = ? AND pdf_dir = ? AND publication_id = ?", key
+             )
+             self._db.execute(
+-                "INSERT INTO publications VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
++                """INSERT INTO publications (
++                       domain, publication_id, pdf_dir, pdf_path, pages, fields,
++                       decision_blocks, pipeline_version, mode, pdf_sha256
++                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                 (key[0], key[2], key[1], str(article.path.resolve()),
+                  _json([asdict(page) for page in result.document.pages]), _json(publication),
+-                 _json(decision.evidence_block_ids), version, mode),
++                 _json(decision.evidence_block_ids), version, mode, pdf_sha256),
+             )
+             for record in result.review.records:
+                 record_key = (*key, record.table, record.record_id)
+--- a/tests/test_core_integration.py
++++ b/tests/test_core_integration.py
+@@ -1,5 +1,7 @@
+ import csv
+ import json
++import sqlite3
++from dataclasses import replace
+ from pathlib import Path
+ 
+ import pytest
+@@ -62,6 +64,99 @@
+     assert {p.name: p.read_bytes() for p in out.iterdir()} == before
+     assert export(corpora[1]) == 0
+     assert _csv(out / "results.csv")[0]["raw_value"] == "2"
++
++
++def _pdf_version_stages():
++    def parse(article):
++        return Document(article, (Page(1, 100, 100),), (), {"title": article.path.read_text()})
++
++    def screen(document):
++        return Decision(False, "out of scope", document.parsed)
++
++    return Stages("file-version", parse, screen, lambda *_: (), lambda *_: Review(()),
++                  lambda *_: (), lambda *_: ())
++
++
++@pytest.mark.parametrize("change_during_export", [False, True])
++def test_export_rejects_changed_pdf_until_reprocessed(tmp_path, monkeypatch, capsys, change_during_export):
++    pdf = tmp_path / "D001.pdf"
++    pdf.write_text("Version A")
++    article = Article("solar", pdf)
++    db = tmp_path / "data.sqlite"
++    out = tmp_path / "csv"
++    export = ["export", "solar", str(tmp_path), str(out), "--db", str(db)]
++    stages = _pdf_version_stages()
++    with Store(db) as store:
++        assert process_article(article, stages, store).status == "ok"
++    assert main(export) == 0
++    original = {path.name: path.read_bytes() for path in out.iterdir()}
++
++    def replace_pdf():
++        new_pdf = pdf.with_suffix(".new")
++        new_pdf.write_text("Version B")
++        new_pdf.replace(pdf)
++
++    with monkeypatch.context() as patch:
++        if change_during_export:
++            export_rows = Store.export_rows
++
++            def change_pdf_while_staging(store, domain, publication_id, table, **kwargs):
++                if table == "materials":
++                    replace_pdf()
++                return export_rows(store, domain, publication_id, table, **kwargs)
++
++            patch.setattr(Store, "export_rows", change_pdf_while_staging)
++        else:
++            replace_pdf()
++        assert main(export) == 1
++    assert "PDF changed or has no stored SHA-256: D001" in capsys.readouterr().err
++    assert {path.name: path.read_bytes() for path in out.iterdir()} == original
++
++    with Store(db) as store:
++        assert process_article(article, stages, store).status == "ok"
++    assert main(export) == 0
++    assert _csv(out / "publications.csv")[0]["title"] == "Version B"
++
++
++def test_processing_fails_if_pdf_changes_before_save(tmp_path):
++    pdf = tmp_path / "D001.pdf"
++    pdf.write_text("Version A")
++    article = Article("solar", pdf)
++    stages = _pdf_version_stages()
++
++    def change_pdf_while_screening(document):
++        pdf.write_text("Version B")
++        return stages.screen(document)
++
++    with Store(tmp_path / "data.sqlite") as store:
++        assert process_article(article, stages, store).status == "ok"
++        changed = replace(stages, screen=change_pdf_while_screening)
++        outcome = process_article(article, changed, store)
++        assert (outcome.status, outcome.stage) == ("failed", "store")
++        assert "PDF changed during processing" in outcome.message
++        assert store.list_publications("solar", tmp_path)[0]["fields"]["title"] == "Version A"
++
++
++def test_v2_database_keeps_results_but_requires_rerun_before_export(tmp_path, capsys):
++    pdf = tmp_path / "D001.pdf"
++    pdf.write_text("Version A")
++    db = tmp_path / "data.sqlite"
++    stages = _pdf_version_stages()
++    with Store(db) as store:
++        assert process_article(Article("solar", pdf), stages, store).status == "ok"
++    with sqlite3.connect(db) as legacy:
++        legacy.execute("ALTER TABLE publications DROP COLUMN pdf_sha256")
++        legacy.execute("PRAGMA user_version = 2")
++    pdf.write_text("Version B")
++
++    out = tmp_path / "csv"
++    assert main(["export", "solar", str(tmp_path), str(out), "--db", str(db)]) == 1
++    assert "PDF changed or has no stored SHA-256: D001" in capsys.readouterr().err
++    assert not out.exists()
++    with Store(db) as store:
++        publication, = store.list_publications("solar", tmp_path)
++        assert publication["fields"]["title"] == "Version A"
++        assert publication["pdf_sha256"] is None
+ 
+ 
+ def _stage_fixture_pdf(raw, pdf_path, monkeypatch):

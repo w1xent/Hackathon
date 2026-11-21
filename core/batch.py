@@ -15,6 +15,7 @@ import argparse
 import json
 from pathlib import Path
 
+from .filehash import sha256_file
 from .ground import PdfDoc, ground, parse_locator
 from .parse import find_block, find_labeled, load_parsed, ocr_pages_of
 from .pdftext import Rect
@@ -65,13 +66,64 @@ def resolve_region(parsed: dict | None, rec: dict, kind: str) -> tuple[Rect | No
     return None, None, None
 
 
+_OCR_ENGINES = {"ocr", "tesseract", "tesseract_text"}
+
+
+def source_payload(ground: dict, rec: dict) -> dict:
+    """Источник записи в формате core.contracts.Source (ядро, SQLite sources.payload, UI)
+    плюс поля роли 2, без которых нельзя отличить точную подсветку от приблизительной.
+
+    Поля Source: page, fragment, block_id, bboxes, section, table, figure, method, status, detail.
+    Расширение: checker_ok, engine, bbox_source, bbox_precision, bbox_exact, value_bboxes, region,
+    reasons, fragment_source. Схема — docs/schemas/source_payload.schema.json."""
+    g = ground or {}
+    page = g.get("page") or (int(float(rec["source_page"])) if rec.get("source_page") else None)
+    rects = [rect for rect in g.get("rects") or [] if rect.get("page", page) == page]
+    value_rects = [rect for rect in g.get("value_rects") or [] if rect.get("page", page) == page]
+    region = g.get("region")
+    status = g.get("status") or "needs_review"
+    engine = g.get("engine") or None
+    method = ("visual" if status == "visual_only" or g.get("mode") == "visual" else
+              "ocr" if engine in _OCR_ENGINES or g.get("mode") == "ocr" else "native")
+    precision = g.get("bbox_precision") if rects else None
+    block_ids = _block_ids(rec)
+    box = lambda r: [r["x0"], r["y0"], r["x1"], r["y1"]]
+    return {
+        "page": page,
+        # только проверенный ground текст; source_fragment записи (например, от LLM) сюда не подставляется
+        "fragment": g.get("fragment") or None,
+        "block_id": g.get("block_id") or g.get("region_block_id") or (block_ids[0] if block_ids else None),
+        "bboxes": [box(r) for r in rects],
+        "section": rec.get("source_section") or None,
+        "table": rec.get("source_table") or None,
+        "figure": rec.get("source_figure") or None,
+        "method": method,
+        "status": status,
+        "detail": "; ".join(g.get("reasons") or []) or None,
+        "field_name": rec.get("field_name") or None,
+        # расширение роли 2
+        "checker_ok": g.get("checker_ok"),
+        "rapidocr_found": g.get("rapidocr_found"),
+        "tesseract_found": g.get("tesseract_found"),
+        "engine": engine,
+        "bbox_source": g.get("bbox_source") if rects else None,
+        "bbox_precision": precision,
+        "bbox_exact": bool(rects) and precision not in (None, "approximate"),
+        "value_bboxes": [box(r) for r in value_rects],
+        "region": box(region) if region and region.get("page", page) == page else None,
+        "reasons": list(g.get("reasons") or []),
+        "fragment_source": g.get("fragment_source") or "record",
+    }
+
+
 class Grounder:
     """Привязка записей одного набора с кэшем PDF и разборов."""
 
     def __init__(self, domain: str, set_name: str, packs: Path = Path("data/packs"),
-                 parsed_root: Path = Path("data/parsed"), checker: str | None = None):
+                 parsed_root: Path = Path("data/parsed"), checker: str | None = None,
+                 pdf_dir: Path | None = None):
         self.domain, self.set_name = domain, set_name
-        self.pdf_dir = packs / domain / set_name
+        self.pdf_dir = Path(pdf_dir) if pdf_dir else packs / domain / set_name  # явный каталог PDF важнее
         self.parsed_root = parsed_root
         self.checker = checker or pack_config(domain).get("checker", "nfkc")
         self._docs: dict[str, PdfDoc] = {}
@@ -79,7 +131,12 @@ class Grounder:
 
     def parsed(self, pid: str) -> dict | None:
         if pid not in self._parsed:
-            self._parsed[pid] = load_parsed(self.domain, self.set_name, pid, self.parsed_root)
+            parsed = load_parsed(self.domain, self.set_name, pid, self.parsed_root)
+            pdf = self.pdf_dir / f"{pid}.pdf"
+            if parsed is not None and (not parsed.get("sha256") or not pdf.is_file()
+                                       or parsed["sha256"] != sha256_file(pdf)):
+                parsed = None
+            self._parsed[pid] = parsed
         return self._parsed[pid]
 
     def doc(self, pid: str) -> PdfDoc:
@@ -99,7 +156,9 @@ class Grounder:
         doc, p = self.doc(pid), int(float(page))
         if frag:
             g = ground(doc, p, frag, raw, kind=kind, hint=hint, table=table, context=rec.get("context"))
-            out["_ground"] = {**g.to_dict(), "region_block_id": region_id}
+            # fragment — ровно тот текст, который проверял ground (для рисунка — его подпись);
+            # выгружать можно только его и только при подтверждении чекером
+            out["_ground"] = {**g.to_dict(), "region_block_id": region_id, "fragment": frag}
         else:
             out["_ground"] = {"status": "needs_review", "reasons": ["fragment_empty"], "region_block_id": region_id}
         g = out["_ground"]

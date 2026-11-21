@@ -25,6 +25,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8,<10"]
 test = ["pytest>=8,<10"]
+ui = ["streamlit>=1.49,<2"]
 
 [project.scripts]
 viniti = "cli:main"

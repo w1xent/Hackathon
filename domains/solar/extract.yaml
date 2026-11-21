@@ -1,6 +1,9 @@
 # UTF-8 budgets include the prompt, response schema and previous entity IDs.
 max_input_bytes: 32000
 grounding_checker: alnum
+# core/refine.py: canonical metric names, value ± spread, citation markers,
+# and unanchored primary values.
+postprocess: [metric_names, value_spread, cited_reference, unanchored_results]
 prior_fields:
   Publication: []
   Material: [material_name_raw, formula_normalized, additives]

@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from core.contracts import Block, Decision, Document, Issue, Page, Record, Review, Source, adapt_record
-from core.pipeline import SOURCE_COLUMNS, Stages
+from core.pipeline import Extraction, SOURCE_COLUMNS, Stages
 from core.submission import key_column
 
 
@@ -23,39 +23,51 @@ def _document(article, parsed):
 
 
 def _source(row, ground, document):
+    from core.batch import source_payload
+
     evidence = row.get("provenance") or {}
-    page = ground.get("page") or row.get("source_page") or evidence.get("source_page")
-    figure = row.get("source_figure") or evidence.get("source_figure")
-    table = row.get("source_table") or evidence.get("source_table")
-    status = ground.get("status", "needs_review")
-    reasons = tuple(ground.get("reasons", ()))
+    payload = source_payload(ground, {
+        **row, **{key: row.get(key) or evidence.get(key) for key in
+                  ("source_page", "source_table", "source_figure")},
+    })
+    page = payload["page"]
+    reasons = tuple(payload["reasons"])
     if page not in {p.number for p in document.pages}:
-        return Source(None, status="needs_review", reasons=(*reasons, "source_page_unavailable"))
-    rects = ground.get("rects") or ground.get("value_rects") or []
-    if not rects and ground.get("region"):
-        rects = [ground["region"]]
+        return Source(None, status="needs_review", reasons=(*reasons, "source_page_unavailable"),
+                      checker_ok=payload["checker_ok"], rapidocr_found=payload["rapidocr_found"],
+                      tesseract_found=payload["tesseract_found"])
     page_shape = document.pages[page - 1]
-    boxes = []
-    for rect in rects:
-        if rect.get("page", page) != page:
-            continue
-        box = (max(rect["x0"], 0), max(rect["y0"], 0),
-               min(rect["x1"], page_shape.width), min(rect["y1"], page_shape.height))
-        if box[0] < box[2] and box[1] < box[3]:
-            boxes.append(box)
-    if status == "verified" and not boxes and ground.get("checker_ok") is not True:
+
+    def clip(coords):
+        x0, y0, x1, y1 = coords
+        box = (max(x0, 0), max(y0, 0), min(x1, page_shape.width), min(y1, page_shape.height))
+        return box if box[0] < box[2] and box[1] < box[3] else None
+
+    boxes = tuple(box for coords in payload["bboxes"] if (box := clip(coords)) is not None)
+    value_boxes = tuple(box for coords in payload["value_bboxes"] if (box := clip(coords)) is not None)
+    region = clip(payload["region"]) if payload["region"] else None
+    status = payload["status"]
+    if status == "verified" and not (boxes or value_boxes) and payload["checker_ok"] is not True:
         status = "needs_review"
         reasons = (*reasons, "no_bbox")
-    mode = ground.get("mode")
-    method = {"ocr": "ocr", "visual": "visual", "text": "native", "table": "native"}.get(mode)
-    block_id = ground.get("block_id") or ground.get("region_block_id")
+    block_id = payload["block_id"]
     if block_id and not any(block.block_id == block_id and block.page == page for block in document.blocks):
         block_id = None
     return Source(
-        page, fragment=ground.get("fragment") if status == "verified" else None,
-        block_id=block_id, bboxes=tuple(boxes), section=row.get("source_section"),
-        table=table, figure=figure, method=method, status=status, checker_ok=ground.get("checker_ok"),
-        bbox_source=ground.get("bbox_source"), bbox_precision=ground.get("bbox_precision"), reasons=reasons,
+        # Выгружается только текст, который проверил ground (_ground.fragment), и только если чекер его
+        # засчитает. Для visual_only это подпись рисунка («Figure 7»): место подтверждено, значение с
+        # графика — нет (это отражает status). source_fragment записи (LLM) НЕ подставляется никогда.
+        page, fragment=ground.get("fragment")
+        if status in ("verified", "visual_only") and payload["checker_ok"] is True else None,
+        block_id=block_id, bboxes=boxes, section=payload["section"],
+        table=payload["table"], figure=payload["figure"], method=payload["method"], status=status,
+        field_name=payload["field_name"], detail="; ".join(reasons) or None,
+        checker_ok=payload["checker_ok"], engine=payload["engine"],
+        bbox_source=payload["bbox_source"] if boxes else None,
+        bbox_precision=payload["bbox_precision"] if boxes else None, reasons=reasons,
+        bbox_exact=bool(boxes) and payload["bbox_exact"], value_bboxes=value_boxes, region=region,
+        fragment_source=payload["fragment_source"],
+        rapidocr_found=payload["rapidocr_found"], tesseract_found=payload["tesseract_found"],
     )
 
 
@@ -89,25 +101,32 @@ def _records(document, schema, extraction):
     return tuple(out)
 
 
+def extraction_handoff(document, schema, result, processing):
+    if processing["incomplete"]:
+        return Extraction(Review(()), processing)
+    records = _records(document, schema, result)
+    return Extraction(Review(records, tuple(_refinement_issues(result.refinements, records))), processing)
+
+
 def _validation_input(document, records):
     entities = {(r.table, r.record_id): r.fields for r in records}
     for record in records:
         if record.table != "results":
             continue
-        fields = record.fields
-        if document.article.domain == "rag":
-            dataset = entities.get(("datasets", fields.get("dataset_id")), {})
-            experiment = entities.get(("experiments", fields.get("experiment_id")), {})
-            configuration = entities.get(("configurations", fields.get("config_id")), {})
-            context = adapt_record({**dataset, **configuration, **experiment, **fields})["context"]
-        else:
+        fields = {**record.fields, **record.fields.get("normalization_input", {})}
+        if document.article.domain == "solar":
             device = entities.get(("devices", fields.get("device_id")), {})
             material_id = fields.get("material_id") or device.get("absorber_material_id")
             material = entities.get(("materials", material_id), {})
             measurement = entities.get(("measurements", fields.get("measurement_id")), {})
             context = adapt_record({**material, **device, **measurement, **fields})["context"]
-            context.update(device_id=fields.get("device_id"), measurement_id=fields.get("measurement_id"),
-                           material_id=fields.get("material_id"), intensity_unit=measurement.get("intensity_unit"))
+            for key in ("device_id", "measurement_id", "material_id"):
+                context[key] = fields.get(key)
+        else:
+            dataset = entities.get(("datasets", fields.get("dataset_id")), {})
+            experiment = entities.get(("experiments", fields.get("experiment_id")), {})
+            configuration = entities.get(("configurations", fields.get("config_id")), {})
+            context = adapt_record({**configuration, **dataset, **experiment, **fields})["context"]
         sources = [{**asdict(s), "source_page": s.page, "source_fragment": s.fragment,
                     "grounding_status": s.status} for s in record.sources]
         payload = {**fields, "record_id": record.record_id, "publication_id": document.article.publication_id,
@@ -118,7 +137,7 @@ def _validation_input(document, records):
 
 
 def _normalize(document, records):
-    from core.normalize import normalize_records
+    from core.normalize import normalize_records, normalize_illumination
 
     normalized = {row["record_id"]: row for row in normalize_records(
         list(_validation_input(document, records)), document.article.domain
@@ -130,11 +149,17 @@ def _normalize(document, records):
             out.append(record)
             continue
         names = ("normalized_value", "normalized_unit", "normalization_status", "normalization_note")
-        fields = {**record.fields, **{name: row[name] for name in names}}
-        exported_fields = names[:2]
+        fields = {**record.fields, **{name: row[name] for name in names},
+                  "validation_context": row["context"],
+                  "normalization_input": record.fields.get("normalization_input",
+                      {key: record.fields.get(key) for key in ("metric_value", "metric_unit")})}
+        # Official CSV fields must describe the same value/unit as normalization,
+        # for both domains. Original extraction numbers remain available above.
+        fields.update(metric_value=row["normalized_value"], metric_unit=row["normalized_unit"])
+        exported_fields = (*names[:2], "metric_value", "metric_unit")
         if document.article.domain == "solar":
-            fields.update(metric_value=row["normalized_value"], metric_unit=row["normalized_unit"])
-            exported_fields += ("metric_value", "metric_unit")
+            fields["illumination_normalization"] = normalize_illumination(row)
+            fields["normalized_spread"] = row["normalized_spread"]
         statuses = dict(record.field_status)
         for name in exported_fields:
             if fields[name] is not None:
@@ -149,9 +174,10 @@ def _validate(document, records):
     from core.validate import validate_records
 
     rows = list(_validation_input(document, records))
-    output = validate_records(rows, document.article.domain)
+    domain = document.article.domain
+    issues = validate_records(rows, domain)["issues"]
     sources_by_result = {r.record_id: r.sources for r in records if r.table == "results"}
-    return tuple(
+    result_issues = tuple(
         Issue(
             item["issue_id"], item["check_name"], item["description"], item["severity"],
             tuple(item["record_ids"]),
@@ -161,16 +187,40 @@ def _validate(document, records):
             )),
             item["status"], item["details"], item["rule_source"],
         )
-        for item in output["issues"]
+        for item in issues
     )
+    if domain == "rag":
+        return result_issues + tuple(_configuration_issues(document, records))
+    return result_issues
+
+
+def _configuration_issues(document, records):
+    from core.validate import validate_records
+
+    for config in records:
+        if config.table != "configurations":
+            continue
+        config_id = config.record_id
+        metrics = [
+            {"publication_id": document.article.publication_id, "record_id": f"{config_id}/{name}",
+             "metric": name, "raw": {"value": config.fields[name], "unit": config.fields.get("chunk_unit")},
+             "context": {"configuration_id": config_id, "tokenizer": config.fields.get("tokenizer")}}
+            for name in ("chunk_size", "chunk_overlap") if config.fields.get(name) is not None
+        ]
+        for issue in validate_records(metrics, "rag")["issues"]:
+            if issue["rule_id"] == "rag.chunk_overlap":
+                # Configuration IDs do not belong in the CSV column for result IDs.
+                yield Issue(issue["issue_id"], issue["check_name"], f"Конфигурация {config_id}. {issue['description']}",
+                            issue["severity"], status=issue["status"],
+                            details={**issue["details"], "configuration_id": config_id},
+                            rule_source=issue["rule_source"])
 
 
 def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"), max_part_requests=None,
-          max_requests=None,
-          client=None):
+          client=None, reviews=None):
     """Build the production stages for a configured extraction domain."""
-    from core.extract import Extractor, IncompleteExtraction
-    from core.filter import load_filter
+    from core.extract import Extractor
+    from core.filter import load_filter, resolve_review
     from core.llm import create_client
     from core.models import DOMAINS_DIR, load_schema
 
@@ -181,6 +231,7 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
 
     schema = load_schema(domain)
     classifier = load_filter(domain)
+    reviews = reviews or {}
     extractor = Extractor(domain, cache_dir=cache_dir / "extract" / domain, cache_namespace=f"cli-{provider}")
     if client is None:
         client = create_client(provider)
@@ -203,29 +254,47 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
             raise ValueError(f"PDF parser status: {parsed.get('status')}")
         return _document(article, parsed)
 
+    def classify(document):
+        automatic = classifier.classify(document.parsed)
+        review = reviews.get(document.article.publication_id)
+        return resolve_review(document.parsed, automatic, **review) if review is not None else automatic
+
     def screen(document):
-        decision = classifier.classify(document.parsed)
-        data = bibliography(document.article.path, document.parsed)
-        fields = {"title": data["title"], "year": data["year"], "DOI": data["doi"], "authors": data["authors"]}
-        return Decision(decision.in_scope, decision.reason if decision.in_scope is not True else None,
-                        fields, tuple(decision.source_block_ids))
+        return screen_document(document, classify(document), bibliography)
 
     def extract(document, _decision):
         result = extractor.extract(
-            document.parsed, classifier.classify(document.parsed), client,
+            document.parsed, classify(document), client,
             verify_pdf=True, stop_on_llm_error=True, max_part_requests=max_part_requests,
             max_requests=max_requests,
         )
-        if result.incomplete:
-            raise IncompleteExtraction(result)
-        if (not result.links_valid or len(result.passes) != len(extractor.stages)
-                or any(status not in {"completed", "cached"} for status in result.passes.values())
-                or any(d.code in {"wrong_publication", "invalid_record_id", "invalid_record"}
-                       for d in result.diagnostics)):
-            detail = "; ".join(f"{d.stage}/{d.code}: {d.detail}" for d in result.diagnostics[:5])
-            raise ValueError(f"Incomplete extraction for {document.article.publication_id}: {detail or result.passes}")
-        return _records(document, schema, result)
+        processing = result.processing(spec.id for spec, _, _ in extractor.stages)
+        return extraction_handoff(document, schema, result, processing)
 
     # The extractor delegates verification to the PDF grounder before flattening candidates.
-    return Stages(f"cli-v1/{versions.hexdigest()[:16]}", parse, screen, extract,
-                  lambda _document, records: Review(records), _normalize, _validate)
+    return assembled_stages(f"cli-v1/{versions.hexdigest()[:16]}", parse, screen, extract)
+
+
+def screen_document(document, decision, bibliography):
+    data = bibliography(document.article.path, document.parsed)
+    fields = {"title": data["title"], "year": data["year"], "DOI": data["doi"], "authors": data["authors"]}
+    return Decision(decision.in_scope, decision.reason if decision.in_scope is not True else None,
+                    fields, tuple(decision.source_block_ids),
+                    review_reason=decision.reason if "manual_review" in decision.matched_criteria else None)
+
+
+def assembled_stages(version, parse, screen, extract):
+    return Stages(version, parse, screen, extract, lambda _document, records: Review(records), _normalize, _validate)
+
+
+def _refinement_issues(found, records):
+    results = {record.record_id for record in records if record.table == "results"}
+    tables = {record.record_id: record.table for record in records}
+    for item in found:
+        payload = [item.stage, item.code, item.detail, item.record_id]
+        issue_id = "postprocess-" + sha256(json.dumps(payload, ensure_ascii=False).encode()).hexdigest()[:16]
+        yield Issue(issue_id, f"postprocess.{item.code}", item.detail or item.code, "info",
+                    (item.record_id,) if item.record_id in results else (), (), "not_evaluable",
+                    {"stage": item.stage, "code": item.code, "record_id": item.record_id,
+                     "table": tables.get(item.record_id)},
+                    "core/refine.py: детерминированная постобработка роли 3")

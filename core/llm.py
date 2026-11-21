@@ -207,7 +207,7 @@ def _kie_answer(body: object, mode: str) -> str | None:
         raise LLMError("invalid_response", "Unexpected KIE response envelope.") from None
 
 
-def _kie_client(model: str | None, timeout: float) -> "LLMClient":
+def _kie_client(model: str | None, timeout: float, *, offline=False) -> "LLMClient":
     try:
         from dotenv import dotenv_values
     except ImportError:
@@ -219,7 +219,7 @@ def _kie_client(model: str | None, timeout: float) -> "LLMClient":
         return (os.environ.get(name, config.get(name)) or default).strip()
 
     key = setting("KIE_API_KEY")
-    if not key:
+    if not key and not offline:
         raise LLMError("missing_token", "Set KIE_API_KEY in .env or the process environment.")
     model = model or setting("KIE_MODEL")
     if not model:
@@ -247,6 +247,11 @@ def _kie_client(model: str | None, timeout: float) -> "LLMClient":
         defaults = GenerationOptions(max_tokens=int(setting("LLM_MAX_TOKENS", "512")))
     except ValueError:
         raise LLMError("configuration", "Check KIE_BASE_URL, LLM_TIMEOUT and LLM_MAX_TOKENS.") from None
+
+    if offline:
+        def refuses_network(*_args):
+            raise LLMError("offline_cache_miss", "No cached response is available. No request was sent.")
+        return LLMClient(model, refuses_network, default_options=defaults)
 
     try:
         from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
@@ -378,6 +383,7 @@ def create_client(
     timeout: float = 30.0,
     mock_response: str | dict | None = None,
     mock_error: LLMError | None = None,
+    offline: bool = False,
 ) -> LLMClient:
     """Create a client without model downloads or implicit provider selection."""
     if not math.isfinite(timeout) or timeout <= 0:
@@ -399,5 +405,5 @@ def create_client(
 
         return LLMClient(model or "mock", generate)
     if provider == "kie":
-        return _kie_client(model, timeout)
+        return _kie_client(model, timeout, offline=offline)
     raise LLMError("unknown_provider", "Choose mock or kie.")

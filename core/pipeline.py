@@ -2,10 +2,11 @@
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from core.contracts import Article, ArticleResult, Decision, Document, Issue, Record, Review, Source
+from core.filehash import sha256_file
 from core.store import Store
 from core.submission import HEADERS, REFERENCES, key_column
 
@@ -15,11 +16,27 @@ SOURCE_COLUMNS = {
 
 
 @dataclass(frozen=True)
+class Extraction:
+    review: Review
+    processing: dict
+
+
+class IncompleteExtraction(ValueError):
+    def __init__(self, processing):
+        self.processing = processing
+        details = processing["processing_diagnostics"]
+        super().__init__("Incomplete extraction: " + (
+            "; ".join(f"{item['stage']}/{item['code']}: {item['detail']}" for item in details[:3])
+            or str(processing["passes"])
+        ))
+
+
+@dataclass(frozen=True)
 class Stages:
     version: str
     parse: Callable[[Article], Document]
     screen: Callable[[Document], Decision]
-    extract: Callable[[Document, Decision], tuple[Record, ...]]
+    extract: Callable[[Document, Decision], tuple[Record, ...] | Extraction]
     verify: Callable[[Document, tuple[Record, ...]], Review]
     normalize: Callable[[Document, tuple[Record, ...]], tuple[Record, ...]]
     validate: Callable[[Document, tuple[Record, ...]], tuple[Issue, ...]]
@@ -34,6 +51,8 @@ class Outcome:
     in_scope: bool | None = None
     records: int = 0
     issues: int = 0
+    incomplete: bool = False
+    processing: dict = field(default_factory=dict)
 
 
 def select_pdfs(pdf_dir: Path, requested=()) -> list[Path]:
@@ -60,12 +79,15 @@ def _check_source(source: Source, pages, blocks, owner):
         raise ValueError(f"{owner}: invalid source status at handoff")
     if source.method not in {None, "native", "ocr", "visual"}:
         raise ValueError(f"{owner}: invalid source method")
-    if source.page is None and source.status == "needs_review" and not source.bboxes:
+    boxes = (*source.bboxes, *source.value_bboxes)
+    if source.region is not None:
+        boxes += (source.region,)
+    if source.page is None and source.status == "needs_review" and not boxes:
         return
     if type(source.page) is not int or source.page not in pages:
         raise ValueError(f"{owner}: source page {source.page} is outside the PDF")
     if source.status == "verified":
-        if not (source.method and (source.bboxes or source.checker_ok is True)
+        if not (source.method and (source.bboxes or source.value_bboxes or source.checker_ok is True)
                 and (source.fragment or source.table or source.figure)):
             raise ValueError(f"{owner}: verified source requires a method, evidence and a locator")
         if source.checker_ok is False:
@@ -75,7 +97,9 @@ def _check_source(source: Source, pages, blocks, owner):
         if source.block_id is not None and blocks.get(source.block_id) != source.page:
             raise ValueError(f"{owner}: verified block ID must resolve to that page")
     page = pages[source.page]
-    for x0, y0, x1, y1 in source.bboxes:
+    if source.bbox_exact and (not source.bboxes or source.bbox_precision not in {"word", "line", "cell"}):
+        raise ValueError(f"{owner}: exact source needs quote coordinates and a known precision")
+    for x0, y0, x1, y1 in boxes:
         if not (0 <= x0 < x1 <= page.width and 0 <= y0 < y1 <= page.height):
             raise ValueError(f"{owner}: source box does not fit page {source.page}")
 
@@ -184,7 +208,9 @@ def _check_id(value: str, table: str):
 
 def process_article(article: Article, stages: Stages, store: Store, mode="pipeline") -> Outcome:
     stage = "parse"
+    processing = {}
     try:
+        pdf_sha256 = sha256_file(article.path)
         document = stages.parse(article)
         stage = "screen"
         decision = stages.screen(document)
@@ -196,7 +222,15 @@ def process_article(article: Article, stages: Stages, store: Store, mode="pipeli
         review = Review(())
         if decision.in_scope:
             stage = "extract"
-            records = stages.extract(document, decision)
+            extracted = stages.extract(document, decision)
+            extraction_issues = ()
+            if isinstance(extracted, Extraction):
+                processing = extracted.processing
+                if processing["incomplete"]:
+                    raise IncompleteExtraction(processing)
+                records, extraction_issues = extracted.review.records, extracted.review.issues
+            else:
+                records = extracted
             stage = "verify"
             checked = stages.verify(document, records)
             stage = "normalize"
@@ -207,15 +241,18 @@ def process_article(article: Article, stages: Stages, store: Store, mode="pipeli
                 for record in stages.normalize(document, checked.records)
             )
             stage = "validate"
-            review = Review(records, checked.issues + stages.validate(document, records))
+            review = Review(records, extraction_issues + checked.issues + stages.validate(document, records))
         stage = "contract"
         result = ArticleResult(document, decision, review)
         _check_result(article, result)
         stage = "store"
-        store.replace_article(result, stages.version, mode)
+        store.replace_article(result, stages.version, mode, expected_pdf_sha256=pdf_sha256, processing=processing)
     except Exception as exc:
         message = f"{type(exc).__name__}: {exc}"
-        store.record_failure(article, stage, message, stages.version, mode)
-        return Outcome(article.publication_id, "failed", stage, message)
+        if isinstance(exc, IncompleteExtraction):
+            processing = exc.processing
+        store.record_failure(article, stage, message, stages.version, mode, processing=processing)
+        return Outcome(article.publication_id, "failed", stage, message,
+                       incomplete=processing.get("incomplete", False), processing=processing)
     return Outcome(article.publication_id, "ok", "complete", in_scope=decision.in_scope,
-                   records=len(review.records), issues=len(review.issues))
+                   records=len(review.records), issues=len(review.issues), processing=processing)

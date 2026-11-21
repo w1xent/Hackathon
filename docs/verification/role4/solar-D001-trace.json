@@ -1,0 +1,4652 @@
+{
+  "input_metadata": {
+    "origin": null,
+    "status": null,
+    "diagnostics": null
+  },
+  "scope": "saved_extraction_to_production_adapter_to_sqlite; not fresh CLI extraction",
+  "domain": "solar",
+  "publication_id": "D001",
+  "pdf_sha256": "05df334d346559380be04c4afb90363e714c755330db18998691956e8b865f57",
+  "source_policy": "No Grounder cache supplied; claimed provenance is unverified. No confirmed issue sources.",
+  "counts": {
+    "Publication": 1,
+    "Material": 3,
+    "Device": 3,
+    "Layer": 15,
+    "Measurement": 8,
+    "Result": 67
+  },
+  "outcomes": {
+    "solar.pce_consistency:not_evaluable": 33,
+    "normalization.ambiguous:not_evaluable": 9,
+    "contradiction:not_evaluable": 2,
+    "normalization.unsupported:not_evaluable": 2,
+    "solar.champion_mean:not_evaluable": 1,
+    "solar.champion_mean:violation": 1,
+    "solar.pce_consistency:violation": 1
+  },
+  "all_context_preserved": true,
+  "records": [
+    {
+      "record_id": "result_985b3f5297e1cba1fc1c1de0",
+      "metric": "JSC",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS002",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS002",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "incompatible_units",
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "normalization",
+          "message": "Проверка не выполнена: несовместимые или неизвестные единицы/шкала. Не приведены: result_626be07e383e360d5b57dde5 (ambiguous), result_f7f6451296dffa1117aa5c4f (ambiguous)."
+        }
+      ]
+    },
+    {
+      "record_id": "result_7cadf6641e06eefa0df4ad05",
+      "metric": "VOC",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS002",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS002",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "incompatible_units",
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "normalization",
+          "message": "Проверка не выполнена: несовместимые или неизвестные единицы/шкала. Не приведены: result_626be07e383e360d5b57dde5 (ambiguous), result_f7f6451296dffa1117aa5c4f (ambiguous)."
+        }
+      ]
+    },
+    {
+      "record_id": "result_f7f6451296dffa1117aa5c4f",
+      "metric": "FF",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS002",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS002",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "context_preserved": true,
+      "normalization_status": "ambiguous",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "incompatible_units",
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "normalization",
+          "message": "Проверка не выполнена: несовместимые или неизвестные единицы/шкала. Не приведены: result_626be07e383e360d5b57dde5 (ambiguous), result_f7f6451296dffa1117aa5c4f (ambiguous)."
+        },
+        {
+          "rule_id": "normalization.ambiguous",
+          "reason": null,
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Шкала не указана в единице, тексте или заголовке; по величине числа она не угадывается."
+        }
+      ]
+    },
+    {
+      "record_id": "result_19e820ae881a1142e33a9836",
+      "metric": "PCE",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS002",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS002",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "incompatible_units",
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "normalization",
+          "message": "Проверка не выполнена: несовместимые или неизвестные единицы/шкала. Не приведены: result_626be07e383e360d5b57dde5 (ambiguous), result_f7f6451296dffa1117aa5c4f (ambiguous)."
+        }
+      ]
+    },
+    {
+      "record_id": "result_269933ed4bd07e382084499d",
+      "metric": "JSC",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS003",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "forward"
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS003",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "forward"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "incompatible_units",
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "normalization",
+          "message": "Проверка не выполнена: несовместимые или неизвестные единицы/шкала. Не приведены: result_79d5c605f0cdabe7cb36825d (ambiguous)."
+        }
+      ]
+    },
+    {
+      "record_id": "result_ce4699569bb467757da41d82",
+      "metric": "VOC",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS003",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "forward"
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS003",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "forward"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "contradiction",
+          "reason": "ambiguous_match",
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет однозначного сопоставления значений. Несколько подходящих измерений прибора: контекст не восстанавливается."
+        },
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "incompatible_units",
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "normalization",
+          "message": "Проверка не выполнена: несовместимые или неизвестные единицы/шкала. Не приведены: result_79d5c605f0cdabe7cb36825d (ambiguous)."
+        }
+      ]
+    },
+    {
+      "record_id": "result_79d5c605f0cdabe7cb36825d",
+      "metric": "FF",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS003",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "forward"
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS003",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "forward"
+      },
+      "context_preserved": true,
+      "normalization_status": "ambiguous",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "incompatible_units",
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "normalization",
+          "message": "Проверка не выполнена: несовместимые или неизвестные единицы/шкала. Не приведены: result_79d5c605f0cdabe7cb36825d (ambiguous)."
+        },
+        {
+          "rule_id": "normalization.ambiguous",
+          "reason": null,
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Шкала не указана в единице, тексте или заголовке; по величине числа она не угадывается."
+        }
+      ]
+    },
+    {
+      "record_id": "result_5777e34075f34d60199974af",
+      "metric": "PCE",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS003",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "forward"
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS003",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "forward"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "contradiction",
+          "reason": "ambiguous_match",
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет однозначного сопоставления значений. Несколько подходящих измерений прибора: контекст не восстанавливается."
+        },
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "incompatible_units",
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "normalization",
+          "message": "Проверка не выполнена: несовместимые или неизвестные единицы/шкала. Не приведены: result_79d5c605f0cdabe7cb36825d (ambiguous)."
+        }
+      ]
+    },
+    {
+      "record_id": "result_c7bf4c0aaed463306691ec69",
+      "metric": "JSC",
+      "adapter_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001"
+      },
+      "sqlite_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_8c0d482497513d2cf926c510",
+      "metric": "VOC",
+      "adapter_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001"
+      },
+      "sqlite_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_797dfc883592926d6fad3fa8",
+      "metric": "FF",
+      "adapter_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001"
+      },
+      "sqlite_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001"
+      },
+      "context_preserved": true,
+      "normalization_status": "ambiguous",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "normalization.ambiguous",
+          "reason": null,
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Шкала не указана в единице, тексте или заголовке; по величине числа она не угадывается."
+        },
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_4374e64c1884893dfd52b5a1",
+      "metric": "PCE",
+      "adapter_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001"
+      },
+      "sqlite_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_b406dac0b1bfcce531a37d31",
+      "metric": "JSC",
+      "adapter_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "sqlite_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "device_id",
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_d20acf605741bff5d954a4d9",
+      "metric": "VOC",
+      "adapter_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "sqlite_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "device_id",
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_31dd6c44bb304fc4cb483017",
+      "metric": "FF",
+      "adapter_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "sqlite_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "context_preserved": true,
+      "normalization_status": "ambiguous",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "device_id",
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id."
+        },
+        {
+          "rule_id": "normalization.ambiguous",
+          "reason": null,
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Шкала не указана в единице, тексте или заголовке; по величине числа она не угадывается."
+        }
+      ]
+    },
+    {
+      "record_id": "result_3f18fc35e57b9a556769a0b3",
+      "metric": "PCE",
+      "adapter_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "sqlite_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "device_id",
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_01740caa3ba449d4960a3687",
+      "metric": "JSC",
+      "adapter_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "sqlite_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "device_id",
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_33ebd1ab2da769dcad8114b0",
+      "metric": "VOC",
+      "adapter_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "sqlite_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "device_id",
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_28821c33e9a1e95e955e3c19",
+      "metric": "FF",
+      "adapter_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "sqlite_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "context_preserved": true,
+      "normalization_status": "ambiguous",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "normalization.ambiguous",
+          "reason": null,
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Шкала не указана в единице, тексте или заголовке; по величине числа она не угадывается."
+        },
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "device_id",
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_83931f412493dc09787aeb25",
+      "metric": "PCE",
+      "adapter_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "sqlite_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "device_id",
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_4090460a1d7f0de5cb6683ad",
+      "metric": "JSC",
+      "adapter_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002"
+      },
+      "sqlite_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_9c67ab9db09c0fbcb44ec71a",
+      "metric": "VOC",
+      "adapter_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002"
+      },
+      "sqlite_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_b62662f5b7a33c177f13bf4c",
+      "metric": "FF",
+      "adapter_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002"
+      },
+      "sqlite_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002"
+      },
+      "context_preserved": true,
+      "normalization_status": "ambiguous",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: measurement_id."
+        },
+        {
+          "rule_id": "normalization.ambiguous",
+          "reason": null,
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Шкала не указана в единице, тексте или заголовке; по величине числа она не угадывается."
+        }
+      ]
+    },
+    {
+      "record_id": "result_806dd6472bc95691412a52fd",
+      "metric": "PCE",
+      "adapter_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002"
+      },
+      "sqlite_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_54de571c6d6c477c66793b9b",
+      "metric": "JSC",
+      "adapter_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "sqlite_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "device_id",
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_cc5ab27f364985806f3f60a2",
+      "metric": "VOC",
+      "adapter_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "sqlite_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "device_id",
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_510a8fceb9e27b1360be49e8",
+      "metric": "FF",
+      "adapter_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "sqlite_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "context_preserved": true,
+      "normalization_status": "ambiguous",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "normalization.ambiguous",
+          "reason": null,
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Шкала не указана в единице, тексте или заголовке; по величине числа она не угадывается."
+        },
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "device_id",
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_23f4795d013e6d64c34fc593",
+      "metric": "PCE",
+      "adapter_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "sqlite_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "device_id",
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_3c1d46bfdc2aca68285c58a4",
+      "metric": "JSC",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "J-V",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW/cm2",
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS001",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "J-V",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW/cm2",
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS001",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": []
+    },
+    {
+      "record_id": "result_23bad6dde8dd03673eefc984",
+      "metric": "VOC",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "J-V",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW/cm2",
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS001",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "J-V",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW/cm2",
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS001",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": []
+    },
+    {
+      "record_id": "result_8ecb5c7935cfad6994ebb114",
+      "metric": "FF",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "J-V",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW/cm2",
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS001",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "J-V",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW/cm2",
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS001",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": []
+    },
+    {
+      "record_id": "result_c8ee1ebc2bbf07d0e3612b9b",
+      "metric": "PCE",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "J-V",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW/cm2",
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS001",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "J-V",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW/cm2",
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS001",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": []
+    },
+    {
+      "record_id": "result_6d1e14dba169d387f1477c75",
+      "metric": "VOC",
+      "adapter_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M002",
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "sqlite_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M002",
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "device_id",
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_e0d11a430f6fe5eed0dc253c",
+      "metric": "VOC",
+      "adapter_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M002",
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "sqlite_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M002",
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "device_id",
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_100dd7869651065b4b8508e0",
+      "metric": "VOC",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW/cm2",
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS001",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW/cm2",
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS001",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_value",
+          "missing_context": [],
+          "missing_inputs": [
+            "FF",
+            "Jsc",
+            "PCE"
+          ],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: отсутствует значение. Нет: FF, Jsc, PCE."
+        }
+      ]
+    },
+    {
+      "record_id": "result_71a8bbe615ec36e49a778aac",
+      "metric": "VOC",
+      "adapter_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M002",
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "sqlite_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M002",
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "device_id",
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_ad7c9bfa94d0691d0ff4970d",
+      "metric": "JSC",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS002",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS002",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "incompatible_units",
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "normalization",
+          "message": "Проверка не выполнена: несовместимые или неизвестные единицы/шкала. Не приведены: result_626be07e383e360d5b57dde5 (ambiguous), result_f7f6451296dffa1117aa5c4f (ambiguous)."
+        }
+      ]
+    },
+    {
+      "record_id": "result_097b263eafda960ad957260a",
+      "metric": "VOC",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS002",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS002",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "incompatible_units",
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "normalization",
+          "message": "Проверка не выполнена: несовместимые или неизвестные единицы/шкала. Не приведены: result_626be07e383e360d5b57dde5 (ambiguous), result_f7f6451296dffa1117aa5c4f (ambiguous)."
+        }
+      ]
+    },
+    {
+      "record_id": "result_626be07e383e360d5b57dde5",
+      "metric": "FF",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS002",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS002",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "context_preserved": true,
+      "normalization_status": "ambiguous",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "incompatible_units",
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "normalization",
+          "message": "Проверка не выполнена: несовместимые или неизвестные единицы/шкала. Не приведены: result_626be07e383e360d5b57dde5 (ambiguous), result_f7f6451296dffa1117aa5c4f (ambiguous)."
+        },
+        {
+          "rule_id": "normalization.ambiguous",
+          "reason": null,
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Шкала не указана в единице, тексте или заголовке; по величине числа она не угадывается."
+        }
+      ]
+    },
+    {
+      "record_id": "result_d7de5742cc5639ffbab2c9b2",
+      "metric": "PCE",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS002",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS002",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "incompatible_units",
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "normalization",
+          "message": "Проверка не выполнена: несовместимые или неизвестные единицы/шкала. Не приведены: result_626be07e383e360d5b57dde5 (ambiguous), result_f7f6451296dffa1117aa5c4f (ambiguous)."
+        }
+      ]
+    },
+    {
+      "record_id": "result_a7b912fa699f043753ff41b8",
+      "metric": "JSC",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS004",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS004",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "incompatible_units",
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "normalization",
+          "message": "Проверка не выполнена: несовместимые или неизвестные единицы/шкала. Не приведены: result_7d452ce09f6f81a93cf3470a (ambiguous)."
+        }
+      ]
+    },
+    {
+      "record_id": "result_c571b6fe443db55247e2e4fa",
+      "metric": "VOC",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS004",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS004",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "incompatible_units",
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "normalization",
+          "message": "Проверка не выполнена: несовместимые или неизвестные единицы/шкала. Не приведены: result_7d452ce09f6f81a93cf3470a (ambiguous)."
+        }
+      ]
+    },
+    {
+      "record_id": "result_7d452ce09f6f81a93cf3470a",
+      "metric": "FF",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS004",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS004",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "context_preserved": true,
+      "normalization_status": "ambiguous",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "normalization.ambiguous",
+          "reason": null,
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Шкала не указана в единице, тексте или заголовке; по величине числа она не угадывается."
+        },
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "incompatible_units",
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "normalization",
+          "message": "Проверка не выполнена: несовместимые или неизвестные единицы/шкала. Не приведены: result_7d452ce09f6f81a93cf3470a (ambiguous)."
+        }
+      ]
+    },
+    {
+      "record_id": "result_8d61a1009b8b8a576e8bd84a",
+      "metric": "PCE",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS004",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS004",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "incompatible_units",
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "normalization",
+          "message": "Проверка не выполнена: несовместимые или неизвестные единицы/шкала. Не приведены: result_7d452ce09f6f81a93cf3470a (ambiguous)."
+        }
+      ]
+    },
+    {
+      "record_id": "result_f0ccd960cfbd2b5d767af15e",
+      "metric": "MPP current density",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "MPP tracking",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": null,
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": null,
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS005",
+        "spectrum": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": null,
+        "scan_direction": null
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "MPP tracking",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": null,
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": null,
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS005",
+        "spectrum": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": null,
+        "scan_direction": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": []
+    },
+    {
+      "record_id": "result_893e8eb291a6ccc7c6749b90",
+      "metric": "MPP bias voltage",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "MPP tracking",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": null,
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": null,
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS005",
+        "spectrum": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": null,
+        "scan_direction": null
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "MPP tracking",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": null,
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": null,
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS005",
+        "spectrum": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": null,
+        "scan_direction": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": []
+    },
+    {
+      "record_id": "result_4d01ad6465a2d2dfeb4c8a61",
+      "metric": "Stabilized PCE",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "MPP tracking",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": null,
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": null,
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS005",
+        "spectrum": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": null,
+        "scan_direction": null
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "MPP tracking",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": null,
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": null,
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS005",
+        "spectrum": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": null,
+        "scan_direction": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": []
+    },
+    {
+      "record_id": "result_2b48b9fa03e1fbca1b7a5d93",
+      "metric": "MPP current density",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "MPP tracking",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "scan_rate": null,
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": null,
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS006",
+        "spectrum": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001",
+        "light_intensity": null,
+        "scan_direction": null
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "MPP tracking",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "scan_rate": null,
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": null,
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS006",
+        "spectrum": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001",
+        "light_intensity": null,
+        "scan_direction": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": []
+    },
+    {
+      "record_id": "result_addfd2ed1eae33c273b7f3f6",
+      "metric": "MPP bias voltage",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "MPP tracking",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "scan_rate": null,
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": null,
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS006",
+        "spectrum": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001",
+        "light_intensity": null,
+        "scan_direction": null
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "MPP tracking",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "scan_rate": null,
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": null,
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS006",
+        "spectrum": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001",
+        "light_intensity": null,
+        "scan_direction": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": []
+    },
+    {
+      "record_id": "result_0e478b2005fc6f75ccc2eb38",
+      "metric": "Stabilized PCE",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "MPP tracking",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "scan_rate": null,
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": null,
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS006",
+        "spectrum": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001",
+        "light_intensity": null,
+        "scan_direction": null
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "MPP tracking",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "scan_rate": null,
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": null,
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS006",
+        "spectrum": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001",
+        "light_intensity": null,
+        "scan_direction": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": []
+    },
+    {
+      "record_id": "result_a89c397c20f4fe0a3fbebf7d",
+      "metric": "EQE-integrated photocurrent density",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "EQE",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": null,
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": null,
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS007",
+        "spectrum": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": null,
+        "scan_direction": null
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "EQE",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": null,
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": null,
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS007",
+        "spectrum": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": null,
+        "scan_direction": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": []
+    },
+    {
+      "record_id": "result_d0a4bd074672a8e78a33f804",
+      "metric": "EQE-integrated photocurrent density",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "EQE",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "scan_rate": null,
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": null,
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS007",
+        "spectrum": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001",
+        "light_intensity": null,
+        "scan_direction": null
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "EQE",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "scan_rate": null,
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": null,
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS007",
+        "spectrum": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001",
+        "light_intensity": null,
+        "scan_direction": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": []
+    },
+    {
+      "record_id": "result_8074714a855fc5f9daea92ff",
+      "metric": "PCE",
+      "adapter_context": {
+        "material_class": "perovskite",
+        "statistic": "mean",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": "mean",
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001"
+      },
+      "sqlite_context": {
+        "material_class": "perovskite",
+        "statistic": "mean",
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": "mean",
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_3aa17929c62ac19e65645d9e",
+      "metric": "PCE",
+      "adapter_context": {
+        "material_class": "perovskite",
+        "statistic": "mean",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": "mean",
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002"
+      },
+      "sqlite_context": {
+        "material_class": "perovskite",
+        "statistic": "mean",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": "mean",
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_e33a6343c48a628f03876ae7",
+      "metric": "VOC",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "J-V",
+        "material_id": "M003",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm−2",
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS008",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV003",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "J-V",
+        "material_id": "M003",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm−2",
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS008",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV003",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_value",
+          "missing_context": [],
+          "missing_inputs": [
+            "FF",
+            "Jsc"
+          ],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: отсутствует значение. Нет: FF, Jsc."
+        }
+      ]
+    },
+    {
+      "record_id": "result_6de38bb39e5df5add8c3043f",
+      "metric": "PCE",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "J-V",
+        "material_id": "M003",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm−2",
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS008",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV003",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": null,
+        "measurement_type": "J-V",
+        "material_id": "M003",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm−2",
+        "measurement_kind": null,
+        "measurement_id": "D001_MEAS008",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV003",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_value",
+          "missing_context": [],
+          "missing_inputs": [
+            "FF",
+            "Jsc"
+          ],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: отсутствует значение. Нет: FF, Jsc."
+        }
+      ]
+    },
+    {
+      "record_id": "result_87a956be0eedacea976c3983",
+      "metric": "Ideality factor (m)",
+      "adapter_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002"
+      },
+      "sqlite_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002"
+      },
+      "context_preserved": true,
+      "normalization_status": "unsupported",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "normalization.unsupported",
+          "reason": null,
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Метрика отсутствует в словаре: единица, шкала и пределы не предполагаются."
+        }
+      ]
+    },
+    {
+      "record_id": "result_9d162332a295183418ded5ea",
+      "metric": "Ideality factor (m)",
+      "adapter_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001"
+      },
+      "sqlite_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M001",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV001"
+      },
+      "context_preserved": true,
+      "normalization_status": "unsupported",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "normalization.unsupported",
+          "reason": null,
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Метрика отсутствует в словаре: единица, шкала и пределы не предполагаются."
+        }
+      ]
+    },
+    {
+      "record_id": "result_255673ae4c5bad677314fae8",
+      "metric": "PCE",
+      "adapter_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS002",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "sqlite_context": {
+        "certified": null,
+        "material_class": "perovskite",
+        "stability_protocol": null,
+        "statistic": "champion",
+        "measurement_type": "J-V",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "scan_rate": "0.15 V s−1",
+        "device_type": "cell",
+        "temperature": null,
+        "active_area": 0.0625,
+        "intensity_unit": "mW cm-2",
+        "measurement_kind": "champion",
+        "measurement_id": "D001_MEAS002",
+        "spectrum": "simulated AM 1.5G",
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002",
+        "light_intensity": 100.0,
+        "scan_direction": "reverse"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "incompatible_units",
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "normalization",
+          "message": "Проверка не выполнена: несовместимые или неизвестные единицы/шкала. Не приведены: result_626be07e383e360d5b57dde5 (ambiguous), result_f7f6451296dffa1117aa5c4f (ambiguous)."
+        }
+      ]
+    },
+    {
+      "record_id": "result_36256d3a6a2338ae5bbcb75c",
+      "metric": "PCE",
+      "adapter_context": {
+        "material_class": "perovskite",
+        "statistic": "champion",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": "champion",
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002"
+      },
+      "sqlite_context": {
+        "material_class": "perovskite",
+        "statistic": "champion",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": "champion",
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "contradiction",
+          "reason": "ambiguous_match",
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет однозначного сопоставления значений. Несколько подходящих измерений прибора: контекст не восстанавливается."
+        },
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_e0b236132838de04f9796e6b",
+      "metric": "VOC",
+      "adapter_context": {
+        "material_class": "perovskite",
+        "statistic": "champion",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": "champion",
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002"
+      },
+      "sqlite_context": {
+        "material_class": "perovskite",
+        "statistic": "champion",
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": "champion",
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "contradiction",
+          "reason": "ambiguous_match",
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет однозначного сопоставления значений. Несколько подходящих измерений прибора: контекст не восстанавливается."
+        },
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: measurement_id."
+        }
+      ]
+    },
+    {
+      "record_id": "result_697521b0329e2ee8311255ff",
+      "metric": "Relative photovoltaic performance improvement",
+      "adapter_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002"
+      },
+      "sqlite_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M002",
+        "architecture": "n-i-p",
+        "device_type": "cell",
+        "active_area": 0.0625,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "area_unit": "cm2",
+        "area_definition": "aperture",
+        "result_origin": "primary",
+        "device_id": "D001_DEV002"
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": []
+    },
+    {
+      "record_id": "result_4af537f859e4d608b6c25b4d",
+      "metric": "PCE",
+      "adapter_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "cited",
+        "device_id": null
+      },
+      "sqlite_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "cited",
+        "device_id": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": []
+    },
+    {
+      "record_id": "result_caf6320fc72ed7e5db457eb7",
+      "metric": "Bandgap",
+      "adapter_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "cited",
+        "device_id": null
+      },
+      "sqlite_context": {
+        "statistic": null,
+        "material_id": null,
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "cited",
+        "device_id": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": []
+    },
+    {
+      "record_id": "result_295e580d0149863cfd59570f",
+      "metric": "Bandgap",
+      "adapter_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M001",
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "cited",
+        "device_id": null
+      },
+      "sqlite_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M001",
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "cited",
+        "device_id": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": []
+    },
+    {
+      "record_id": "result_a4be7bcb2897bb2ae078dafb",
+      "metric": "PCE",
+      "adapter_context": {
+        "material_class": "perovskite",
+        "statistic": "champion",
+        "material_id": "M002",
+        "measurement_kind": "champion",
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "sqlite_context": {
+        "material_class": "perovskite",
+        "statistic": "champion",
+        "material_id": "M002",
+        "measurement_kind": "champion",
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": [
+        {
+          "rule_id": "solar.pce_consistency",
+          "reason": "missing_context",
+          "missing_context": [
+            "device_id",
+            "measurement_id"
+          ],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id."
+        },
+        {
+          "rule_id": "solar.champion_mean",
+          "reason": "ambiguous_match",
+          "missing_context": [],
+          "missing_inputs": [],
+          "stage": "extraction_input_or_context",
+          "message": "Проверка не выполнена: нет однозначного сопоставления значений. Нет прибора или партии для пары champion/mean."
+        }
+      ]
+    },
+    {
+      "record_id": "result_9155acb6af90a1628d6b7224",
+      "metric": "PCE relative increase over pristine",
+      "adapter_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M002",
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "sqlite_context": {
+        "material_class": "perovskite",
+        "statistic": null,
+        "material_id": "M002",
+        "measurement_kind": null,
+        "measurement_id": null,
+        "result_origin": "primary",
+        "device_id": null
+      },
+      "context_preserved": true,
+      "normalization_status": "normalized",
+      "illumination": null,
+      "missing_links": [],
+      "skipped_rules": []
+    }
+  ],
+  "issues": [
+    {
+      "issue_id": "03dcb019210c26be5329",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_6d1e14dba169d387f1477c75"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "device_id",
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_6d1e14dba169d387f1477c75": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "055ff50a72f2fbbddc23",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_3f18fc35e57b9a556769a0b3"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "device_id",
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_3f18fc35e57b9a556769a0b3": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "08e2a9373ae4bcdf5105",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_b62662f5b7a33c177f13bf4c"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_b62662f5b7a33c177f13bf4c": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "091cc3a77780a25db61d",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_8c0d482497513d2cf926c510"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_8c0d482497513d2cf926c510": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "0c161028d4f08b2cde51",
+      "check_name": "normalization.ambiguous",
+      "description": "Шкала не указана в единице, тексте или заголовке; по величине числа она не угадывается.",
+      "severity": "info",
+      "record_ids": [
+        "result_797dfc883592926d6fad3fa8"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "category": "normalization",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_797dfc883592926d6fad3fa8": "unconfirmed"
+        }
+      },
+      "rule_source": "docs/role4.md: контракт нормализации и сопоставимости"
+    },
+    {
+      "issue_id": "0c2d3eeab82429cc91b5",
+      "check_name": "contradiction",
+      "description": "Проверка не выполнена: нет однозначного сопоставления значений. Несколько подходящих измерений прибора: контекст не восстанавливается.",
+      "severity": "info",
+      "record_ids": [
+        "result_ce4699569bb467757da41d82",
+        "result_e0b236132838de04f9796e6b"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "ambiguous_match",
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_ce4699569bb467757da41d82": "unconfirmed",
+          "result_e0b236132838de04f9796e6b": "unconfirmed"
+        }
+      },
+      "rule_source": "docs/role4.md: контракт нормализации и сопоставимости"
+    },
+    {
+      "issue_id": "0c4bf989db4c0fdfca6c",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_a4be7bcb2897bb2ae078dafb"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "device_id",
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_a4be7bcb2897bb2ae078dafb": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "0db17a7bf5c9fe9a4876",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_23f4795d013e6d64c34fc593"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "device_id",
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_23f4795d013e6d64c34fc593": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "151d7459482a7313f6ba",
+      "check_name": "normalization.ambiguous",
+      "description": "Шкала не указана в единице, тексте или заголовке; по величине числа она не угадывается.",
+      "severity": "info",
+      "record_ids": [
+        "result_510a8fceb9e27b1360be49e8"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "category": "normalization",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_510a8fceb9e27b1360be49e8": "unconfirmed"
+        }
+      },
+      "rule_source": "docs/role4.md: контракт нормализации и сопоставимости"
+    },
+    {
+      "issue_id": "157aad7e6a30f949d494",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_b406dac0b1bfcce531a37d31"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "device_id",
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_b406dac0b1bfcce531a37d31": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "172ecee5da089ecb59fb",
+      "check_name": "normalization.unsupported",
+      "description": "Метрика отсутствует в словаре: единица, шкала и пределы не предполагаются.",
+      "severity": "info",
+      "record_ids": [
+        "result_9d162332a295183418ded5ea"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "category": "normalization",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_9d162332a295183418ded5ea": "unconfirmed"
+        }
+      },
+      "rule_source": "docs/role4.md: контракт нормализации и сопоставимости"
+    },
+    {
+      "issue_id": "180ed7992408751d1c8f",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_71a8bbe615ec36e49a778aac"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "device_id",
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_71a8bbe615ec36e49a778aac": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "1df105446f0b04245145",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_d20acf605741bff5d954a4d9"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "device_id",
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_d20acf605741bff5d954a4d9": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "2144e3cff707b7d61023",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: несовместимые или неизвестные единицы/шкала. Не приведены: result_626be07e383e360d5b57dde5 (ambiguous), result_f7f6451296dffa1117aa5c4f (ambiguous).",
+      "severity": "info",
+      "record_ids": [
+        "result_097b263eafda960ad957260a",
+        "result_19e820ae881a1142e33a9836",
+        "result_255673ae4c5bad677314fae8",
+        "result_626be07e383e360d5b57dde5",
+        "result_7cadf6641e06eefa0df4ad05",
+        "result_985b3f5297e1cba1fc1c1de0",
+        "result_ad7c9bfa94d0691d0ff4970d",
+        "result_d7de5742cc5639ffbab2c9b2",
+        "result_f7f6451296dffa1117aa5c4f"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "incompatible_units",
+        "normalization": {
+          "result_f7f6451296dffa1117aa5c4f": "ambiguous",
+          "result_626be07e383e360d5b57dde5": "ambiguous"
+        },
+        "category": "normalization",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_097b263eafda960ad957260a": "unconfirmed",
+          "result_19e820ae881a1142e33a9836": "unconfirmed",
+          "result_255673ae4c5bad677314fae8": "unconfirmed",
+          "result_626be07e383e360d5b57dde5": "unconfirmed",
+          "result_7cadf6641e06eefa0df4ad05": "unconfirmed",
+          "result_985b3f5297e1cba1fc1c1de0": "unconfirmed",
+          "result_ad7c9bfa94d0691d0ff4970d": "unconfirmed",
+          "result_d7de5742cc5639ffbab2c9b2": "unconfirmed",
+          "result_f7f6451296dffa1117aa5c4f": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "233b274b98ab99be269f",
+      "check_name": "normalization.ambiguous",
+      "description": "Шкала не указана в единице, тексте или заголовке; по величине числа она не угадывается.",
+      "severity": "info",
+      "record_ids": [
+        "result_28821c33e9a1e95e955e3c19"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "category": "normalization",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_28821c33e9a1e95e955e3c19": "unconfirmed"
+        }
+      },
+      "rule_source": "docs/role4.md: контракт нормализации и сопоставимости"
+    },
+    {
+      "issue_id": "23e6b345a5e38e64f1f9",
+      "check_name": "normalization.ambiguous",
+      "description": "Шкала не указана в единице, тексте или заголовке; по величине числа она не угадывается.",
+      "severity": "info",
+      "record_ids": [
+        "result_b62662f5b7a33c177f13bf4c"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "category": "normalization",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_b62662f5b7a33c177f13bf4c": "unconfirmed"
+        }
+      },
+      "rule_source": "docs/role4.md: контракт нормализации и сопоставимости"
+    },
+    {
+      "issue_id": "2bb2ae5f2ba8f6dbd23f",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_31dd6c44bb304fc4cb483017"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "device_id",
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_31dd6c44bb304fc4cb483017": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "353e24657da16b115af4",
+      "check_name": "normalization.ambiguous",
+      "description": "Шкала не указана в единице, тексте или заголовке; по величине числа она не угадывается.",
+      "severity": "info",
+      "record_ids": [
+        "result_f7f6451296dffa1117aa5c4f"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "category": "normalization",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_f7f6451296dffa1117aa5c4f": "unconfirmed"
+        }
+      },
+      "rule_source": "docs/role4.md: контракт нормализации и сопоставимости"
+    },
+    {
+      "issue_id": "4f8da4fd34fbb78efa74",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_28821c33e9a1e95e955e3c19"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "device_id",
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_28821c33e9a1e95e955e3c19": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "549b97c49040bbbaf443",
+      "check_name": "contradiction",
+      "description": "Проверка не выполнена: нет однозначного сопоставления значений. Несколько подходящих измерений прибора: контекст не восстанавливается.",
+      "severity": "info",
+      "record_ids": [
+        "result_36256d3a6a2338ae5bbcb75c",
+        "result_5777e34075f34d60199974af"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "ambiguous_match",
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_36256d3a6a2338ae5bbcb75c": "unconfirmed",
+          "result_5777e34075f34d60199974af": "unconfirmed"
+        }
+      },
+      "rule_source": "docs/role4.md: контракт нормализации и сопоставимости"
+    },
+    {
+      "issue_id": "566082a763991d4e1e1c",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_cc5ab27f364985806f3f60a2"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "device_id",
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_cc5ab27f364985806f3f60a2": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "57d2550b7a52c234117d",
+      "check_name": "normalization.ambiguous",
+      "description": "Шкала не указана в единице, тексте или заголовке; по величине числа она не угадывается.",
+      "severity": "info",
+      "record_ids": [
+        "result_31dd6c44bb304fc4cb483017"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "category": "normalization",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_31dd6c44bb304fc4cb483017": "unconfirmed"
+        }
+      },
+      "rule_source": "docs/role4.md: контракт нормализации и сопоставимости"
+    },
+    {
+      "issue_id": "5879ce560762f07f38df",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_c7bf4c0aaed463306691ec69"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_c7bf4c0aaed463306691ec69": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "5e0cfa59836e56cf1cda",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: несовместимые или неизвестные единицы/шкала. Не приведены: result_79d5c605f0cdabe7cb36825d (ambiguous).",
+      "severity": "info",
+      "record_ids": [
+        "result_269933ed4bd07e382084499d",
+        "result_5777e34075f34d60199974af",
+        "result_79d5c605f0cdabe7cb36825d",
+        "result_ce4699569bb467757da41d82"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "incompatible_units",
+        "normalization": {
+          "result_79d5c605f0cdabe7cb36825d": "ambiguous"
+        },
+        "category": "normalization",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_269933ed4bd07e382084499d": "unconfirmed",
+          "result_5777e34075f34d60199974af": "unconfirmed",
+          "result_79d5c605f0cdabe7cb36825d": "unconfirmed",
+          "result_ce4699569bb467757da41d82": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "61248a84ac3cb9c42fb3",
+      "check_name": "normalization.ambiguous",
+      "description": "Шкала не указана в единице, тексте или заголовке; по величине числа она не угадывается.",
+      "severity": "info",
+      "record_ids": [
+        "result_79d5c605f0cdabe7cb36825d"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "category": "normalization",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_79d5c605f0cdabe7cb36825d": "unconfirmed"
+        }
+      },
+      "rule_source": "docs/role4.md: контракт нормализации и сопоставимости"
+    },
+    {
+      "issue_id": "73d24e439e7b5e68d24f",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: отсутствует значение. Нет: FF, Jsc, PCE.",
+      "severity": "info",
+      "record_ids": [
+        "result_100dd7869651065b4b8508e0"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_value",
+        "missing_inputs": [
+          "FF",
+          "Jsc",
+          "PCE"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_100dd7869651065b4b8508e0": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "74e5ece307c8f1ac7602",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_797dfc883592926d6fad3fa8"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_797dfc883592926d6fad3fa8": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "7921d297526de4a4ead3",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_9c67ab9db09c0fbcb44ec71a"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_9c67ab9db09c0fbcb44ec71a": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "7c1bd1d5b6f584388dd1",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_83931f412493dc09787aeb25"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "device_id",
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_83931f412493dc09787aeb25": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "7f8c846e8cd04bd030df",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_806dd6472bc95691412a52fd"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_806dd6472bc95691412a52fd": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "80077dee82d2e2a2b06b",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_8074714a855fc5f9daea92ff"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_8074714a855fc5f9daea92ff": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "857aeb151b80295bfb00",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_3aa17929c62ac19e65645d9e"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_3aa17929c62ac19e65645d9e": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "96f1589a7a3507b4605a",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: отсутствует значение. Нет: FF, Jsc.",
+      "severity": "info",
+      "record_ids": [
+        "result_6de38bb39e5df5add8c3043f",
+        "result_e33a6343c48a628f03876ae7"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_value",
+        "missing_inputs": [
+          "FF",
+          "Jsc"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_6de38bb39e5df5add8c3043f": "unconfirmed",
+          "result_e33a6343c48a628f03876ae7": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "a3d5555b5e24ccc0b5c5",
+      "check_name": "normalization.ambiguous",
+      "description": "Шкала не указана в единице, тексте или заголовке; по величине числа она не угадывается.",
+      "severity": "info",
+      "record_ids": [
+        "result_7d452ce09f6f81a93cf3470a"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "category": "normalization",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_7d452ce09f6f81a93cf3470a": "unconfirmed"
+        }
+      },
+      "rule_source": "docs/role4.md: контракт нормализации и сопоставимости"
+    },
+    {
+      "issue_id": "ad230e31017d90fe9d6d",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_54de571c6d6c477c66793b9b"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "device_id",
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_54de571c6d6c477c66793b9b": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "ae320eec4d2e5fd31db2",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_36256d3a6a2338ae5bbcb75c"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_36256d3a6a2338ae5bbcb75c": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "b0ac894373c2f0f2e549",
+      "check_name": "solar.champion_mean",
+      "description": "Проверка не выполнена: нет однозначного сопоставления значений. Нет прибора или партии для пары champion/mean.",
+      "severity": "info",
+      "record_ids": [
+        "result_a4be7bcb2897bb2ae078dafb"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "ambiguous_match",
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_a4be7bcb2897bb2ae078dafb": "unconfirmed"
+        }
+      },
+      "rule_source": "План: champion ≥ mean для одного прибора/партии при одинаковых условиях"
+    },
+    {
+      "issue_id": "bac42beece75a1c5a1f2",
+      "check_name": "normalization.unsupported",
+      "description": "Метрика отсутствует в словаре: единица, шкала и пределы не предполагаются.",
+      "severity": "info",
+      "record_ids": [
+        "result_87a956be0eedacea976c3983"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "category": "normalization",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_87a956be0eedacea976c3983": "unconfirmed"
+        }
+      },
+      "rule_source": "docs/role4.md: контракт нормализации и сопоставимости"
+    },
+    {
+      "issue_id": "c564bec3e2eb8db17462",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_01740caa3ba449d4960a3687"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "device_id",
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_01740caa3ba449d4960a3687": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "c7101cab8e402d588ea6",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_4374e64c1884893dfd52b5a1"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_4374e64c1884893dfd52b5a1": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "c939c013b0d4c732cd94",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_33ebd1ab2da769dcad8114b0"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "device_id",
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_33ebd1ab2da769dcad8114b0": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "c9c8f6a324629005fc67",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: несовместимые или неизвестные единицы/шкала. Не приведены: result_7d452ce09f6f81a93cf3470a (ambiguous).",
+      "severity": "info",
+      "record_ids": [
+        "result_7d452ce09f6f81a93cf3470a",
+        "result_8d61a1009b8b8a576e8bd84a",
+        "result_a7b912fa699f043753ff41b8",
+        "result_c571b6fe443db55247e2e4fa"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "incompatible_units",
+        "normalization": {
+          "result_7d452ce09f6f81a93cf3470a": "ambiguous"
+        },
+        "category": "normalization",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_7d452ce09f6f81a93cf3470a": "unconfirmed",
+          "result_8d61a1009b8b8a576e8bd84a": "unconfirmed",
+          "result_a7b912fa699f043753ff41b8": "unconfirmed",
+          "result_c571b6fe443db55247e2e4fa": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "d1d617090a88dea6ba8e",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_4090460a1d7f0de5cb6683ad"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_4090460a1d7f0de5cb6683ad": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "d5f601eae4a747b66e8a",
+      "check_name": "normalization.ambiguous",
+      "description": "Шкала не указана в единице, тексте или заголовке; по величине числа она не угадывается.",
+      "severity": "info",
+      "record_ids": [
+        "result_626be07e383e360d5b57dde5"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "category": "normalization",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_626be07e383e360d5b57dde5": "unconfirmed"
+        }
+      },
+      "rule_source": "docs/role4.md: контракт нормализации и сопоставимости"
+    },
+    {
+      "issue_id": "d6ec642154d0672fa28c",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_510a8fceb9e27b1360be49e8"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "device_id",
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_510a8fceb9e27b1360be49e8": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "dff02d7868bfa7368990",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_e0b236132838de04f9796e6b"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_e0b236132838de04f9796e6b": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "e69fd2c806a8cbb70b08",
+      "check_name": "solar.pce_consistency",
+      "description": "Проверка не выполнена: нет прибора или измерения для связи значений. Не указаны: device_id, measurement_id.",
+      "severity": "info",
+      "record_ids": [
+        "result_e0d11a430f6fe5eed0dc253c"
+      ],
+      "sources": [],
+      "status": "not_evaluable",
+      "details": {
+        "reason": "missing_context",
+        "missing_context": [
+          "device_id",
+          "measurement_id"
+        ],
+        "category": "matching",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_e0d11a430f6fe5eed0dc253c": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    },
+    {
+      "issue_id": "f77dd939f31f6936840f",
+      "check_name": "solar.champion_mean",
+      "description": "PCE champion 13.66 % ниже mean 14.66 % для одного прибора при сопоставимых условиях.",
+      "severity": "warning",
+      "record_ids": [
+        "result_8074714a855fc5f9daea92ff",
+        "result_8d61a1009b8b8a576e8bd84a"
+      ],
+      "sources": [],
+      "status": "violation",
+      "details": {
+        "champion": 13.66,
+        "mean": 14.66,
+        "anchor": [
+          "device_id",
+          "D001_DEV001"
+        ],
+        "unverified_context": [
+          "intensity_unit",
+          "light_intensity",
+          "measurement_type",
+          "scan_direction",
+          "spectrum"
+        ],
+        "category": "value",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_8074714a855fc5f9daea92ff": "unconfirmed",
+          "result_8d61a1009b8b8a576e8bd84a": "unconfirmed"
+        }
+      },
+      "rule_source": "План: champion ≥ mean для одного прибора/партии при одинаковых условиях"
+    },
+    {
+      "issue_id": "fb8c700a9563351be702",
+      "check_name": "solar.pce_consistency",
+      "description": "PCE=12.89%, расчёт=0.129860136%; относительное расхождение 9826.06% превышает 3%.",
+      "severity": "warning",
+      "record_ids": [
+        "result_23bad6dde8dd03673eefc984",
+        "result_3c1d46bfdc2aca68285c58a4",
+        "result_8ecb5c7935cfad6994ebb114",
+        "result_c8ee1ebc2bbf07d0e3612b9b"
+      ],
+      "sources": [],
+      "status": "violation",
+      "details": {
+        "expected_pce": 0.129860136,
+        "relative_residual": 98.26063838405344,
+        "relative_tolerance": 0.03,
+        "denominator": "calculated_pce",
+        "measurement_power_mw_cm2": 100.0,
+        "category": "value",
+        "source_confirmation": "incomplete",
+        "unconfirmed_sources": {
+          "result_23bad6dde8dd03673eefc984": "unconfirmed",
+          "result_3c1d46bfdc2aca68285c58a4": "unconfirmed",
+          "result_8ecb5c7935cfad6994ebb114": "unconfirmed",
+          "result_c8ee1ebc2bbf07d0e3612b9b": "unconfirmed"
+        }
+      },
+      "rule_source": "ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн."
+    }
+  ],
+  "records_sha256": "0928327fb5e54ba06529a107a34360443c391092d28b9348c7a14c34cbdbedfc"
+}

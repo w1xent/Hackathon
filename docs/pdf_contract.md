@@ -83,7 +83,12 @@ res.to_dict()
 и на каждой цитате эталона наш `checker_ok` совпадает с решением чекера. На OCR-страницах координаты и
 основной текст дают RapidOCR; если установлен Tesseract (`docs/setup_pdf.md`), цитата дополнительно
 сверяется с его текстом теми же параметрами, что у чекера `--ocr` (`checker_ok`, причина `tesseract_mismatch`).
-Без Tesseract на сканах `checker_ok = None`. Если RapidOCR цитату не распознал, а Tesseract (как чекер) нашёл, запись подтверждается по
+**Правило для сканов (обязательное):** `verified`/`visual_only` на странице без текстового слоя — только при
+`checker_ok = true`, то есть при положительном ответе Tesseract. Отклонил — `needs_review` (`tesseract_mismatch`);
+Tesseract недоступен или без результата — `needs_review` (`checker_unverified`), `checker_ok = null`. Проверка
+выполняется на выходе `ground()` для любого пути привязки (текст, таблица, рисунок, локатор). Поля `rapidocr_found`
+(наш OCR нашёл цитату) и `tesseract_found` (Tesseract нашёл) — раздельные показатели, на текстовых PDF `null`.
+Если RapidOCR цитату не распознал, а Tesseract (как чекер) нашёл, запись подтверждается по
 Tesseract (`engine = tesseract`), координаты — прямоугольники слов Tesseract (`bbox_precision = word`); если и в
 словах Tesseract последовательности нет — приблизительные по похожему месту (`bbox_precision = approximate`).
 Проверено на эталоне RAG: наши неподтверждённые цитаты на сканах (101) совпадают с ненайденными чекером `--ocr`.

@@ -36,7 +36,8 @@ def _args(argv):
     run.add_argument("--max-part-requests", type=int, help="maximum new result-part requests per PDF")
     run.add_argument("--max-requests", type=int, help="maximum new model requests across all passes per PDF")
     run.add_argument("--ocr-language", help="Tesseract language for the dev_gold replay")
-    run.add_argument("--failed-only", action="store_true", help="retry previously failed PDFs only")
+    run.add_argument("--failed-only", action="store_true", help="retry failures and PDFs with newly supplied reviews")
+    run.add_argument("--reviews", type=Path, help="JSON of manual scope decisions keyed by publication ID")
     run.add_argument("--report", type=Path, help="write JSONL with one outcome per attempted PDF")
     export = commands.choices["export"]
     export.add_argument("output", type=Path)
@@ -58,8 +59,15 @@ def _adapter(spec, domain, directory):
 def _run(args, directory, pdfs, store):
     if args.max_part_requests is not None and (not args.provider or args.max_part_requests < 0):
         raise ValueError("--max-part-requests requires --provider and a nonnegative limit")
-    if args.max_requests is not None and (not args.provider or args.max_requests < 0):
-        raise ValueError("--max-requests requires --provider and a nonnegative limit")
+    reviews = {}
+    if args.reviews:
+        if not args.provider:
+            raise ValueError("--reviews requires --provider")
+        from core.filter import load_reviews
+
+        reviews = load_reviews(args.reviews)
+        if unknown := reviews.keys() - {path.stem for path in select_pdfs(directory)}:
+            raise ValueError(f"Reviews refer to unknown PDFs: {', '.join(sorted(unknown))}")
     if args.replay_dev_gold:
         if directory.name != "dev":
             raise ValueError("dev_gold replay requires the participant dev/ directory")
@@ -74,7 +82,7 @@ def _run(args, directory, pdfs, store):
             from core.llm import LLMError
             try:
                 stages = build(args.domain, directory, provider=args.provider, cache_dir=args.cache_dir,
-                               max_part_requests=args.max_part_requests, max_requests=args.max_requests)
+                               max_part_requests=args.max_part_requests, reviews=reviews)
             except LLMError as exc:
                 raise ValueError(f"{exc.code}: {exc}") from exc
         else:
@@ -82,7 +90,9 @@ def _run(args, directory, pdfs, store):
         mode = "pipeline"
     if args.failed_only:
         attempts = store.attempts(args.domain, directory)
-        pdfs = [path for path in pdfs if attempts.get(path.stem, {}).get("status") == "failed"]
+        retry = {pid for pid, attempt in attempts.items()
+                 if attempt["status"] == "failed" or (attempt["status"] == "needs_review" and pid in reviews)}
+        pdfs = [path for path in pdfs if path.stem in retry]
     outcomes = []
     failed = False
     for path in pdfs:
@@ -110,8 +120,10 @@ def main(argv=None):
             if args.command == "export":
                 if args.template:
                     check_template(args.domain, args.template)
-                counts = export_csv(store, args.domain, directory, pdfs, args.output)
-                print(json.dumps(counts, ensure_ascii=False))
+                review = []
+                counts = export_csv(store, args.domain, directory, pdfs, args.output, review=review)
+                print(json.dumps({**counts, "results_for_review": sum(row["table"] == "results" for row in review),
+                                  "review": review}, ensure_ascii=False))
             else:
                 attempts = store.attempts(args.domain, directory)
                 for path in pdfs:

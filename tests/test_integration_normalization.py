@@ -46,9 +46,9 @@ def test_percent_suffix_conflict_and_canonical_name():
     assert normalize_record(result('1000','mV','open-circuit voltage'),'solar')['canonical_metric']=='Voc'
 
 
-@pytest.mark.parametrize('metric,canonical',[('Stabilized PCE','stabilized_PCE'),('MPP bias voltage','V_MPP'),('MPP current density','J_MPP'),('EQE-integrated photocurrent density','Jsc_EQE')])
+@pytest.mark.parametrize('metric,canonical',[('Stabilized PCE','stabilized_PCE'),('MPP bias voltage','Vmpp'),('MPP current density','Jmpp'),('EQE-integrated photocurrent density','Jsc_EQE')])
 def test_distinct_scientific_metrics(metric,canonical):
-    unit={'stabilized_PCE':'%','V_MPP':'mV','J_MPP':'mA cm-2','Jsc_EQE':'mA cm-2'}[canonical]
+    unit={'stabilized_PCE':'%','Vmpp':'mV','Jmpp':'mA cm-2','Jsc_EQE':'mA cm-2'}[canonical]
     assert normalize_record(result('12',unit,metric),'solar')['canonical_metric']==canonical
 
 

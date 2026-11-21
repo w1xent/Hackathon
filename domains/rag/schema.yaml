@@ -28,6 +28,7 @@ entities:
       chunk_size: {type: integer, required: false, nullable: true}
       chunk_overlap: {type: integer, required: false, nullable: true}
       chunk_unit: {type: string, required: false, nullable: true}
+      tokenizer: {type: string, required: false, nullable: true, internal: true, description: "Explicit tokenizer name/version for token-based chunk lengths; never infer from the generator."}
       index_type: {type: string, required: false, nullable: true}
       vector_store: {type: string, required: false, nullable: true}
       top_k: {type: integer, required: false, nullable: true}
@@ -85,6 +86,8 @@ entities:
       metric_variant: {type: string, required: false, nullable: true}
       metric_direction: {type: string, required: false, nullable: true}
       metric_k: {type: integer, required: false, nullable: true}
+      query_set_id: {type: id, required: false, nullable: true, internal: true, description: "Identifier or exact label of the reported query set."}
+      relevance_definition: {type: id, required: false, nullable: true, internal: true, description: "The article's stated relevance criterion for this observation."}
       metric_value: {type: number, required: false, nullable: true}
       metric_unit: {type: string, required: false, nullable: true}
       baseline_value: {type: number, required: false, nullable: true}

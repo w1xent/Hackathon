@@ -1,0 +1,93 @@
+........................................................................ [ 11%]
+.................ss....ssss.......s.....s....s.....sssssssssss.......... [ 23%]
+......................ssssssssssss...................................... [ 34%]
+.......................sssssssssssssssssss.ssssssss.s................... [ 46%]
+................................................ssss.......s............ [ 57%]
+.........s....ss.................ss......s.............................................. [ 72%]
+............................ssss......sss............................... [ 83%]
+........................................................................ [ 95%]
+...........................sss                                           [100%]
+=============================== warnings summary ===============================
+<frozen importlib._bootstrap>:488
+<frozen importlib._bootstrap>:488
+  <frozen importlib._bootstrap>:488: DeprecationWarning: builtin type SwigPyPacked has no __module__ attribute
+
+<frozen importlib._bootstrap>:488
+<frozen importlib._bootstrap>:488
+  <frozen importlib._bootstrap>:488: DeprecationWarning: builtin type SwigPyObject has no __module__ attribute
+
+<frozen importlib._bootstrap>:488
+  <frozen importlib._bootstrap>:488: DeprecationWarning: builtin type swigvarlink has no __module__ attribute
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_bibliography.py:57: нет эталона rag
+SKIPPED [1] tests/test_bibliography.py:57: нет эталона solar
+SKIPPED [4] tests/test_bibliography.py:100: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_cache_and_payload.py:35: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_cache_and_payload.py:78: нет кэша Solar test
+SKIPPED [1] tests/test_cache_and_payload.py:137: нет данных: data/packs/rag/dev
+SKIPPED [7] tests/test_checker_parity.py:23: нет данных: data/packs/rag/tools/check_submission.py
+SKIPPED [1] tests/test_checker_parity.py:30: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_checker_parity.py:38: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_checker_parity.py:60: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_checker_parity.py:68: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_ground.py:19: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_ground.py:27: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_ground.py:34: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_ground.py:46: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_ground.py:52: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_ground.py:58: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_ground.py:63: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_ground.py:73: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_ground.py:82: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_ground.py:91: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_ground.py:99: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_ground.py:105: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_ocr_divergence.py:24: Tesseract не установлен
+SKIPPED [1] tests/test_ocr_divergence.py:31: Tesseract не установлен
+SKIPPED [1] tests/test_ocr_divergence.py:39: Tesseract не установлен
+SKIPPED [1] tests/test_ocr_divergence.py:47: Tesseract не установлен
+SKIPPED [1] tests/test_ocr_divergence.py:54: Tesseract не установлен
+SKIPPED [1] tests/test_ocr_divergence.py:66: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_ocr_divergence.py:84: Tesseract не установлен
+SKIPPED [1] tests/test_ocr_divergence.py:91: нет данных: data/packs/rag/dev
+SKIPPED [3] tests/test_ocr_divergence.py:100: Tesseract не установлен
+SKIPPED [1] tests/test_ocr_divergence.py:112: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_ocr_divergence.py:122: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_ocr_divergence.py:131: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_ocr_divergence.py:137: нет данных: data/packs/rag/dev
+SKIPPED [2] tests/test_ocr_fields_store.py:41: Tesseract не установлен
+SKIPPED [1] tests/test_ocr_fields_store.py:57: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_ocr_fields_store.py:67: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_parse.py:16: нет кэша разбора D001: python -m core.parse data/packs/rag/dev --domain rag --set dev
+SKIPPED [1] tests/test_parse.py:29: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_parse.py:42: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_quote_batch.py:22: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_quote_batch.py:28: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_quote_batch.py:42: нет комплекта Solar
+SKIPPED [1] tests/test_quote_batch.py:47: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_quote_batch.py:63: нет кэша разбора Solar D005
+SKIPPED [1] tests/test_quote_batch.py:73: нет данных: data/packs/rag/dev
+SKIPPED [2] tests/test_review_fixes.py:24: Tesseract не установлен
+SKIPPED [1] tests/test_review_fixes.py:38: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_review_fixes.py:46: нет данных: data/packs/rag/dev
+SKIPPED [1] tests/test_review_fixes.py:91: нет чекера Solar
+SKIPPED [1] tests/test_role3_extract.py:260: This check covers an unavailable RAG schema only
+SKIPPED [1] tests/test_role3_extract.py:333: Opt-in cache-based dev check
+SKIPPED [1] tests/test_role3_extract.py:337: Opt-in cache-based dev check
+SKIPPED [1] tests/test_role3_filter.py:137: Local Solar dev PDFs and optional pypdf are needed for the text-layer check
+SKIPPED [1] tests/test_role3_filter.py:160: Role 2's Solar dev JSON files are unavailable
+SKIPPED [1] tests/test_role3_kie_smoke.py:10: KIE generation may consume credits
+SKIPPED [1] tests/test_solar.py:32: нет данных: data/packs/solar/dev
+SKIPPED [1] tests/test_solar.py:40: нет данных: data/packs/solar/dev
+SKIPPED [1] tests/test_solar.py:46: нет данных: data/packs/solar/tools/check_submission.py
+SKIPPED [1] tests/test_solar.py:73: нет данных: data/packs/solar/dev
+SKIPPED [1] tests/test_solar.py:103: нет данных: data/packs/solar/dev
+SKIPPED [1] tests/test_solar.py:116: нет данных: data/packs/solar/dev
+SKIPPED [1] tests/test_solar.py:124: нет данных: data/packs/solar/dev
+SKIPPED [1] tests/test_visual_only_export.py:94: нет кэша разбора Solar D018
+SKIPPED [1] tests/test_visual_only_export.py:19: нет данных: /Users/mlomtev/Documents/Codex/2026-11-20/referenced-chatgpt-conversation-this-is-an/outputs/Hackathon/data/packs/solar/dev
+SKIPPED [1] tests/test_visual_only_export.py:19: нет данных: /Users/mlomtev/Documents/Codex/2026-11-20/referenced-chatgpt-conversation-this-is-an/outputs/Hackathon/data/packs/rag/dev
+541 passed, 81 skipped, 5 warnings, 56 subtests passed in 3.15s
+sys:1: DeprecationWarning: builtin type swigvarlink has no __module__ attribute
