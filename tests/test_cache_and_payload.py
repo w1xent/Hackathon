@@ -4,7 +4,8 @@ import json
 import pymupdf
 import pytest
 
-from core.batch import source_payload
+from core.batch import Grounder, source_payload
+from core.filehash import sha256_file
 from core.ground import PdfDoc, ground
 from core.parse import cache_ocr_ok, ocr_target_pages, text_layer_quality
 
@@ -85,6 +86,39 @@ def _text_pdf(tmp_path, text="Broken layer x y z", name="text_layer.pdf"):
     path = tmp_path / name
     doc.save(path)
     return path
+
+
+def test_parse_cache_does_not_save_blocks_from_a_replaced_pdf(tmp_path, monkeypatch):
+    from core import parse
+
+    path = _text_pdf(tmp_path)
+    replacement = _text_pdf(tmp_path, "Replacement text", "replacement.pdf")
+    cache_root = tmp_path / "parsed"
+    cache_file = parse.cache_path(cache_root, "solar", "dev", path.stem)
+
+    def replace_during_parse(pdf, **_options):
+        replacement.replace(pdf)
+        return {"sha256": sha256_file(pdf), "pdf": str(pdf), "blocks": []}
+
+    monkeypatch.setattr(parse, "parse_pdf", replace_during_parse)
+    with pytest.raises(OSError, match="PDF changed during parsing"):
+        parse.parse_cached(path, domain="solar", set_name="dev", out_root=cache_root)
+    assert not cache_file.exists()
+
+
+def test_grounder_ignores_cached_geometry_from_a_replaced_pdf(tmp_path):
+    from core.parse import cache_path
+
+    path = _text_pdf(tmp_path)
+    cache_root = tmp_path / "parsed"
+    cache_file = cache_path(cache_root, "solar", "dev", path.stem)
+    cache_file.parent.mkdir(parents=True)
+    cache = {"sha256": sha256_file(path), "ocr_pages": {"1": {}}}
+    cache_file.write_text(json.dumps(cache), encoding="utf-8")
+    assert Grounder("solar", "dev", pdf_dir=tmp_path, parsed_root=cache_root).parsed(path.stem) == cache
+
+    _text_pdf(tmp_path, "Replacement text", "replacement.pdf").replace(path)
+    assert Grounder("solar", "dev", pdf_dir=tmp_path, parsed_root=cache_root).parsed(path.stem) is None
 
 
 OCR_ONLY_WORDS = {1: {"width": 595, "height": 842, "words": [
