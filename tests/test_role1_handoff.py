@@ -13,11 +13,11 @@ from .test_core_integration import _stage_fixture_pdf
 from .test_role3_extract import answers, document, mock_client
 
 
-def test_context_omission_is_saved_and_blocks_export(tmp_path, monkeypatch, capsys):
+def test_budget_limited_blocks_are_saved_and_block_export(tmp_path, monkeypatch, capsys):
     raw = document()
     _stage_fixture_pdf(raw, tmp_path / "DUMMY.pdf", monkeypatch)
     raw["blocks"].append({"block_id": "p3_x99", "page": 3, "kind": "text", "section": "Results",
-                          "text": "Performance 21.5% " * 3000, "text_pdf": "Performance 21.5% " * 3000})
+                          "text": "PCE 21.5% " * 4000, "text_pdf": "PCE 21.5% " * 4000})
     fixture = answers()
     fixture["results"]["Result"][-1]["extraction_status"] = "present_not_extractable"
     monkeypatch.setattr("core.llm.create_client", lambda _: mock_client(fixture, []))
@@ -25,9 +25,10 @@ def test_context_omission_is_saved_and_blocks_export(tmp_path, monkeypatch, caps
     report = tmp_path / "run.jsonl"
 
     assert main(["run", "solar", str(tmp_path), "--provider", "kie", "--db", str(db),
-                 "--cache-dir", str(tmp_path / "cache"), "--report", str(report)]) == 1
+                 "--cache-dir", str(tmp_path / "cache"), "--max-requests", "3", "--report", str(report)]) == 1
     row = json.loads(report.read_text())
     assert row["status"] == "failed" and row["incomplete"] is True
+    assert row["processing"]["requests_used"] <= 3
     assert "p3_x99" in row["processing"]["unprocessed_blocks"]["results"]
     capsys.readouterr()
     assert main(["status", "solar", str(tmp_path), "--db", str(db)]) == 0
@@ -57,6 +58,15 @@ def test_result_part_includes_figure_without_numeric_ocr():
     assert not omitted
     block, = groups[0]
     assert block["block_id"] == "p6_f7" and block["captions"][0]["block_id"] == "p6_c7"
+
+    blocks += [
+        {"block_id": "p6_x1", "page": 6, "kind": "text", "text": "Figure 7 reports accuracy of 85% on topic questions."},
+        {"block_id": "p7_x1", "page": 7, "kind": "text", "text": "Figure 7 reports accuracy of 90% in another discussion."},
+    ]
+    groups, omitted = extractor._part_requests(_Document({"blocks": blocks}), spec, response, prompt, {})
+    assert not omitted
+    assert {b["block_id"] for b in groups[0]} == {"p6_f7", "p6_x1"}
+    assert {b["block_id"] for b in groups[1]} == {"p7_x1"}
 
 
 def test_d002_resume_requires_original_count_and_next_request_key():

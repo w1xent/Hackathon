@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 
 KIE_BASE_URL = "https://api.kie.ai/openai/v1"
+_DEEPSEEK_FLASH = "deepseek-v4-1-flash"
 _PROJECT_ENV = Path(__file__).resolve().parents[1] / ".env"
 Response = TypeVar("Response", bound=BaseModel)
 Messages = list[dict[str, str]]
@@ -229,6 +230,9 @@ def _kie_client(model: str | None, timeout: float, *, offline=False) -> "LLMClie
     token_field = setting("KIE_CHAT_TOKEN_FIELD", "max_tokens")
     if mode not in {"responses", "chat_completions"}:
         raise LLMError("configuration", "KIE_API_MODE must be responses or chat_completions.")
+    deepseek_flash = model == _DEEPSEEK_FLASH
+    if deepseek_flash and mode != "responses":
+        raise LLMError("configuration", "DeepSeek V4.1 Flash on KIE requires the Responses API.")
     if structured not in {"prompt", "json_schema"}:
         raise LLMError("configuration", "KIE_STRUCTURED_OUTPUTS must be prompt or json_schema.")
     if token_field not in {"max_tokens", "max_completion_tokens"}:
@@ -260,11 +264,11 @@ def _kie_client(model: str | None, timeout: float, *, offline=False) -> "LLMClie
     client = OpenAI(api_key=key, base_url=base_url, timeout=timeout, max_retries=0)
 
     def generate(model: str, messages: Messages, schema: dict, options: GenerationOptions):
-        if options.think is not None or options.seed is not None:
+        if options.seed is not None or (options.think is not None and not deepseek_flash):
             raise LLMError("unsupported_option", "KIE thinking and seed are not configured.")
         params = {"model": model, "stream": False}
         # Reasoning models can reject sampling controls. Only send a non-default value.
-        if options.temperature:
+        if options.temperature and not deepseek_flash:
             params["temperature"] = options.temperature
         format_spec = {"name": "response", "schema": schema, "strict": True}
         if mode == "responses":
@@ -273,7 +277,12 @@ def _kie_client(model: str | None, timeout: float, *, offline=False) -> "LLMClie
                 {"role": message["role"], "content": [{"type": "input_text", "text": message["content"]}]}
                 for message in messages
             ]
-            params.update(input=inputs, max_output_tokens=options.max_tokens, store=False)
+            params["input"] = inputs
+            if deepseek_flash:
+                # KIE does not enforce max_output_tokens for this model.
+                params["reasoning"] = {"effort": "none" if options.think is False else "low"}
+            else:
+                params.update(max_output_tokens=options.max_tokens, store=False)
             if structured == "json_schema":
                 params["text"] = {"format": {"type": "json_schema", **format_spec}}
         else:

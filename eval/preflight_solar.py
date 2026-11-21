@@ -24,13 +24,13 @@ def source_ids(blocks):
     ) for node in collection}
 
 
-def plan(extractor, parsed, *, prior=None, identities=None):
+def plan(extractor, parsed, *, prior=None, identities=None, records=None):
     document = _Document(parsed)
     stages = {}
     previous = {}
     for spec, response, prompt in extractor.stages:
         instructions, request = extractor._stage_request(
-            spec, prompt, parsed["publication_id"], extractor._request_prior(spec, previous), identities,
+            spec, prompt, parsed["publication_id"], extractor._request_prior(spec, previous, records), identities,
         )
         omitted = []
         blocks, _, overflow = extractor._stage_context(

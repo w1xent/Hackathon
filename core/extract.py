@@ -20,6 +20,9 @@ from core.rag_records import without_topic_table_copies
 from core.solar_records import make_table_record, table_record_value
 
 
+_FIGURE_REFERENCE = re.compile(r"\b(?:fig\.?|figure)\s*(\d+)\b", re.I)
+
+
 class PassSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
@@ -33,7 +36,10 @@ class PassSpec(BaseModel):
     part_input_bytes: int | None = Field(default=None, gt=0)
     max_output_tokens: int | None = Field(default=None, gt=0)
     part_prior_entities: list[str] | None = None
+    part_selection: Literal["numeric", "context"] = "numeric"
     include_captioned_figures: bool = False
+    input_prior_fields: dict[str, list[str]] | None = None
+    input_prior_sources: list[str] = Field(default_factory=list)
 
 
 class ExtractionConfig(BaseModel):
@@ -88,20 +94,22 @@ class ExtractionResult:
     replayed_requests: dict[str, str] = field(default_factory=dict)
     parts: list[dict] = field(default_factory=list)
     requests_used: int = 0
+    unprocessed_blocks: dict[str, list[str]] = field(default_factory=dict)
+    request_log: list[dict] = field(default_factory=list)
     # Informational notes of the deterministic post-processing; they do not make a run partial.
     refinements: list[Diagnostic] = field(default_factory=list)
 
     def processing(self, expected_passes) -> dict:
         """Separate unprocessed input from records that only need source review."""
         passes = {stage: self.passes.get(stage, "not_started") for stage in expected_passes}
-        unprocessed = {}
+        unprocessed = {stage: set(ids) for stage, ids in self.unprocessed_blocks.items() if ids}
         for item in self.diagnostics:
             if item.block_ids:
                 unprocessed.setdefault(item.stage, set()).update(item.block_ids)
         for part in self.parts:
             if part["status"] not in {"completed", "cached"}:
                 unprocessed.setdefault(part["stage"], set()).update(
-                    part["block_ids"] + part["cell_ids"] + part.get("source_ids", [])
+                    part["block_ids"] + part.get("cell_ids", []) + part.get("source_ids", [])
                 )
         source_codes = {"unknown_block_id", "block_not_in_context", "missing_evidence", "wrong_page"}
         source_review, failures = [], []
@@ -119,6 +127,10 @@ class ExtractionResult:
                 "processing_diagnostics": failures if incomplete else [], "source_review": source_review,
                 "requests_used": self.requests_used,
                 "parts": self.parts}
+
+    @property
+    def incomplete(self) -> bool:
+        return self.processing(self.passes)["incomplete"]
 
 
 def _json(value: object) -> str:
@@ -206,6 +218,8 @@ class _Document:
             )
             score = 4 * sum(bool(re.search(pattern, section, re.I)) for pattern in spec.sections)
             score += sum(bool(re.search(pattern, searchable, re.I)) for pattern in spec.terms)
+            if spec.part_selection == "context" and block["kind"] == "table":
+                score += 1
             captioned_figure = spec.include_captioned_figures and block["kind"] in {"picture", "chart"} and captions
             if not (score or priority_table or captioned_figure) or not searchable.strip():
                 continue
@@ -369,14 +383,7 @@ class Extractor:
                 if result.passes[spec.id] != "completed":
                     break
                 continue
-            # Conservative UTF-8 byte budget. Leave room for the shared LLM wrapper.
-            overhead = len((instructions + _json(schema) + _json(request)).encode("utf-8")) + 1024
-            omitted_ids = []
-            blocks, allowed_ids, _ = document.context(
-                spec, self.config.max_input_bytes - overhead, omitted_ids=omitted_ids,
-            )
-            omitted_ids = [item for item in omitted_ids if item not in allowed_ids]
-            if omitted_ids:
+            if omitted_ids and local is None:
                 result.diagnostics.append(Diagnostic(
                     spec.id, "context_limit", f"Omitted {len(omitted_ids)} whole blocks: {', '.join(omitted_ids)}.",
                     block_ids=tuple(omitted_ids),
@@ -451,6 +458,8 @@ class Extractor:
                 except (LLMError, OSError) as exc:
                     if isinstance(exc, OSError):
                         exc = LLMError("cache_write", "Could not archive the model response.")
+                    if request_event is not None:
+                        request_event.update(status="failed", error=exc.code, http_status=exc.status)
                     result.passes[spec.id] = "failed"
                     result.diagnostics.append(Diagnostic(
                         spec.id, exc.code, str(exc), issues=exc.issues, block_ids=tuple(sorted(allowed_ids)),
@@ -493,6 +502,14 @@ class Extractor:
                 result.unprocessed_blocks[spec.id] = sorted(allowed_ids | set(omitted_ids))
                 break
 
+        if self.domain == "solar":
+            self._include_reported_table_records(document, result)
+        elif self.domain == "rag" and result.records.get("Result"):
+            result.records["Result"], copies = without_topic_table_copies(result.records["Result"], document)
+            result.refinements.extend(
+                Diagnostic("results", "table_copy", f"Same observation as cell-backed result {target}.", record_id)
+                for record_id, target in copies.items()
+            )
         if self.config.postprocess:
             self._refine(result, document)
         self._finish(result)
@@ -500,14 +517,9 @@ class Extractor:
             if spec.id not in result.passes:
                 _, ids, _ = document.context(spec, float("inf"))
                 result.unprocessed_blocks[spec.id] = sorted(ids)
-        result.incomplete = bool(result.unprocessed_blocks) or any(
-            result.passes.get(spec.id) not in {"completed", "cached", "replayed"} for spec, _, _ in self.stages
-        ) or any(d.code in {"wrong_publication", "invalid_record_id", "invalid_record", "unresolved_link",
-                           "result_scope_conflict", "unresolved_duplicate", "metric_column_mismatch"}
-                 for d in result.diagnostics) or not result.links_valid
         if verify_pdf and any(result.records.values()):
             self._ground(parsed, document, result)
-        if result.status != "skipped" and (result.incomplete or any(d.code != "table_copy" for d in result.diagnostics)):
+        if result.incomplete or result.diagnostics:
             result.status = "partial"
         return result
 
@@ -546,19 +558,22 @@ class Extractor:
                 continue
             content = " ".join(block.get(key) or "" for key in ("text", "text_pdf", "markdown"))
             content = re.sub(r"https?://\S+", "", content)
-            if block["kind"] == "table" or (
+            if spec.part_selection == "context" or block["kind"] == "table" or (
                 spec.include_captioned_figures and block["kind"] in {"picture", "chart"} and block.get("captions")
             ) or (
                 re.search(r"\d", content) and any(re.search(term, content, re.I) for term in spec.terms)
             ):
                 candidates.append(block)
-
         base = len((instructions + json.dumps(response.model_json_schema(), ensure_ascii=False)
                     + _json(request)).encode("utf-8")) + 512
         budget = (spec.part_input_bytes or self.config.max_input_bytes) - base - 512
-        groups, oversized = [], []
+        groups = self._figure_evidence_groups(candidates, budget) if spec.include_captioned_figures else []
+        grouped = {block["block_id"] for group in groups for block in group}
+        oversized = []
         current, cost = [], 0
         for block in candidates:
+            if block["block_id"] in grouped:
+                continue
             if len(_json(block).encode("utf-8")) + 1 <= budget:
                 fragments = [block]
             elif block.get("cells"):
@@ -594,6 +609,30 @@ class Extractor:
         if current:
             groups.append(current)
         return groups, oversized
+
+    @staticmethod
+    def _figure_evidence_groups(blocks, budget):
+        """Keep figures with passages referring to them on the same page when the group fits."""
+        figures = {block["block_id"] for block in blocks
+                   if block["kind"] in {"picture", "chart"} and block.get("captions")}
+        figure_refs = {(block["page"], ref) for block in blocks if block["block_id"] in figures
+                       for evidence in [block, *block["captions"]] for field in ("label", "text", "text_pdf")
+                       for ref in _FIGURE_REFERENCE.findall(evidence.get(field) or "")}
+
+        def has_figure_evidence(block):
+            if block["block_id"] in figures:
+                return True
+            if block["kind"] not in {"text", "paragraph"}:
+                return False
+            return any((block["page"], ref) in figure_refs for field in ("text", "text_pdf")
+                       for ref in _FIGURE_REFERENCE.findall(block.get(field) or ""))
+
+        pages = {}
+        for block in blocks:
+            if has_figure_evidence(block):
+                pages.setdefault(block["page"], []).append(block)
+        return [group for group in pages.values() if len(group) > 1
+                and sum(len(_json(block).encode("utf-8")) + 1 for block in group) <= budget]
 
     @staticmethod
     def _split_text(block, budget, key):
@@ -800,7 +839,7 @@ class Extractor:
                                          "publication_conflict"}
                        for issue in item.get("record_issues", ())
                    ) for source in item["source_ids"]}
-        if pending:
+        if pending or oversized:
             result.unprocessed_blocks[spec.id] = sorted({item.split(" (", 1)[0] for item in oversized} | pending)
         self._check_links(result, spec.id, only=spec.entities)
         completed = not pending and not oversized and (

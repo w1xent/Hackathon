@@ -59,6 +59,8 @@ def _adapter(spec, domain, directory):
 def _run(args, directory, pdfs, store):
     if args.max_part_requests is not None and (not args.provider or args.max_part_requests < 0):
         raise ValueError("--max-part-requests requires --provider and a nonnegative limit")
+    if args.max_requests is not None and (not args.provider or args.max_requests < 0):
+        raise ValueError("--max-requests requires --provider and a nonnegative limit")
     reviews = {}
     if args.reviews:
         if not args.provider:
@@ -82,7 +84,8 @@ def _run(args, directory, pdfs, store):
             from core.llm import LLMError
             try:
                 stages = build(args.domain, directory, provider=args.provider, cache_dir=args.cache_dir,
-                               max_part_requests=args.max_part_requests, reviews=reviews)
+                               max_part_requests=args.max_part_requests, max_requests=args.max_requests,
+                               reviews=reviews)
             except LLMError as exc:
                 raise ValueError(f"{exc.code}: {exc}") from exc
         else:
