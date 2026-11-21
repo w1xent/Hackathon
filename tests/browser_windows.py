@@ -152,7 +152,11 @@ def check_part_retry(page: Page) -> None:
     page.get_by_role("button", name="Выгрузить CSV").click()
     expect(page.get_by_role("button", name="Сформировать ZIP")).to_be_disabled()
     page.locator(".st-key-navlink_upload button").click()
-    page.get_by_role("checkbox", name="Разрешаю отправить данные этой публикации в KIE").check()
+    retry = page.get_by_role("button", name="Повторить обработку")
+    expect(retry).to_be_visible()
+    consent = "Разрешаю отправить данные этой публикации в KIE"
+    if not page.get_by_role("checkbox", name=consent).is_checked():
+        page.get_by_text(consent, exact=True).click()
     page.get_by_role("button", name="Повторить обработку").click()
     expect(page.get_by_text("Обработка завершена. Данные сохранены в SQLite.")).to_be_visible(timeout=25000)
     page.get_by_role("button", name="Открыть записи").click()
@@ -161,10 +165,13 @@ def check_part_retry(page: Page) -> None:
 
 
 def check_disputed_source(page: Page) -> None:
-    page.locator(".st-key-domain_rag button").click()
+    domain = page.locator(".st-key-domain_rag button")
+    domain.click()
+    expect(domain).to_have_attribute("kind", "primary")
     save_upload_case(page, "disputed.pdf", b"disputed source")
     expect(page.get_by_text(re.compile("Есть записи со спорным источником"))).to_be_visible(timeout=25000)
     page.get_by_role("button", name="Открыть записи").click()
+    expect(page.get_by_text("Корпус · ", exact=False)).to_contain_text(r"\rag\pdf")
     expect(page.get_by_test_id("stDataFrame")).to_be_visible()
     page.get_by_role("button", name="Выгрузить CSV").click()
     page.get_by_role("button", name="Сформировать ZIP").click()

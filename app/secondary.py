@@ -211,6 +211,7 @@ def upload_view(domain, open_corpus) -> None:
     left, right = st.columns([2.12, 1], gap="small")
     with left, st.container(key="upload"):
         saved_key = f"saved_pdf_{domain}"
+        focus_key = f"upload_focus_{domain}"
         selected = select_pdf()
         if selected and st.button("Сохранить PDF", type="primary", icon=":material/save:", key="save_upload"):
             name, data = selected
@@ -220,6 +221,7 @@ def upload_view(domain, open_corpus) -> None:
                 st.error(f"Не удалось сохранить PDF. {error}")
             else:
                 st.session_state[saved_key] = saved.publication_id
+                st.session_state[focus_key] = saved.publication_id
                 st.success("PDF сохранён в корпусе загрузок.")
         if configuration_error:
             st.warning(configuration_error)
@@ -243,8 +245,10 @@ def upload_view(domain, open_corpus) -> None:
                 return f"{saved_files[key].name} · {key.removeprefix('upload-')[:8]}"
 
             if st.session_state.get(saved_key) not in saved_files:
-                st.session_state.pop(saved_key, None)
+                remembered = st.session_state.get(focus_key)
+                st.session_state[saved_key] = remembered if remembered in saved_files else next(iter(saved_files))
             publication_id = st.selectbox("PDF из корпуса загрузок", list(saved_files), format_func=label, key=saved_key)
+            st.session_state[focus_key] = publication_id
             path = corpus.pdf_dir / f"{publication_id}.pdf"
             with path.open("rb") as handle:
                 st.download_button("Скачать сохранённый PDF", handle, saved_files[publication_id].name,
