@@ -240,7 +240,7 @@ def launcher_url(process, log):
 
 
 def portable_environment(profile, mock, certificate):
-    env = {key: value for key, value in os.environ.items()
+    env = {key.upper(): value for key, value in os.environ.items()
            if not key.upper().startswith(("KIE_", "SCIEXTRACT_", "PYTHON", "HF_", "DOCLING_"))
            and key.upper() not in {"TESSERACT_CMD", "TESSDATA_PREFIX", "VINITI_ENV_FILE"}}
     windir = Path(env["SYSTEMROOT"])
@@ -266,7 +266,6 @@ def verify_browser(executable, directory, output):
             ocr = subprocess.run([python, "-I", "-X", "utf8", checker], cwd=profile, env=check_env,
                                  stdout=check_log, stderr=subprocess.STDOUT, timeout=210)
         print((output / "ocr.log").read_text(encoding="utf-8", errors="replace").strip(), flush=True)
-        ocr.check_returncode()
         print("Launch: no arguments, no Python on PATH, fresh profile, relocated ZIP, offline model files", flush=True)
 
         server = subprocess.Popen([str(executable)], cwd=profile, env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -302,6 +301,7 @@ def verify_browser(executable, directory, output):
                                 "/PID", str(server.pid), "/T", "/F"], stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL, check=False)
             stop_server(server)
+        ocr.check_returncode()
 
 
 def main() -> None:

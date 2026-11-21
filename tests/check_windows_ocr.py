@@ -2,6 +2,7 @@
 
 import argparse
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 
 import pymupdf
@@ -14,6 +15,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--require-tesseract", action="store_true")
     args = parser.parse_args()
+    assert Path(sys.base_prefix).resolve() == Path(sys.executable).resolve().parent, sys.base_prefix
     with TemporaryDirectory(prefix="sciextract-ocr-") as directory:
         scan_path = Path(directory) / "scan.pdf"
         with pymupdf.open() as native, pymupdf.open() as scan:
@@ -26,7 +28,7 @@ def main():
             assert not scan_page.get_text().strip(), "Expected a raster-only PDF"
         if not args.require_tesseract:
             result = parse_pdf(scan_path, domain="solar", set_name="acceptance")
-            recognized = " ".join(word["text"] for word in result["ocr_pages"][1]["words"])
+            recognized = " ".join(word["text"] for word in result["ocr_pages"]["1"]["words"])
             assert result["status"] == "success" and "22.4" in recognized, result.get("warnings")
             print("Docling/RapidOCR: raster page recognized with bundled models", flush=True)
         if tesseract.available():

@@ -40,6 +40,7 @@ jobs:
       - name: Run interface and launcher tests
         run: python -m unittest -v tests.test_ui_data tests.test_ui_ingest tests.test_desktop
       - name: Build and verify launcher
+        id: bundle
         run: ./packaging/build-windows.ps1
       - name: Install browser test dependencies
         run: |
@@ -53,6 +54,7 @@ jobs:
             Tee-Object -FilePath build/browser-check/acceptance.log -Append
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify detection of installed Tesseract
+        if: always() && steps.bundle.outcome == 'success'
         run: |
           choco install tesseract --yes --no-progress
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
