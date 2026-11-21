@@ -10,7 +10,7 @@ from core.rules import canonical_metric, context, effective_k, load_rules, metri
 from domains.solar.validators import check_champion_mean, check_pce
 
 
-def _groups(records, keys, domain, rule, issues):
+def _groups(records, keys, domain, rule, issues, partition=()):
     groups = defaultdict(list)
     for record in records:
         absent = [key for key in keys if missing(context(record).get(key))]
@@ -20,7 +20,8 @@ def _groups(records, keys, domain, rule, issues):
                                      status="not_evaluable", details={"reason": "missing_context",
                                                                      "missing_context": absent}))
             continue
-        key = json.dumps([record["publication_id"], *[context(record)[k] for k in keys]], sort_keys=True)
+        key = json.dumps([record["publication_id"], *[context(record)[k] for k in keys],
+                          *[context(record).get(k) for k in partition]], sort_keys=True)
         groups[key].append(record)
     return groups.values()
 
@@ -286,7 +287,7 @@ def _rag(records, rules, issues):
                                          "Требуется целое k>0, согласованное с суффиксом @k; k=0 допустим только при no_retrieval_ablation=true."))
     rule = "rag.recall_monotonicity"
     rows = [r for r in records if r["canonical_metric"] == "Recall" and ("@" in r["metric"] or effective_k(r) is not None)]
-    for group in _groups(rows, rules["checks"][rule]["group_by"], "rag", rule, issues):
+    for group in _groups(rows, rules["checks"][rule]["group_by"], "rag", rule, issues, partition=("statistic",)):
         usable = [r for r in group if valid_k(r) and _ready([r]) and 0 <= r["normalized"]["value"] <= 1]
         if len(usable) != len(group):
             issues.append(make_issue("rag", rule, group, "Не все значения Recall имеют известную допустимую шкалу и k.",
@@ -351,7 +352,8 @@ def _contradictions(records, domain, rules, issues):
     # Missing context is already reported by relevant checks, not a contradiction.
     keys = rules["comparison"]["contradiction_context"]
     complete = [r for r in records if _ready([r]) and all(not missing(context(r).get(k)) for k in keys)]
-    groups = [list(group) for group in _groups(complete, keys, domain, "contradiction", [])]
+    groups = [list(group) for group in _groups(complete, keys, domain, "contradiction", [],
+                                                   partition=("statistic",) if domain == "rag" else ())]
     # Повтор без части контекста (например, PCE из аннотации без measurement_id) присоединяется
     # к контексту прибора, только если для той же метрики и того же типа значения он единственный.
     anchors = [k for k in rules["comparison"].get("contradiction_anchor", []) if k in keys]

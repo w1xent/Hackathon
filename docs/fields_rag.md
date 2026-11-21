@@ -14,6 +14,8 @@
 | MRR: подтверждение шкалы | text/header | Исходная единица либо scale + scale_evidence; иначе ambiguous | fraction | нормализация | источник записи |
 | nDCG | number \| null | Нормализованный дисконтированный накопленный выигрыш | dimensionless | rag.scale | task_id, dataset_id, dataset_split, protocol_id, metric_variant, k |
 | nDCG: подтверждение шкалы | text/header | Исходная единица либо scale + scale_evidence; иначе ambiguous | fraction | нормализация | источник записи |
+| Accuracy | number \| null | Доля правильных ответов в явно заданной задаче и варианте оценки | dimensionless | rag.scale | task_id, metric_variant, configuration_id, k, statistic |
+| Accuracy: подтверждение шкалы | text/header | Исходная единица либо scale + scale_evidence; иначе ambiguous | fraction | нормализация | источник записи |
 | chunk_size | number \| null | Размер чанка в явно указанной единице | явно заданная единица | rag.chunk_overlap | configuration_id, tokenizer |
 | chunk_overlap | number \| null | Размер перекрытия соседних чанков | явно заданная единица | rag.chunk_overlap | configuration_id, tokenizer |
 | latency | number \| null | Задержка при указанных условиях измерения | ms |  | protocol_id, configuration_id |

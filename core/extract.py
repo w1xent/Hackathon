@@ -326,6 +326,9 @@ class Extractor:
                 **{entity: (list[row], ...) for entity, row in rows.items()},
             )
             prompt = (config_path.parent / "prompts" / spec.prompt).read_text(encoding="utf-8")
+            if domain == "rag" and "Result" in spec.entities:
+                from core.rules import metric_dictionary_prompt
+                prompt += "\n" + metric_dictionary_prompt(domain)
             self.stages.append((spec, response, prompt))
 
     def extract(
@@ -1059,6 +1062,14 @@ class Extractor:
             permitted = supplied_text(header_source) if kind == "header" else texts if kind == "text" else []
             if not (validation.get("scale") and phrase and any(phrase in item for item in permitted)):
                 for name in ("scale", "scale_evidence_kind", "scale_evidence_text"):
+                    validation.pop(name, None)
+            definition = fold(validation.get("metric_definition_text"))
+            definition_kind = validation.get("metric_definition_kind")
+            permitted = supplied_text(header_source) if definition_kind == "header" else texts if definition_kind == "text" else []
+            from core.rules import load_rules
+            target = validation.get("metric_canonical")
+            if not (any(target in load_rules(d)["fields"] for d in ("solar", "rag")) and definition and any(definition in text for text in permitted)):
+                for name in ("metric_canonical", "metric_definition_kind", "metric_definition_text"):
                     validation.pop(name, None)
 
     @staticmethod

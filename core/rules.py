@@ -38,9 +38,40 @@ def vocabulary(domain: str) -> dict[str, str]:
     return names
 
 
+def resolved_metric_base(name, domain, ctx=None):
+    canonical = vocabulary(domain).get(metric_key(name))
+    if canonical:
+        return canonical
+    ctx = ctx or {}
+    guarded = load_rules(domain).get("definition_required_aliases", [])
+    if metric_key(name) in {metric_key(v) for v in guarded}:
+        target = ctx.get("metric_canonical")
+        if (target in load_rules(domain)["fields"] and ctx.get("metric_definition_kind") in {"text", "header"}
+                and isinstance(ctx.get("metric_definition_text"), str) and ctx["metric_definition_text"].strip()):
+            return target
+        return None
+    for alias, spec in load_rules(domain).get("conditional_aliases", {}).items():
+        if metric_key(alias) == metric_key(name) and all(
+            metric_key((ctx or {}).get(key, "")) in {metric_key(v) for v in allowed}
+            for key, allowed in spec["context"].items()
+        ):
+            return spec["canonical"]
+    return None
+
+
+def metric_dictionary_prompt(domain):
+    """Extraction consumes the same vocabulary as normalization and evaluation."""
+    lines = ["Metric vocabulary (keep the original label in provenance.context):"]
+    for name, spec in load_rules(domain)["fields"].items():
+        if spec.get("aliases"):
+            lines.append(f"{name}: " + ", ".join(spec["aliases"]))
+    lines.append("Preserve cutoff, aggregation, variant and configuration. Classification accuracy may mean Accuracy only with an explicit classification task and matching classification metric variant. For Evaluation score or Evaluator accuracy preserve the original label. Supply provenance.validation.metric_canonical, metric_definition_kind and metric_definition_text only when the cited text or header explicitly defines the metric; provide scale evidence separately. Never infer these from a number.")
+    return "\n".join(lines)
+
+
 def metric_spec(record: dict, domain: str) -> dict | None:
     name, _ = metric_parts(record)
-    canonical = vocabulary(domain).get(metric_key(name))
+    canonical = resolved_metric_base(name, domain, context(record))
     if canonical is None:
         return None
     return dict(load_rules(domain)["fields"][canonical], name=canonical)
