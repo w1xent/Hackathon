@@ -16,6 +16,7 @@ from threading import Lock
 
 from app.data_access import Corpus
 from app.pdf_view import open_pdf
+from core.export import confirmed_source
 from core.filehash import sha256_file
 from core.store import Store
 from core.submission import HEADERS
@@ -29,6 +30,16 @@ STAGE_LABELS = {
     "verify": "Проверка источников", "normalize": "Нормализация", "validate": "Проверка правил",
     "contract": "Проверка результата", "store": "Запись в SQLite", "complete": "Завершено",
 }
+ERROR_LABELS = {
+    "authorization": "KIE отклонил ключ или доступ. Проверь ключ и права аккаунта KIE.",
+    "billing_required": "KIE требует оплату. Пополни баланс или проверь оплату в кабинете KIE.",
+    "rate_limit": "Достигнут лимит запросов KIE. Повтори позже.",
+    "model_unavailable": "Модель KIE недоступна. Проверь настройки модели.",
+    "network_error": "Нет соединения с KIE. Проверь сеть и повтори обработку.",
+    "timeout": "KIE не ответил вовремя. Повтори обработку.",
+    "service_unavailable": "Сервис KIE временно недоступен. Повтори позже.",
+    "parts_incomplete": "Часть данных не обработана. Повтори обработку сохранённого PDF.",
+}
 
 
 @dataclass(frozen=True)
@@ -37,12 +48,18 @@ class UploadOutcome:
     stage: str | None = None
     in_scope: bool | None = None
     error_code: str | None = None
+    message: str | None = None
+    incomplete: bool = False
+    review_count: int = 0
+    pending_count: int = 0
+    failed_pass: str | None = None
 
 
 @dataclass(frozen=True)
 class UploadEngine:
     project_root: Path
     python: Path
+    settings: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -62,8 +79,12 @@ def upload_root() -> Path:
     if directory := os.environ.get("SCIEXTRACT_UPLOADS_DIR"):
         return Path(directory).expanduser()
     if getattr(sys, "frozen", False):
-        return Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "SciExtract" / "uploads"
+        return desktop_data_root() / "uploads"
     return UPLOAD_ROOT
+
+
+def desktop_data_root() -> Path:
+    return Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "SciExtract"
 
 
 def configured_engine() -> UploadEngine | None:
@@ -77,6 +98,11 @@ def configured_engine() -> UploadEngine | None:
             raise ValueError("Не найден cli.py проекта или указанный исполняемый файл Python.")
         return UploadEngine(root, executable)
     if getattr(sys, "frozen", False):
+        runtime = Path(sys.executable).parent / "engine"
+        project = runtime / "Lib" / "site-packages"
+        python = runtime / "python.exe"
+        if python.is_file() and (project / "cli.py").is_file() and (runtime / ".env.example").is_file():
+            return UploadEngine(project, python, desktop_data_root() / ".env")
         return None
     return UploadEngine(PROJECT_ROOT, Path(sys.executable))
 
@@ -96,6 +122,30 @@ def _write_file(path: Path, data: bytes) -> None:
         temporary.unlink(missing_ok=True)
 
 
+def save_engine_key(engine: UploadEngine, key: str) -> None:
+    key = key.strip()
+    if not key or not key.isprintable() or any(character.isspace() for character in key):
+        raise ValueError("Введи ключ KIE без пробелов.")
+    settings = engine.settings
+    if settings is None:
+        raise ValueError("Ключ настраивается в окружении подключённого проекта.")
+    source = settings if settings.is_file() else engine.python.with_name(".env.example")
+    config = source.read_text(encoding="utf-8-sig")
+    assignment = f"KIE_API_KEY={json.dumps(key, ensure_ascii=False)}"
+    config, replaced = re.subn(r"(?m)^KIE_API_KEY[ \t]*=[^\n]*", lambda _: assignment, config)
+    if not replaced:
+        config = f"{config.rstrip()}\n{assignment}\n"
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    _write_file(settings, config.encode("utf-8"))
+
+
+def upload_corpus(root: Path, domain: str) -> Corpus:
+    if domain not in HEADERS:
+        raise ValueError("Выбери Solar или RAG.")
+    directory = root / domain
+    return Corpus(directory / "uploads.sqlite", directory / "pdf")
+
+
 def _saved_pdf(path: Path) -> SavedPdf:
     try:
         name = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))["name"]
@@ -103,6 +153,22 @@ def _saved_pdf(path: Path) -> SavedPdf:
     except (OSError, ValueError, TypeError, KeyError):
         name = ""
     return SavedPdf(path.stem, name or path.name)
+
+
+def _outcome(event, scope=None):
+    processing = event.get("processing") or {}
+    problems = [part for part in processing.get("parts", []) if part.get("error")]
+    problems.extend(processing.get("processing_diagnostics", []))
+    reason = next((item for item in problems if (item.get("error") or item.get("code")) in ERROR_LABELS
+                   and item.get("code") != "parts_incomplete"),
+                  problems[0] if problems else {})
+    return UploadOutcome(
+        event["status"], event.get("stage"), event.get("in_scope", scope),
+        reason.get("error") or reason.get("code"), event.get("message"),
+        bool(event.get("incomplete") or processing.get("incomplete") or event["status"] == "incomplete"),
+        pending_count=len({block for blocks in processing.get("unprocessed_blocks", {}).values() for block in blocks}),
+        failed_pass=reason.get("stage"),
+    )
 
 
 def recorded_outcome(corpus: Corpus, domain: str, publication_id: str) -> UploadOutcome | None:
@@ -119,15 +185,20 @@ def recorded_outcome(corpus: Corpus, domain: str, publication_id: str) -> Upload
             if publication is None:
                 return None
             scope = publication["fields"].get("in_scope")
-        return UploadOutcome(attempt["status"], attempt["stage"], scope)
+        outcome = _outcome(attempt, scope)
+        if outcome.status != "ok" or outcome.incomplete or scope is not True:
+            return outcome
+        results = store.export_rows(domain, publication_id, "results", pdf_dir=corpus.pdf_dir)
+        review_count = sum(not confirmed_source(row) for row in results
+                           if row["sources"] or row["fields"].get("extraction_status") == "extracted")
+        return UploadOutcome("ok", outcome.stage, scope, review_count=review_count)
 
 
 _SPAWN_LOCK = Lock()
 
 
-def _start_worker(command, project_root):
-    env = os.environ.copy()
-    options = dict(cwd=project_root, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+def _start_worker(command, workdir, env):
+    options = dict(cwd=workdir, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                    stderr=subprocess.PIPE, encoding="utf-8", errors="replace",
                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if sys.platform != "win32" or not getattr(sys, "frozen", False):
@@ -155,9 +226,22 @@ def _start_worker(command, project_root):
 
 def run_cli(engine: UploadEngine, corpus: Corpus, domain: str, publication_id: str,
             options: tuple[str, ...]) -> UploadOutcome:
-    command = [str(engine.python), "-X", "utf8", str(engine.project_root / "cli.py"), "run", domain,
-               str(corpus.pdf_dir), "--db", str(corpus.db), "--pdf", publication_id, *options]
-    with _start_worker(command, engine.project_root) as worker:
+    env = os.environ.copy()
+    workdir = engine.project_root
+    command = [str(engine.python)]
+    if settings := engine.settings:
+        workdir = settings.parent
+        workdir.mkdir(parents=True, exist_ok=True)
+        config = settings if settings.is_file() else engine.python.with_name(".env.example")
+        env["VINITI_ENV_FILE"] = str(config)
+        env.setdefault("HF_HOME", str(workdir / "huggingface"))
+        models = engine.python.with_name("models")
+        if models.is_dir():
+            env.setdefault("DOCLING_ARTIFACTS_PATH", str(models))
+        command.append("-I")
+    command.extend(["-X", "utf8", str(engine.project_root / "cli.py"), "run", domain,
+                    str(corpus.pdf_dir), "--db", str(corpus.db), "--pdf", publication_id, *options])
+    with _start_worker(command, workdir, env) as worker:
         stdout, stderr = worker.communicate()
     for line in reversed(stdout.splitlines()):
         if not line.startswith("{"):
@@ -171,7 +255,7 @@ def run_cli(engine: UploadEngine, corpus: Corpus, domain: str, publication_id: s
         status = event.get("status")
         if (status == "ok" and worker.returncode == 0
                 or status in ("needs_review", "failed", "incomplete") and worker.returncode == 1):
-            return UploadOutcome(status, event.get("stage"), event.get("in_scope"))
+            return _outcome(event)
     for code in ("missing_token", "configuration", "missing_dependency"):
         if re.search(rf"(?m)^viniti: {code}:", stderr):
             return UploadOutcome("startup_failed", error_code=code)
@@ -192,10 +276,7 @@ class UploadQueue:
         self._jobs: dict[str, UploadJob] = {}
 
     def corpus(self, domain: str) -> Corpus:
-        if domain not in HEADERS:
-            raise ValueError("Выбери Solar или RAG.")
-        directory = self.root / domain
-        return Corpus(directory / "uploads.sqlite", directory / "pdf")
+        return upload_corpus(self.root, domain)
 
     def latest(self, domain: str) -> UploadJob | None:
         with self._lock:
@@ -261,8 +342,11 @@ class UploadQueue:
                 if sha256_file(path) != publication_id.removeprefix("upload-"):
                     return UploadOutcome("local_failed", error_code="file_changed")
                 previous = recorded_outcome(corpus, domain, publication_id)
-                if previous and previous.status == "ok":
+                if previous and previous.status == "ok" and not previous.incomplete:
                     return previous
-                return run_cli(engine, corpus, domain, publication_id, self.options)
+                outcome = run_cli(engine, corpus, domain, publication_id, self.options)
+                if outcome.status == "ok":
+                    return recorded_outcome(corpus, domain, publication_id) or outcome
+                return outcome
         except (OSError, ValueError, sqlite3.Error):
             return UploadOutcome("local_failed")

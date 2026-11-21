@@ -60,6 +60,8 @@ data/packs/solar/{dev,dev_gold,test,tools,submission_template}
 | Разбор PDF (с кэшем) | `python -m core.parse data/packs/solar/test --domain solar --set test` | `data/parsed/solar/test/*.json` |
 | Импорт эталона | `python -m eval.convert_gold --pack data/packs/rag --set dev --domain rag` | `data/gold/rag/dev/` + `report.md` |
 | Привязка записей конвейера | `python -m core.batch in.jsonl out.jsonl --domain rag --set dev` | записи + `_ground` |
+| Качество извлечения по эталону (найдено значений, точность, причины пропусков, сравнение с прошлым прогоном) | `python -m eval.quality_report --domain rag --db data/runs/x.sqlite --baseline-archives <архивы прошлого прогона>` | таблица по статьям, `--json` — полный отчёт |
+| Значения с графиков (платно, KIE) | `python -m core.charts data/packs/rag/dev --domain rag --set dev --mode on` | кэш `data/cache/charts/`; в конвейере — `VINITI_CHARTS=cache` |
 | Сверка с официальным чекером по записям | `python -m eval.checker_agreement <папка CSV> --domain rag --set dev --ocr --gold data/packs/rag/dev_gold` | ложные verified, полнота по эталону, разбивка по категориям источников |
 | Оценка подбора цитат | `python -m eval.eval_quotes --domain solar` | таблица в консоли |
 | Библиография | `python -m core.bibliography data/packs/solar/dev --domain solar --gold data/packs/solar/dev_gold/publications.csv` | сверка с эталоном |

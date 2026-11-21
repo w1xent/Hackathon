@@ -1,0 +1,277 @@
+diff --git a/core/adapter.py b/core/adapter.py
+index 93c00ec..e8638d4 100644
+--- a/core/adapter.py
++++ b/core/adapter.py
+@@ -3,6 +3,7 @@
+ from dataclasses import asdict, replace
+ from hashlib import sha256
+ import json
++import os
+ from pathlib import Path
+ 
+ from core.contracts import Block, Decision, Document, Issue, Page, Record, Review, Source, adapt_record
+@@ -102,7 +103,8 @@ def _records(document, schema, extraction):
+ 
+ 
+ def extraction_handoff(document, schema, result, processing):
+-    if processing["incomplete"]:
++    import os
++    if processing["incomplete"] and os.environ.get("VINITI_TOLERANT") != "1":  # прототип: неполное тоже выгружаем
+         return Extraction(Review(()), processing)
+     records = _records(document, schema, result)
+     return Extraction(Review(records, tuple(_refinement_issues(result.refinements, records))), processing)
+@@ -155,7 +157,8 @@ def _normalize(document, records):
+                       {key: record.fields.get(key) for key in ("metric_value", "metric_unit")})}
+         # Official CSV fields must describe the same value/unit as normalization,
+         # for both domains. Original extraction numbers remain available above.
+-        fields.update(metric_value=row["normalized_value"], metric_unit=row["normalized_unit"])
++        if row["normalized_value"] is not None:  # не стирать исходное значение, если нормализация не удалась
++            fields.update(metric_value=row["normalized_value"], metric_unit=row["normalized_unit"])
+         exported_fields = (*names[:2], "metric_value", "metric_unit")
+         if document.article.domain == "solar":
+             fields["illumination_normalization"] = normalize_illumination(row)
+@@ -245,6 +248,13 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
+                                 client.generation_options().model_dump(mode="json"), max_part_requests],
+                                sort_keys=True).encode())
+ 
++    from core.charts import enrich as read_charts, mode_from_env
++
++    charts = mode_from_env()  # VINITI_CHARTS: off | cache | on — значения с графиков (роль 2)
++    if charts != "off":
++        versions.update(json.dumps(["charts", charts]).encode())
++    if os.environ.get("VINITI_TOLERANT") == "1":
++        versions.update(b"tolerant")
+     corpus = sha256(str(pdf_dir.resolve()).encode()).hexdigest()[:16]
+ 
+     def parse(article):
+@@ -252,6 +262,7 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
+                               out_root=cache_dir / "parsed" / corpus)
+         if parsed.get("status") != "success":
+             raise ValueError(f"PDF parser status: {parsed.get('status')}")
++        read_charts(parsed, article.path, domain=domain, mode=charts)
+         return _document(article, parsed)
+ 
+     def classify(document):
+@@ -265,7 +276,8 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
+     def extract(document, _decision):
+         result = extractor.extract(
+             document.parsed, classify(document), client,
+-            verify_pdf=True, stop_on_llm_error=True, max_part_requests=max_part_requests,
++            verify_pdf=True, stop_on_llm_error=os.environ.get("VINITI_TOLERANT") != "1",
++            max_part_requests=max_part_requests,
+             max_requests=max_requests,
+         )
+         processing = result.processing(spec.id for spec, _, _ in extractor.stages)
+diff --git a/core/extract.py b/core/extract.py
+index 323b3f7..d321d78 100644
+--- a/core/extract.py
++++ b/core/extract.py
+@@ -3,6 +3,7 @@
+ from dataclasses import asdict, dataclass, field
+ from hashlib import sha256
+ import json
++import os
+ from pathlib import Path
+ import re
+ from tempfile import NamedTemporaryFile
+@@ -20,6 +21,11 @@ from core.rag_records import without_topic_table_copies
+ from core.solar_records import make_table_record, table_record_value
+ 
+ 
++def _tolerant() -> bool:
++    """Прототип: сбой части не останавливает статью, висячие связи снимаются (VINITI_TOLERANT=1)."""
++    return os.environ.get("VINITI_TOLERANT") == "1"
++
++
+ _FIGURE_REFERENCE = re.compile(r"\b(?:fig\.?|figure)\s*(\d+)\b", re.I)
+ 
+ 
+@@ -116,7 +122,7 @@ class ExtractionResult:
+         for item in self.diagnostics:
+             if item.code in source_codes or (item.stage == "ground" and item.code in {"needs_review", "visual_only"}):
+                 source_review.append(asdict(item))
+-            elif item.code not in {"cache_write", "table_copy"}:
++            elif item.code not in {"cache_write", "table_copy", "dangling_link_dropped"}:
+                 failures.append(asdict(item))
+         incomplete = self.status != "skipped" and (
+             not self.links_valid or bool(failures or unprocessed)
+@@ -221,6 +227,9 @@ class _Document:
+             if spec.part_selection == "context" and block["kind"] == "table":
+                 score += 1
+             captioned_figure = spec.include_captioned_figures and block["kind"] in {"picture", "chart"} and captions
++            captioned_figure = captioned_figure or bool(block.get("chart_values") and "Result" in spec.entities)
++            if "Result" in spec.entities and block.get("kind") == "table" and re.search(r"\d", searchable):
++                score = max(score, 1)  # прототип: таблица с числами без ключевых слов не теряется
+             if not (score or priority_table or captioned_figure) or not searchable.strip():
+                 continue
+             if block.get("kind") == "table":
+@@ -248,6 +257,10 @@ class _Document:
+                     {key: caption[key] for key in ("block_id", "text", "text_pdf") if key in caption}
+                     for caption in captions
+                 ]
++            if block.get("chart_values") and "Result" in spec.entities:
++                # Read from the figure image by role 2 (core.charts); printed=false means estimated from the axes.
++                payload["chart_values"] = [{key: value for key, value in item.items() if value is not None}
++                                           for item in block["chart_values"]]
+             cost = len(_json(payload).encode("utf-8")) + 1
+             if cost > budget:
+                 omitted += 1
+@@ -456,8 +469,17 @@ class Extractor:
+                             }))
+ 
+                         kwargs = {"on_response": save_raw} if path is not None else {}
+-                        answer = llm.generate(system_prompt=instructions, user_prompt=_json(request),
+-                                              response_model=response, options=stage_options, **kwargs)
++                        attempts = 2 if _tolerant() else 1
++                        for attempt in range(attempts):
++                            try:
++                                answer = llm.generate(system_prompt=instructions, user_prompt=_json(request),
++                                                      response_model=response, options=stage_options, **kwargs)
++                                break
++                            except LLMError as retry_exc:
++                                if attempt == attempts - 1 or retry_exc.code not in {"service_unavailable", "timeout",
++                                                                                     "network_error"}:
++                                    raise
++                                result.requests_used += 1
+                         request_event["status"] = "completed"
+                 except (LLMError, OSError) as exc:
+                     if isinstance(exc, OSError):
+@@ -824,7 +846,7 @@ class Extractor:
+                             result.diagnostics.append(Diagnostic(
+                                 spec.id, "cache_write", "Could not save rejected part response.",
+                             ))
+-                    blocked = True
++                    blocked = not _tolerant()  # прототип: сбой части не останавливает остальные части этапа
+                     continue
+                 finally:
+                     entry["seconds"] = round(perf_counter() - start, 3)
+@@ -1162,7 +1184,37 @@ class Extractor:
+                         accepted.append(originals[entity, data.get(key)])
+             result.records[entity] = accepted
+ 
++    def _drop_dangling_links(self, result):
++        """Прототип: ссылка на сущность, которой нет среди извлечённых, снимается (поле -> null / из списка),
++        вместо того чтобы признать всю статью неполной."""
++        ids = {entity: {getattr(row, self.models.schema.entities[entity].id_field) for row in rows}
++               for entity, rows in result.records.items()}
++        dropped = set()
++        for entity, rows in result.records.items():
++            spec = self.models.schema.entities[entity]
++            for i, row in enumerate(rows):
++                update = {}
++                for name, field_spec in spec.fields.items():
++                    ref, value = field_spec.reference, getattr(row, name, None)
++                    if ref is None or value is None:
++                        continue
++                    if ref.many:
++                        kept = [v for v in value if v in ids.get(ref.entity, set())]
++                        if len(kept) != len(value):
++                            update[name] = kept or None
++                            dropped.update(f"{entity}.{name} -> {ref.entity}/{v}" for v in value if v not in kept)
++                    elif value not in ids.get(ref.entity, set()):
++                        update[name] = None
++                        dropped.add(f"{entity}.{name} -> {ref.entity}/{value}")
++                if update:
++                    rows[i] = row.model_copy(update=update)
++        if dropped:
++            result.diagnostics[:] = [d for d in result.diagnostics if not (d.code == "unresolved_link" and d.detail in dropped)]
++            result.diagnostics.extend(Diagnostic("final", "dangling_link_dropped", d) for d in sorted(dropped))
++
+     def _finish(self, result):
++        if _tolerant():
++            self._drop_dangling_links(result)
+         self._check_links(result, "final", only=result.records)
+         if len(result.records.get(self.publication, [])) != 1:
+             result.diagnostics.append(Diagnostic("final", "missing_publication", "Expected one publication row."))
+diff --git a/core/llm.py b/core/llm.py
+index 0ad5f96..244b859 100644
+--- a/core/llm.py
++++ b/core/llm.py
+@@ -116,6 +116,19 @@ def validate_answer(content: str | None, response_model: type[Response]) -> Resp
+     try:
+         return response_model.model_validate_json(answer, strict=True)
+     except ValidationError as exc:
++        errors = exc.errors(include_input=False)
++        # Прототип (VINITI_TOLERANT=1): лишние поля, добавленные моделью, отбрасываются, остальное проверяется строго.
++        if os.environ.get("VINITI_TOLERANT") == "1" and errors and all(e["type"] == "extra_forbidden" for e in errors):
++            for error in errors:
++                node = payload
++                for part in error["loc"][:-1]:
++                    node = node[part]
++                if isinstance(node, dict):
++                    node.pop(error["loc"][-1], None)
++            try:
++                return response_model.model_validate_json(json.dumps(payload, ensure_ascii=False), strict=True)
++            except ValidationError as retry:
++                exc = retry
+         # Pydantic's default message may contain raw inputs, including arbitrary text.
+         codes = sorted({error["type"] for error in exc.errors(include_input=False)})
+         raise LLMError("schema_validation", "JSON failed schema validation: " + ", ".join(codes),
+diff --git a/core/pipeline.py b/core/pipeline.py
+index 4ac7cbf..a862aaf 100644
+--- a/core/pipeline.py
++++ b/core/pipeline.py
+@@ -1,6 +1,7 @@
+ """Orchestrate independent PDF, extraction, evidence and rule adapters."""
+ 
+ import math
++import os
+ from collections.abc import Callable
+ from dataclasses import dataclass, field, replace
+ from pathlib import Path
+@@ -226,7 +227,7 @@ def process_article(article: Article, stages: Stages, store: Store, mode="pipeli
+             extraction_issues = ()
+             if isinstance(extracted, Extraction):
+                 processing = extracted.processing
+-                if processing["incomplete"]:
++                if processing["incomplete"] and os.environ.get("VINITI_TOLERANT") != "1":
+                     raise IncompleteExtraction(processing)
+                 records, extraction_issues = extracted.review.records, extracted.review.issues
+             else:
+diff --git a/domains/rag/prompts/results.md b/domains/rag/prompts/results.md
+index a482be8..87d30f7 100644
+--- a/domains/rag/prompts/results.md
++++ b/domains/rag/prompts/results.md
+@@ -5,3 +5,5 @@ Return Result. Extract the source-reported observations with the original value
+ For Recall at a cutoff, include the source-reported name of the query set (`query_set_id`) and the stated criterion for judging relevance (`relevance_definition`) if the article explicitly applies them to that observation. Reuse the same wording across cutoffs only when both use the same query set and criterion. Leave each field empty when the applicable context is unclear.
+ 
+ When the article evaluates separately named groups of questions, preserve the reported group in `query_set_id` for any metric. Link `dataset_id` only if the text ties that group to a supplied Dataset. Keep attempt rate, correctness across all questions and correctness among attempted questions distinct. A figure caption may locate evidence or name groups. Record a numeric value only if it is explicit in the supplied evidence.
++
++A figure block may carry `chart_values`: values read from the figure image (role 2). You may record them as results: set source_figure to the figure label, source_block_ids to the figure block ID and raw_value to `value`; if `printed` is false the value was estimated from the axes — prefix raw_value with `~`. Use `series`, `x`, `panel` and the caption to fill metric, group and links. Such values are confirmed only as visual_only.
+diff --git a/domains/solar/extract.yaml b/domains/solar/extract.yaml
+index e2df8f4..a51b457 100644
+--- a/domains/solar/extract.yaml
++++ b/domains/solar/extract.yaml
+@@ -53,7 +53,7 @@ passes:
+     max_output_tokens: 8192
+     prompt: results.md
+     entities: [Result]
+-    part_input_bytes: 30000
++    part_input_bytes: 22000
+     part_prior_entities: [Material, Device, Measurement]
+     input_prior_sources: [Device, Measurement]
+     input_prior_fields:
+diff --git a/domains/solar/prompts/results.md b/domains/solar/prompts/results.md
+index 8ecf142..7490bcb 100644
+--- a/domains/solar/prompts/results.md
++++ b/domains/solar/prompts/results.md
+@@ -13,3 +13,5 @@ Match an observation to a single prior device and measurement pair. The measurem
+ Keep table, running text and caption mentions as separate source-backed rows when they report the same observation. Use duplicate_of only when the other row is in the same response and agrees on value, device, protocol, origin and aggregation. If the sources give different values for the same device or conditions, return both with separate provenance and leave duplicate_of unset for the conflict. Do not classify prior literature measurements as primary merely because they appear in a results discussion.
+ 
+ For every sample in a performance table, inspect each metric column independently. Transcribe Voc, Jsc, FF and PCE when provided, even if the abstract highlights only efficiency. Follow the header of the cited value cell. FF and PCE may both be percentages and still denote different metrics. Read mean, spread and record values using the caption or footnote (including values in parentheses); keep an unreported aggregation null. Also scan prose for additional champion values and associated metrics. Use the reported unit; if a scale is explicitly stated separately, set provenance.validation.scale, scale_evidence_kind and scale_evidence_text to the short exact wording from the supplied header or text. Do not infer a scale from the value's magnitude.
++
++A figure block may carry `chart_values`: values read from the figure image (role 2). You may record them as results: set source_figure to the figure label, source_block_ids to the figure block ID and raw_value to `value`; if `printed` is false the value was estimated from the axes — prefix raw_value with `~`. Use `series`, `x`, `panel` and the caption to fill metric, group and links. Such values are confirmed only as visual_only.
+diff --git a/eval/run_extraction.py b/eval/run_extraction.py
+index 26764ff..7fed5dc 100644
+--- a/eval/run_extraction.py
++++ b/eval/run_extraction.py
+@@ -114,6 +114,9 @@ def main():
+     if args.max_requests < 0 or (args.max_output_tokens is not None and args.max_output_tokens <= 0):
+         parser.error("Use a nonnegative request budget and a positive output token limit")
+     docs = [json.loads(path.read_bytes()) for path in args.parsed]
++    from core.charts import enrich as read_charts
++    for doc in docs:
++        read_charts(doc, domain=args.domain)
+     ids = [doc["publication_id"] for doc in docs]
+     if len(set(ids)) != len(ids) or any(not isinstance(pid, str) or not pid.isascii()
+                                       or not pid.replace("-", "").replace("_", "").isalnum() for pid in ids):

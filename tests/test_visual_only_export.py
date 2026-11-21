@@ -77,8 +77,9 @@ def test_visual_only_and_region_survive_store_and_csv(tmp_path):
 def _replay(pub, monkeypatch=None, no_cache=False):
     from core import dev_gold
     dev = _need(SOLAR_DEV)
-    if no_cache:
+    if no_cache:  # dev_gold читает кэш через core.batch.Grounder — подменяем в обоих модулях
         monkeypatch.setattr("core.parse.load_parsed", lambda *a, **k: None)
+        monkeypatch.setattr("core.batch.load_parsed", lambda *a, **k: None)
     stages = dev_gold.build("solar", dev)
     article = Article("solar", dev / f"{pub}.pdf")
     document = stages.parse(article)

@@ -119,6 +119,11 @@ def serve(port: int) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if sys.platform == "win32":
+        # Windows pipes can default to a legacy code page even on x64 systems.
+        for stream in (sys.stdout, sys.stderr):
+            if hasattr(stream, "reconfigure") and not stream.isatty():
+                stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(prog="SciExtract")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="check startup without opening the browser")
