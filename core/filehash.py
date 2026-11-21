@@ -13,6 +13,10 @@ def sha256_file(path: Path) -> str:
     with path.open("rb") as stream:
         before = fstat(stream.fileno())
         digest = file_digest(stream, "sha256")
-        if _file_state(before) != _file_state(path.stat()):
+        # Windows can report creation time for path.stat() and change time for fstat().
+        # Reopen the path to check that it still points to the same unchanged file.
+        with path.open("rb") as current:
+            after = fstat(current.fileno())
+        if _file_state(before) != _file_state(after):
             raise OSError(f"File changed while computing SHA-256: {path}")
     return digest.hexdigest()

@@ -1,0 +1,5 @@
+streamlit>=1.49,<2
+pymupdf>=1.24,<3
+Pint>=0.24,<0.27
+PyYAML>=6,<7
+PyInstaller>=6.12,<7

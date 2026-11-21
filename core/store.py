@@ -290,7 +290,7 @@ class Store:
         self, domain: str, pdf_dir: Path, *, publication_id=None, metric=None,
         extraction_status=None, has_issues=None, material_class=None, architecture=None,
         dataset_id=None, config_id=None, metric_k=None, check_name=None, severity=None,
-        limit=100, offset=0,
+        query=None, limit=100, offset=0,
     ):
         """Return a page of result summaries, with optional domain and issue filters."""
         if limit < 1 or offset < 0:
@@ -304,6 +304,14 @@ class Store:
         if publication_id is not None:
             clauses.append("r.publication_id = ?")
             params.append(publication_id)
+        if query and query.strip():
+            self._db.create_function("casefold", 1, str.casefold, deterministic=True)
+            clauses.append("""
+                (instr(casefold(r.publication_id), ?) > 0
+                 OR instr(casefold(COALESCE(CAST(json_extract(p.fields, '$.title') AS TEXT), '')), ?) > 0
+                 OR instr(casefold(COALESCE(CAST(json_extract(r.fields, '$.metric_name') AS TEXT), '')), ?) > 0)
+            """)
+            params.extend([query.strip().casefold()] * 3)
         for field, value in (
             ("metric_name", metric), ("extraction_status", extraction_status),
             ("dataset_id", dataset_id), ("config_id", config_id), ("metric_k", metric_k),
@@ -360,6 +368,33 @@ class Store:
             for row in rows
         ]
 
+    def result_filter_options(self, domain: str, pdf_dir: Path, *, publication_id=None):
+        """Return distinct filter values; RAG entity identifiers are scoped to a publication."""
+        fields = {"metric_name": "results"}
+        if domain == "solar":
+            fields.update(material_class="materials", architecture="devices")
+        if domain == "rag":
+            fields["metric_k"] = "results"
+            if publication_id is not None:
+                fields.update(dataset_id="datasets", config_id="configurations")
+        query = """
+            SELECT DISTINCT CAST(json_extract(fields, ?) AS TEXT) AS value
+            FROM records WHERE domain=? AND pdf_dir=? AND table_name=?
+        """
+        corpus = (domain, str(pdf_dir.resolve()))
+        options = {}
+        for field, table in fields.items():
+            args = (f"$.{field}", *corpus, table)
+            sql = query
+            if publication_id is not None:
+                sql += " AND publication_id=?"
+                args = (*args, publication_id)
+            options[field] = [
+                row["value"] for row in self._db.execute(sql + " ORDER BY value", args)
+                if row["value"] not in (None, "")
+            ]
+        return options
+
     def _publication_key(self, domain, publication_id, pdf_dir):
         if pdf_dir is not None:
             return domain, str(Path(pdf_dir).resolve()), publication_id
@@ -376,7 +411,7 @@ class Store:
         with self.snapshot():
             key = self._publication_key(domain, publication_id, pdf_dir)
             row = self._db.execute(
-                """SELECT r.fields, r.field_status, p.pdf_path, p.pages, p.fields AS publication_fields
+                """SELECT r.fields, r.field_status, p.pdf_path, p.pdf_sha256, p.pages, p.fields AS publication_fields
                    FROM records r JOIN publications p USING (domain, pdf_dir, publication_id)
                    WHERE r.domain=? AND r.pdf_dir=? AND r.publication_id=?
                      AND r.table_name='results' AND r.record_id=?""",
@@ -404,7 +439,7 @@ class Store:
             issues = self._issues_for_publication(*key, record_id=result_id)
         return {
             "domain": domain, "publication_id": publication_id, "record_id": result_id,
-            "pdf_path": row["pdf_path"], "pages": json.loads(row["pages"]),
+            "pdf_path": row["pdf_path"], "pdf_sha256": row["pdf_sha256"], "pages": json.loads(row["pages"]),
             "publication": json.loads(row["publication_fields"]), "fields": fields,
             "field_status": json.loads(row["field_status"]), "sources": sources,
             "entities": entities, "issues": issues,
@@ -417,6 +452,12 @@ class Store:
         return [issue for issue in issues
                 if (check_name is None or issue["check_name"] == check_name)
                 and (severity is None or issue["severity"] == severity)]
+
+    def count_issues(self, domain: str, pdf_dir: Path) -> int:
+        row = self._db.execute(
+            "SELECT count(*) FROM issues WHERE domain=? AND pdf_dir=?", (domain, str(pdf_dir.resolve())),
+        ).fetchone()
+        return row[0]
 
     def _issues_for_publication(self, domain, pdf_dir, publication_id, record_id=None):
         key = (domain, pdf_dir, publication_id)
