@@ -54,7 +54,6 @@ class PassSpec(BaseModel):
     part_input_bytes: int | None = Field(default=None, gt=0)
     table_rows_per_part: int | None = Field(default=None, gt=0)
     part_selection: Literal["context"] | None = None
-    table_rows_per_part: int | None = Field(default=None, gt=0)  # используется в _split_table, не было объявлено
     max_output_tokens: int | None = Field(default=None, gt=0)
     part_prior_entities: list[str] | None = None
     input_prior_fields: dict[str, list[str]] | None = None
@@ -249,11 +248,10 @@ class _Document:
             score += sum(bool(re.search(pattern, searchable, re.I)) for pattern in spec.terms)
             if spec.part_selection == "context" and block["kind"] == "table":
                 score += 1
-            captioned_figure = spec.include_captioned_figures and block["kind"] in {"picture", "chart"} and captions
-            captioned_figure = captioned_figure or bool(block.get("chart_values") and "Result" in spec.entities)
+            captioned_figure = spec.include_captioned_figures and block["kind"] in _FIGURE_KINDS and captions
             if "Result" in spec.entities and block.get("kind") == "table" and re.search(r"\d", searchable):
                 score = max(score, 1)  # таблица с числами без ключевых слов не выпадает из контекста результатов
-            if not (score or priority_table or captioned_figure) or not searchable.strip():
+            if not chart_values and (not (score or priority_table or captioned_figure) or not searchable.strip()):
                 continue
             if block.get("kind") == "table":
                 score += spec.table_boost
@@ -285,10 +283,6 @@ class _Document:
                     {key: caption[key] for key in ("block_id", "text", "text_pdf") if key in caption}
                     for caption in captions
                 ]
-            if block.get("chart_values") and "Result" in spec.entities:
-                # Read from the figure image by role 2 (core.charts); printed=false means estimated from the axes.
-                payload["chart_values"] = [{key: value for key, value in item.items() if value is not None}
-                                           for item in block["chart_values"]]
             cost = len(_json(payload).encode("utf-8")) + 1
             if cost > budget:
                 omitted += 1
@@ -513,15 +507,16 @@ class Extractor:
                             }))
 
                         kwargs = {"on_response": save_raw} if path is not None else {}
-                        attempts = 2 if _tolerant() else 1
+                        attempts = 2 if _tolerant() and remaining != 1 else 1
                         for attempt in range(attempts):
                             try:
                                 answer = llm.generate(system_prompt=instructions, user_prompt=_json(request),
                                                       response_model=response, options=stage_options, **kwargs)
                                 break
                             except LLMError as retry_exc:
-                                if attempt == attempts - 1 or retry_exc.code not in {"service_unavailable", "timeout",
-                                                                                     "network_error"}:
+                                if (attempt == attempts - 1 or retry_exc.status in {401, 402, 403}
+                                        or retry_exc.status not in _GATEWAY_STATUS
+                                        and retry_exc.code not in {"service_unavailable", "timeout", "network_error"}):
                                     raise
                                 result.requests_used += 1
                         request_event["status"] = "completed"
@@ -546,7 +541,7 @@ class Extractor:
                             }))
                         except OSError:
                             result.diagnostics.append(Diagnostic(spec.id, "cache_write", "Could not save rejected response."))
-                    if stop_on_llm_error or exc.code in {"billing_required", "authorization", "missing_token", "rate_limit"}:
+                    if stop_on_llm_error or exc.code in _STOP_REQUESTS or exc.status in {401, 402, 403}:
                         break
                     continue
                 finally:
@@ -813,6 +808,8 @@ class Extractor:
             result.diagnostics.append(Diagnostic(spec.id, "oversized_blocks", ", ".join(oversized),
                                                  block_ids=tuple(sorted(oversized_ids))))
         if not groups:
+            if oversized_ids:
+                result.unprocessed_blocks[spec.id] = sorted(oversized_ids)
             result.passes[spec.id] = "skipped"
             result.diagnostics.append(Diagnostic(spec.id, "no_context", "No evidence blocks fit a part."))
             return
@@ -851,11 +848,11 @@ class Extractor:
             result.parts.append(entry)
             path = self.cache_dir / f"{key}.part.json" if self.cache_dir is not None else None
             answer, invalid_cache = None, None
-            if path is not None and path.is_file():
+            if not retry and path is not None and path.is_file():
                 try:
                     invalid_cache = path.read_bytes()
                     cached = json.loads(invalid_cache)
-                    if cached["key"] != key:
+                    if not isinstance(cached, dict) or cached.get("key") != key:
                         raise ValueError("Cache key mismatch")
                     answer = validate_answer(cached["raw_response"], response)
                     entry.update(status="cached", cached=True, usage=cached.get("usage", {}),
@@ -876,14 +873,14 @@ class Extractor:
                         entry.update(status="failed", error="part_locked")
                         continue
                 try:
-                    if path is not None and path.exists():
+                    if not retry and path is not None and path.exists():
                         if invalid_cache is None or path.read_bytes() != invalid_cache:
                             entry.update(status="failed", error="cache_written_concurrently")
                             continue
                         _atomic_write(path.with_suffix(".invalid-cache.json"),
                                       _json({"raw_cache": invalid_cache.decode("utf-8", errors="replace")}))
                     answer, halt_requests = self._request_part(
-                        path, entry, llm, response, options, instructions, payload, schema, limit,
+                        path, entry, llm, response, options, part_instructions, payload, schema, limit,
                     )
                 except OSError:
                     entry.update(status="failed", error="cache_write")

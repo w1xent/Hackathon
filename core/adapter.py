@@ -129,7 +129,11 @@ def _validation_input(document, records):
             experiment = entities.get(("experiments", fields.get("experiment_id")), {})
             configuration = entities.get(("configurations", fields.get("config_id")), {})
             task = entities.get(("tasks", fields.get("task_id")), {})
-            context = adapt_record({**configuration, **dataset, **experiment, **task, **fields})["context"]
+            # A null Result field cannot override a value from a linked entity.
+            linked = {**configuration, **dataset, **experiment, **task}
+            linked.update({key: value for key, value in fields.items()
+                           if key not in linked or (value is not None and value != "")})
+            context = adapt_record(linked)["context"]
         sources = [{**asdict(s), "source_page": s.page, "source_fragment": s.fragment,
                     "grounding_status": s.status} for s in record.sources]
         payload = {**fields, "record_id": record.record_id, "publication_id": document.article.publication_id,
@@ -256,7 +260,9 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
 
     from core.charts import enrich as read_charts, mode_from_env
 
-    charts = mode_from_env()  # VINITI_CHARTS: off | cache | on — значения с графиков (роль 2)
+    charts = mode_from_env()  # VINITI_CHARTS: off | cache | on
+    if max_requests == 0 and charts == "on":
+        charts = "cache"
     if charts != "off":
         versions.update(json.dumps(["charts", charts]).encode())
     if os.environ.get("VINITI_TOLERANT") == "1":

@@ -256,4 +256,5 @@ def process_article(article: Article, stages: Stages, store: Store, mode="pipeli
         return Outcome(article.publication_id, "failed", stage, message,
                        incomplete=processing.get("incomplete", False), processing=processing)
     return Outcome(article.publication_id, "ok", "complete", in_scope=decision.in_scope,
-                   records=len(review.records), issues=len(review.issues), processing=processing)
+                   records=len(review.records), issues=len(review.issues),
+                   incomplete=processing.get("incomplete", False), processing=processing)

@@ -36,7 +36,8 @@ def _args(argv):
     run.add_argument("--max-part-requests", type=int, help="maximum new result-part requests per PDF")
     run.add_argument("--max-requests", type=int, help="maximum new model requests across all passes per PDF")
     run.add_argument("--ocr-language", help="Tesseract language for the dev_gold replay")
-    run.add_argument("--failed-only", action="store_true", help="retry failures and PDFs with newly supplied reviews")
+    run.add_argument("--failed-only", action="store_true",
+                     help="retry failures, incomplete PDFs and PDFs with newly supplied reviews")
     run.add_argument("--reviews", type=Path, help="JSON of manual scope decisions keyed by publication ID")
     run.add_argument("--report", type=Path, help="write JSONL with one outcome per attempted PDF")
     export = commands.choices["export"]
@@ -94,7 +95,8 @@ def _run(args, directory, pdfs, store):
     if args.failed_only:
         attempts = store.attempts(args.domain, directory)
         retry = {pid for pid, attempt in attempts.items()
-                 if attempt["status"] == "failed" or (attempt["status"] == "needs_review" and pid in reviews)}
+                 if attempt["status"] == "failed" or attempt["incomplete"]
+                 or (attempt["status"] == "needs_review" and pid in reviews)}
         pdfs = [path for path in pdfs if path.stem in retry]
     outcomes = []
     failed = False
@@ -105,7 +107,13 @@ def _run(args, directory, pdfs, store):
         line = json.dumps(record, ensure_ascii=False)
         print(line, flush=True)
         outcomes.append(line)
-        failed |= outcome.status != "ok"
+        failed |= outcome.status != "ok" or outcome.incomplete
+        if args.provider and any(
+            event.get("http_status") in {401, 402, 403}
+            or event.get("error") in {"authorization", "billing_required", "missing_token"}
+            for stream in ("parts", "request_log") for event in outcome.processing.get(stream, ())
+        ):
+            break
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text("".join(f"{line}\n" for line in outcomes), encoding="utf-8")

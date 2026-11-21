@@ -144,10 +144,10 @@ def test_rag_validator_receives_linked_protocol_and_evidence():
         Record("datasets", "DS", {"dataset_name": "Corpus", "dataset_version": "2", "data_split": "test"}),
         Record("configurations", "C", {"tokenizer": "cl100k_base"}),
         Record("experiments", "E", {"evaluation_protocol": "retrieval test", "query_set_id": "queries-v2",
-                                   "relevance_definition": "reviewer labels"}),
+                                   "relevance_definition": "reviewer labels", "sample_size": 120}),
         Record("results", "R", {"dataset_id": "DS", "config_id": "C", "experiment_id": "E",
                                "task_id": "T", "metric_name": "Recall@5", "metric_k": 5, "raw_value": "80",
-                               "result_origin": "primary", "scale": "percent",
+                               "result_origin": "primary", "sample_size": None, "scale": "percent",
                                "scale_evidence_kind": "header", "scale_evidence_text": "Recall (%)"}),
     )
     (result,) = adapter._validation_input(Document(Article("rag", Path("DUMMY.pdf")), (), ()), rows)
@@ -155,7 +155,7 @@ def test_rag_validator_receives_linked_protocol_and_evidence():
         "dataset_id": "DS", "dataset_version": "2", "dataset_split": "test", "configuration_id": "C",
         "experiment_id": "E", "task_id": "T", "protocol_id": "retrieval test", "k": 5,
         "tokenizer": "cl100k_base", "query_set_id": "queries-v2",
-        "relevance_definition": "reviewer labels", "result_origin": "primary",
+        "relevance_definition": "reviewer labels", "result_origin": "primary", "sample_size": 120,
     }
     assert result["scale_evidence"] == {"kind": "header", "text": "Recall (%)"}
 
