@@ -6,7 +6,7 @@ import re
 import pint
 from core.rules import metric_spec
 from core.contracts import adapt_record
-from core.numbers import parse_number
+from core.numbers import decimal_or_none, parse_number, split_reported
 
 UNITS = pint.UnitRegistry(non_int_type=Decimal)
 UNITS.define("token = [token]")
@@ -21,11 +21,25 @@ SCALE_UNITS = {"fraction": "dimensionless", "percent": "percent"}
 def unit_name(unit):
     if not isinstance(unit, str):
         return None
-    unit = unit.strip().replace('−', '-').replace('²', '^2')
+    unit = unit.strip().replace('−', '-').replace('²', '^2').replace('·', '*').replace('Ω', 'ohm')
+    unit = re.sub(r'\bOhm\b', 'ohm', unit)
     unit = re.sub(r'\b(cm|mm|m)2\b', r'\1^2', unit)
     unit = re.sub(r'\b(cm|mm|m)\s*-\s*2\b', r'\1^-2', unit)
     unit = re.sub(r'\bs\s*-\s*1\b', 's^-1', unit)
     return ALIASES.get(unit, unit) or None
+
+
+def same_unit(left, right) -> bool:
+    """Equal spellings or exactly the same unit for pint (mA cm-2 and mA/cm^2)."""
+    left, right = unit_name(left), unit_name(right)
+    if left == right:
+        return True
+    if not left or not right:
+        return False
+    try:
+        return UNITS.Quantity(Decimal(1), left).to(right).magnitude == 1
+    except (pint.PintError, ValueError, TypeError, AssertionError):
+        return False
 
 
 def normalize_record(record: dict, domain: str) -> dict:
@@ -49,9 +63,24 @@ def normalize_record(record: dict, domain: str) -> dict:
         return out
 
     value = raw.get("value")
+    out["normalized_spread"] = None
     if value is None or value == "":
         return finish("not_reported", "Числовое значение не сообщено; исходная запись сохранена.")
     source_unit = unit_name(raw.get("unit"))
+    spread = record.get("spread_value")
+    parts = split_reported(value)
+    if parts and parts.get("asymmetric"):
+        return finish("ambiguous", "Асимметричный разброс (+a/−b) не сводится к одному spread_value; raw сохранён.")
+    if parts and (parts["spread"] is not None or parts["unit"]):
+        # «21.5 ± 0.5 %»: основное значение, разброс и единица разделяются, а не объявляются ошибкой.
+        if parts["unit"]:
+            printed = unit_name(parts["unit"])
+            if source_unit and not same_unit(printed, source_unit):
+                return finish("ambiguous", f"Единица в значении ({parts['unit']}) противоречит raw_unit; raw сохранён.")
+            source_unit = printed
+        if parts["spread"] is not None:
+            spread = parts["spread"]
+        value = parts["approx"] + parts["value"]
     number, parsed_status, approximate, suffix = parse_number(value, record, source_unit)
     out["value_approximate"] = approximate
     if parsed_status != "parsed":
@@ -94,6 +123,10 @@ def normalize_record(record: dict, domain: str) -> dict:
     if not math.isfinite(float(quantity.magnitude)):
         return finish("invalid", "Преобразование не дало конечного числа.")
     out["normalized"] = {"value": float(quantity.magnitude), "unit": target_unit}
+    if spread is not None and spread != "":
+        spread_number = decimal_or_none(spread)
+        if spread_number is not None:
+            out["normalized_spread"] = abs(float(UNITS.Quantity(spread_number, source_unit).to(target_unit).magnitude))
     return finish("normalized", ("Приближённое значение; " if approximate else "") + ("Разделитель согласован с decimal_separator/metric_value; " if "," in str(value) else "") + f"pint: {number:g} {source_unit} → {quantity.magnitude:g} {target_unit}; raw сохранён.")
 
 

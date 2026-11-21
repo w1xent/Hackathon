@@ -42,7 +42,8 @@ def test_header_evidence_and_conflict():
     assert normalize_record(row, 'solar')['normalization_status'] == 'ambiguous'
 
 
-@pytest.mark.parametrize('value', [True, math.inf, math.nan, '0.7 ± 0.1', '1–2', {}, []])
+# «0.7 ± 0.1» больше не ошибка: значение и разброс разделяются (tests/test_spread_normalization.py).
+@pytest.mark.parametrize('value', [True, math.inf, math.nan, '1–2', '1-2', {}, []])
 def test_bad_numbers(value):
     assert normalize_record(record('FF', value, '%'), 'solar')['normalization_status'] == 'invalid'
 

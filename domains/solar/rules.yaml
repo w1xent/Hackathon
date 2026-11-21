@@ -59,11 +59,51 @@ fields:
     required_for: []
     comparison_context: [device_id, area_definition]
   time:
-    aliases: [time_point, T80]
-    purpose: Время; для T80 требуется протокол стабильности
+    aliases: [time_point]
+    purpose: Момент измерения стабильности
     unit: hour
     required_for: []
     comparison_context: [device_id, stability_protocol]
+  T80:
+    aliases: [t_80, T-80]
+    purpose: Время до 80% исходной PCE; требуется протокол стабильности
+    unit: hour
+    required_for: []
+    comparison_context: [device_id, stability_protocol]
+  Rs:
+    aliases: [R_s, series resistance]
+    purpose: Последовательное сопротивление
+    unit: ohm*cm^2
+    required_for: []
+    comparison_context: [device_id, measurement_id]
+  Rsh:
+    aliases: [R_sh, shunt resistance]
+    purpose: Шунтирующее сопротивление
+    unit: ohm*cm^2
+    required_for: []
+    comparison_context: [device_id, measurement_id]
+  HI:
+    aliases: [hysteresis index]
+    purpose: Индекс гистерезиса
+    unit: percent
+    scale: percent
+    require_scale_evidence: true
+    required_for: []
+    comparison_context: [device_id, measurement_id]
+  retained_PCE:
+    aliases: [retained PCE, PCE retention, retained efficiency]
+    purpose: Доля сохранённой PCE после старения
+    unit: percent
+    scale: percent
+    require_scale_evidence: true
+    required_for: []
+    comparison_context: [device_id, measurement_id, stability_protocol]
+  Voc_deficit:
+    aliases: [Voc deficit, V_oc deficit]
+    purpose: Дефицит напряжения холостого хода; вне списка оценки организаторов
+    unit: V
+    required_for: []
+    comparison_context: [device_id, material_id]
   stabilized_PCE:
     aliases: [Stabilized PCE]
     purpose: Стабилизированная эффективность при MPP; отдельно от J-V PCE
@@ -73,14 +113,14 @@ fields:
     require_scale_evidence: true
     required_for: []
     comparison_context: [device_id, measurement_id]
-  J_MPP:
-    aliases: [MPP current density]
+  Jmpp:
+    aliases: [J_MPP, MPP current density]
     purpose: Плотность тока в рабочей точке MPP; не Jsc
     unit: mA/cm^2
     required_for: []
     comparison_context: [device_id, measurement_id]
-  V_MPP:
-    aliases: [MPP bias voltage]
+  Vmpp:
+    aliases: [V_MPP, MPP bias voltage]
     purpose: Напряжение в рабочей точке MPP; не Voc
     unit: V
     required_for: []
@@ -102,16 +142,25 @@ fields:
 checks:
   solar.pce_consistency:
     inputs: [Voc, Jsc, FF, Pin, PCE]
-    group_by: [device_id, measurement_id, scan_direction, statistic]
+    # Без прибора и измерения входы не связываются; направление и тип значения
+    # (champion/mean/не указан) разделяют группы, но их отсутствие не блокирует расчёт.
+    required_context: [device_id, measurement_id]
+    group_by: [scan_direction, statistic]
     relative_tolerance: 0.03
     severity: warning
     source: 'ВИНИТИ+ЮФУ.pdf, стр. 6: порог 3% отн.'
   solar.champion_mean:
     inputs: [PCE]
-    group_by: [batch_id, scan_direction, spectrum, light_intensity, certified, measurement_type]
+    # Пара связывается по прибору; batch_id используется, если он есть. Отсутствие
+    # batch_id не отключает правило. Известные и различающиеся условия — несопоставимо.
+    anchor: [device_id, batch_id]
+    comparable_context: [batch_id, scan_direction, spectrum, light_intensity, intensity_unit, certified, measurement_type, temperature]
     severity: warning
-    source: 'План: champion и mean в одной партии'
+    source: 'План: champion ≥ mean для одного прибора/партии при одинаковых условиях'
 comparison:
   required: [material_class, device_type, spectrum, light_intensity, active_area, area_unit, area_definition, statistic, scan_direction, certified, measurement_type]
   optional_match: [temperature, measurement_method, architecture, stability_protocol]
   contradiction_context: [device_id, measurement_id, scan_direction, statistic]
+  # Без measurement_id/scan_direction запись сравнивается, только если у прибора для этой
+  # метрики и типа значения единственный полный контекст.
+  contradiction_anchor: [device_id, statistic]

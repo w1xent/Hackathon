@@ -65,56 +65,190 @@ def validate_records(records: list[dict], domain: str) -> dict:
     else:
         _rag(normalized, rules, issues)
     _contradictions(normalized, domain, rules, issues)
+    _classify(normalized, issues)
     # Stable order/IDs make repeated pipeline runs safe for upserts.
     unique = {issue["issue_id"]: issue for issue in issues}
     return {"domain": domain, "records": normalized, "issues": sorted(unique.values(), key=lambda i: i["issue_id"])}
 
 
+REASONS = {
+    "missing_context": "нет прибора или измерения для связи значений",
+    "missing_value": "отсутствует значение",
+    "missing_measurement_kind": "не указан тип значения (champion/mean), а у прибора есть значения с типом",
+    "ambiguous_match": "нет однозначного сопоставления значений",
+    "incompatible_units": "несовместимые или неизвестные единицы/шкала",
+    "conflicting_source_data": "противоречивые условия измерения в исходных данных",
+    "incomparable_conditions": "известные условия измерения различаются",
+    "nonpositive_input": "нулевые или отрицательные входы формулы",
+}
+CONDITIONS = ("spectrum", "light_intensity", "intensity_unit", "temperature", "certified", "measurement_type")
+
+
+def not_evaluable(rule, rows, reason, message="", **details):
+    """not_evaluable always names one concrete reason; it is never counted as a pass."""
+    text = f"Проверка не выполнена: {REASONS[reason]}." + (f" {message}" if message else "")
+    return make_issue("solar", rule, rows, text, status="not_evaluable", details={"reason": reason, **details})
+
+
+def _value(row):
+    return row["normalized"]["value"], row["normalized"]["unit"]
+
+
+def _known(row, key):
+    value = context(row).get(key)
+    return None if missing(value) else value
+
+
 def _solar(records, rules, issues):
+    _pce_consistency(records, rules, issues)
+    _champion_mean(records, rules, issues)
+
+
+def _pce_consistency(records, rules, issues):
     rule = "solar.pce_consistency"
     cfg = rules["checks"][rule]
-    rows = [r for r in records if r["canonical_metric"] in cfg["inputs"]]
-    for group in _groups(rows, cfg["group_by"], "solar", rule, issues):
+    rows = [r for r in records if r["canonical_metric"] in cfg["inputs"] and _known(r, "result_origin") != "cited"]
+    groups, kinds = defaultdict(list), defaultdict(set)
+    for row in rows:
+        absent = [key for key in cfg["required_context"] if _known(row, key) is None]
+        if absent:
+            issues.append(not_evaluable(rule, [row], "missing_context", "Не указаны: " + ", ".join(absent) + ".",
+                                        missing_context=absent))
+            continue
+        base = json.dumps([row["publication_id"], *[_known(row, k) for k in cfg["required_context"]],
+                           *[_known(row, k) for k in cfg["group_by"] if k != "statistic"]],
+                          sort_keys=True, default=str)
+        statistic = _known(row, "statistic")
+        groups[base, statistic].append(row)
+        kinds[base].add(statistic)
+    for (base, statistic), group in groups.items():
         by_metric = defaultdict(list)
         for row in group:
             by_metric[row["canonical_metric"]].append(row)
-        absent = sorted(set(cfg["inputs"]) - by_metric.keys())
-        conflicts = [m for m, rs in by_metric.items() if len(_values(rs)) > 1]
-        inconsistent_context = [key for key in ("spectrum", "light_intensity", "intensity_unit", "temperature", "certified", "measurement_type")
-                                if len({json.dumps(context(r).get(key), sort_keys=True) for r in group
-                                        if not missing(context(r).get(key))}) > 1]
-        conflicts.extend("context." + key for key in inconsistent_context)
+        inconsistent = [key for key in CONDITIONS
+                        if len({json.dumps(_known(r, key), sort_keys=True) for r in group
+                                if _known(r, key) is not None}) > 1]
+        if inconsistent:
+            issues.append(not_evaluable(rule, group, "conflicting_source_data",
+                                        "Различаются: " + ", ".join(inconsistent) + ".",
+                                        conflicting_context=inconsistent))
+            continue
+        pending = {r["record_id"]: r["normalization_status"] for r in group if r["normalization_status"] != "normalized"}
+        if pending:
+            issues.append(not_evaluable(rule, group, "incompatible_units",
+                                        "Не приведены: " + ", ".join(f"{k} ({v})" for k, v in sorted(pending.items())) + ".",
+                                        normalization=pending))
+            continue
+        if any(not 0 <= r["normalized"]["value"] <= 100 for r in group if r["canonical_metric"] in {"PCE", "FF"}):
+            issues.append(not_evaluable(rule, group, "incompatible_units", "FF или PCE вне шкалы 0–100 %."))
+            continue
         measurement_power = None
-        if "Pin" in absent:
+        if "Pin" not in by_metric:
             for row in group:
-                ctx = context(row)
-                if missing(ctx.get("light_intensity")) or missing(ctx.get("intensity_unit")):
+                intensity, unit = _known(row, "light_intensity"), _known(row, "intensity_unit")
+                if intensity is None or unit is None:
                     continue
-                pin = normalize_record({"metric": "Pin", "raw_value": ctx["light_intensity"],
-                                        "raw_unit": ctx["intensity_unit"]}, "solar")
-                measurement_power = pin["normalized_value"]
-                if measurement_power is not None:
-                    absent.remove("Pin")
+                measurement_power = normalize_record({"metric": "Pin", "raw_value": intensity, "raw_unit": unit},
+                                                     "solar")["normalized_value"]
                 break
-        if absent or conflicts or not _ready(group):
-            issues.append(make_issue("solar", rule, group,
-                                     "PCE не проверен: отсутствуют входы, есть противоречивые значения или неприведённые единицы.",
-                                     status="not_evaluable", details={"missing_inputs": absent, "conflicting_inputs": conflicts}))
-        elif any(not 0 <= r["normalized"]["value"] <= 100 for r in group if r["canonical_metric"] in {"PCE", "FF"}):
-            issues.append(make_issue("solar", rule, group, "PCE не проверен: FF/PCE вне допустимой шкалы.", status="not_evaluable"))
+        absent = sorted(set(cfg["inputs"]) - by_metric.keys() - ({"Pin"} if measurement_power is not None else set()))
+        if absent:
+            reason = "missing_measurement_kind" if statistic is None and len(kinds[base]) > 1 else "missing_value"
+            issues.append(not_evaluable(rule, group, reason, "Нет: " + ", ".join(absent) + ".", missing_inputs=absent))
+            continue
+        values = {metric: sorted(_values(rs)) for metric, rs in by_metric.items()}
+        varying = sorted(metric for metric, vs in values.items() if len(vs) > 1)
+        if len(varying) > 1:
+            issues.append(not_evaluable(rule, group, "ambiguous_match",
+                                        "Несколько разных значений у " + ", ".join(varying) + ": комбинацию выбрать нельзя.",
+                                        conflicting_inputs=varying))
+            continue
+        if varying:
+            # Одно противоречивое значение (например, два champion PCE): каждое проверяется с
+            # однозначными остальными входами; само противоречие сообщает правило contradiction.
+            metric = varying[0]
+            fixed = [r for r in group if r["canonical_metric"] != metric]
+            combos = [fixed + [r for r in by_metric[metric] if _value(r) == value] for value in values[metric]]
         else:
-            issue = check_pce(group, measurement_power=measurement_power)
+            combos = [group]
+        for combo in combos:
+            issue = check_pce(combo, measurement_power=measurement_power)
             if issue:
+                if varying:
+                    issue["details"]["conflicting_input"] = varying[0]
                 issues.append(issue)
+
+
+def _comparable(left, right, keys):
+    differ = [k for k in keys if _known(left, k) is not None and _known(right, k) is not None
+              and _known(left, k) != _known(right, k)]
+    unknown = [k for k in keys if (_known(left, k) is None) != (_known(right, k) is None)]
+    return not differ, differ, unknown
+
+
+def _champion_mean(records, rules, issues):
     rule = "solar.champion_mean"
-    rows = [r for r in records if r["canonical_metric"] == "PCE" and context(r).get("statistic") in {"champion", "mean"}]
-    for group in _groups(rows, rules["checks"][rule]["group_by"], "solar", rule, issues):
-        champions = [r for r in group if context(r)["statistic"] == "champion"]
-        means = [r for r in group if context(r)["statistic"] == "mean"]
-        if not champions or not means or not _ready(group) or any(not 0 <= r["normalized"]["value"] <= 100 for r in group) or len(_values(champions)) > 1 or len(_values(means)) > 1:
-            issues.append(make_issue("solar", rule, group, "Нужны однозначные champion и mean одной партии с известными шкалами.", status="not_evaluable"))
-        else:
-            issue = check_champion_mean(champions[0], means[0], group)
+    cfg = rules["checks"][rule]
+    rows = [r for r in records if r["canonical_metric"] in cfg["inputs"] and _known(r, "result_origin") != "cited"
+            and _known(r, "statistic") in {"champion", "mean"}]
+    by_metric = defaultdict(list)
+    for row in rows:
+        by_metric[row["publication_id"], row["canonical_metric"]].append(row)
+    partitions = defaultdict(list)
+    for group in by_metric.values():
+        champions = [r for r in group if _known(r, "statistic") == "champion"]
+        means = [r for r in group if _known(r, "statistic") == "mean"]
+        if not champions or not means:
+            continue  # правило не применимо: нет пары champion/mean
+        for row in champions + means:
+            if all(_known(row, key) is None for key in cfg["anchor"]):
+                issues.append(not_evaluable(rule, [row], "ambiguous_match", "Нет прибора или партии для пары champion/mean."))
+        for champion in champions:
+            for mean in means:
+                # Пара связана общим прибором, иначе общей партией; batch_id не обязателен.
+                link = next(((key, _known(champion, key)) for key in cfg["anchor"]
+                             if _known(champion, key) is not None and _known(champion, key) == _known(mean, key)), None)
+                if link:
+                    partitions[json.dumps([champion["publication_id"], champion["canonical_metric"], *link],
+                                          default=str)].append((champion, mean))
+    for key, linked in partitions.items():
+        anchor = json.loads(key)[2:]
+        champions = list({id(c): c for c, _ in linked}.values())
+        means = list({id(m): m for _, m in linked}.values())
+        group = champions + means
+        pending = {r["record_id"]: r["normalization_status"] for r in group if r["normalization_status"] != "normalized"}
+        if pending or any(not 0 <= r["normalized"]["value"] <= 100 for r in group):
+            issues.append(not_evaluable(rule, group, "incompatible_units", normalization=pending))
+            continue
+        pairs, unknown, differ = [], set(), set()
+        for champion, mean in linked:
+            ok, different, unverified = _comparable(champion, mean, cfg["comparable_context"])
+            differ.update(different)
+            if ok:
+                pairs.append((champion, mean))
+                unknown.update(unverified)
+        if not pairs:
+            issues.append(not_evaluable(rule, group, "incomparable_conditions",
+                                        "Различаются: " + ", ".join(sorted(differ)) + ".",
+                                        conflicting_context=sorted(differ)))
+            continue
+        champion_values = {_value(c) for c, _ in pairs}
+        mean_values = {_value(m) for _, m in pairs}
+        distinct = sorted({(_value(c), _value(m)) for c, m in pairs})
+        details = {"anchor": anchor, "unverified_context": sorted(unknown)}
+        if len(champion_values) > 1 and len(mean_values) > 1:
+            verdicts = {c[0] < m[0] for c, m in distinct}
+            if verdicts == {True, False}:
+                issues.append(not_evaluable(rule, group, "ambiguous_match",
+                                            "Несколько champion и несколько mean: пару выбрать нельзя.",
+                                            candidates=[[c[0], m[0]] for c, m in distinct], **details))
+                continue
+        # Один из агрегатов однозначен: каждая пара определена (каждый champion против
+        # единственного mean и наоборот); при нескольких с обеих сторон — только единый вердикт.
+        for champion_value, mean_value in distinct:
+            related = ([r for r in champions if _value(r) == champion_value]
+                       + [r for r in means if _value(r) == mean_value])
+            issue = check_champion_mean(champion_value[0], mean_value[0], related, details=details)
             if issue:
                 issues.append(issue)
 
@@ -153,15 +287,66 @@ def _rag(records, rules, issues):
             issues.append(make_issue("rag", rule, group, "Требуется 0 ≤ chunk_overlap < chunk_size."))
 
 
+def _grounding(record):
+    sources = [*(record.get("sources") or []), *([record["source"]] if record.get("source") else [])]
+    statuses = {source.get("grounding_status") for source in sources}
+    if statuses & {"verified", "confirmed"}:
+        return "verified"
+    # visual_only: место на рисунке найдено, а число не подтверждено (checker_ok относится к подписи).
+    return "visual_only" if "visual_only" in statuses else "unconfirmed"
+
+
+def _classify(records, issues):
+    """Separate value errors, normalization errors, matching problems and incomplete sources.
+
+    Added after the issue ID is computed, so IDs stay stable; no record is removed."""
+    by_id = {r["record_id"]: r for r in records}
+    for issue in issues:
+        rule, reason = issue["rule_id"], issue["details"].get("reason")
+        if rule.startswith("normalization."):
+            category = "normalization"
+        elif issue["status"] == "not_evaluable":
+            category = "normalization" if reason == "incompatible_units" else "matching"
+        else:
+            category = "value"
+        confirmation = {rid: _grounding(by_id[rid]) for rid in issue["record_ids"] if rid in by_id}
+        incomplete = sorted(rid for rid, status in confirmation.items() if status != "verified")
+        issue["details"] = {**issue["details"], "category": category,
+                            "source_confirmation": "complete" if not incomplete else "incomplete",
+                            **({"unconfirmed_sources": {rid: confirmation[rid] for rid in incomplete}} if incomplete else {})}
+
+
 def _contradictions(records, domain, rules, issues):
     # Missing context is already reported by relevant checks, not a contradiction.
     keys = rules["comparison"]["contradiction_context"]
     complete = [r for r in records if _ready([r]) and all(not missing(context(r).get(k)) for k in keys)]
-    for group in _groups(complete, keys, domain, "contradiction", []):
+    groups = [list(group) for group in _groups(complete, keys, domain, "contradiction", [])]
+    # Повтор без части контекста (например, PCE из аннотации без measurement_id) присоединяется
+    # к контексту прибора, только если для той же метрики и того же типа значения он единственный.
+    anchors = [k for k in rules["comparison"].get("contradiction_anchor", []) if k in keys]
+    inferred = set()
+    if anchors:
+        for row in records:
+            ctx = context(row)
+            if (row in complete or not _ready([row]) or ctx.get("result_origin") == "cited"
+                    or any(missing(ctx.get(k)) for k in anchors)):
+                continue
+            fits = [group for group in groups
+                    if group[0]["publication_id"] == row["publication_id"]
+                    and all(context(group[0]).get(k) == ctx.get(k) for k in keys if not missing(ctx.get(k)))
+                    and any(r["canonical_metric"] == row["canonical_metric"]
+                            and str(effective_k(r)) == str(effective_k(row)) for r in group)]
+            if len(fits) == 1:
+                fits[0].append(row)
+                inferred.add(row["record_id"])
+    for group in groups:
         by_metric = defaultdict(list)
         for r in group:
             by_metric[(r["canonical_metric"], str(effective_k(r)))].append(r)
         for rows in by_metric.values():
             if len(_values(rows)) > 1:
+                partial = sorted(r["record_id"] for r in rows if r["record_id"] in inferred)
                 issues.append(make_issue(domain, "contradiction", rows,
-                                         "Для одной метрики и одного контекста приведены разные значения; все записи и источники сохранены. Допуск округления не задан."))
+                                         "Для одной метрики и одного контекста приведены разные значения; все записи и источники сохранены. Допуск округления не задан."
+                                         + (" Контекст части записей восстановлен по единственному измерению прибора." if partial else ""),
+                                         details={"context_inferred": partial} if partial else None))
