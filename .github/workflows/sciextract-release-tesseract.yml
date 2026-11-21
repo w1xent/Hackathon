@@ -28,7 +28,9 @@ jobs:
       - name: Verify detection and a citation on a scan with the bundled engine
         shell: pwsh
         run: |
-          $zip = (Resolve-Path release/SciExtract-Windows.zip).Path
+          $archives = @(Get-ChildItem -Path release -Recurse -File -Filter SciExtract-Windows.zip)
+          if ($archives.Count -ne 1) { throw 'Expected one published SciExtract ZIP.' }
+          $zip = $archives[0].FullName
           $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($hash -ne '849536294ac3e6b8b2030c9b84b7c8c7db03d0108ec083691acb7ec66344f788') {
             throw "Unexpected distribution SHA-256 $hash"
@@ -40,7 +42,6 @@ jobs:
           Remove-Item Env:TESSERACT_CMD -ErrorAction SilentlyContinue
           $script = @'
           from pathlib import Path
-          import os
           import subprocess
           import tempfile
           import pymupdf
