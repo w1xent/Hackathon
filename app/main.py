@@ -10,7 +10,7 @@ import streamlit as st
 from app.data_access import Corpus, publication_labels
 from app.demo import seed_demo
 from app.presentation import DOMAINS, MODE, stylesheet, title
-from app.records import clear_filters, results_view
+from app.records import FILTER_PREFIX, clear_filters, results_view
 from app.secondary import comparison_view, corpus_issues, export_panel, issues_view, upload_view
 from core.store import Store
 
@@ -34,7 +34,7 @@ def reset_workspace():
     for key in list(st.session_state):
         if key.startswith(("issue_", "match_", "export_")):
             del st.session_state[key]
-    for key in ("last_export", "result_jump"):
+    for key in ("last_export", "result_jump", "publication_focus"):
         st.session_state.pop(key, None)
     st.session_state.show_export = False
 
@@ -132,11 +132,25 @@ def connection_line(corpus):
         st.rerun()
 
 
+def open_uploaded_corpus(domain, corpus, publication_id=None, *, results=False):
+    st.session_state.corpora[domain] = corpus
+    st.session_state.screen = "records"
+    st.session_state.show_connect = False
+    reset_workspace()
+    st.session_state.record_scope = "Результаты" if results else "Публикации"
+    if publication_id:
+        if results:
+            st.session_state[FILTER_PREFIX + "publication"] = publication_id
+        else:
+            st.session_state.publication_focus = publication_id
+    st.rerun()
+
+
 def render_workspace(domain, screen, corpus, store):
     if screen == "upload":
         title("Загрузка PDF", 1)
-        st.caption("Выбери научную публикацию для предпросмотра.")
-        upload_view()
+        st.caption("Добавь научную публикацию для извлечения данных.")
+        upload_view(domain, open_uploaded_corpus)
         return
     heading, action = st.columns([2.5, 1], gap="small")
     with heading:

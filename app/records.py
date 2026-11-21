@@ -4,6 +4,7 @@ from hashlib import sha256
 import streamlit as st
 
 from app.data_access import Corpus, publication_labels
+from app.ingest import STAGE_LABELS
 from app.pdf_view import open_pdf, render_page
 from app.presentation import (
     ATTEMPT, EXTRACTION, ISSUE, METHOD, NORMALIZATION, SOURCE, empty, facts,
@@ -199,10 +200,12 @@ def publications_view(store: Store, domain: str, corpus: Corpus, publications, a
             key="publications_" + key_for(domain, corpus, ids),
         )
     with right, st.container(key="details"):
-        if not event.selection.rows or not 0 <= event.selection.rows[0] < len(ids):
+        if event.selection.rows and 0 <= event.selection.rows[0] < len(ids):
+            st.session_state.publication_focus = ids[event.selection.rows[0]]
+        pid = st.session_state.get("publication_focus")
+        if pid not in ids:
             empty("Выбери публикацию, чтобы увидеть решение об отборе")
             return
-        pid = ids[event.selection.rows[0]]
         row = by_id.get(pid, {})
         fields = row.get("fields", {})
         title(fields.get("title") or pid)
@@ -211,9 +214,12 @@ def publications_view(store: Store, domain: str, corpus: Corpus, publications, a
         attempt = attempts.get(pid, {})
         if attempt:
             st.html(status_chip(ATTEMPT, attempt["status"]))
-        for message in (fields.get("exclusion_reason"), fields.get("review_reason"), attempt.get("message")):
-            if message:
-                st.text(message)
+        if attempt.get("status") != "ok" and attempt.get("stage") in STAGE_LABELS:
+            facts([("Этап", STAGE_LABELS[attempt["stage"]])])
+        review_reason = attempt.get("message") if attempt.get("status") == "needs_review" else None
+        for message in filter(None, dict.fromkeys((fields.get("exclusion_reason"),
+                                                   fields.get("review_reason"), review_reason))):
+            st.text(message)
         related = store.list_issues(domain, pid, pdf_dir=corpus.pdf_dir)
         for issue in related:
             st.html(status_chip(ISSUE, issue["status"]))

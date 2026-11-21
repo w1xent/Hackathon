@@ -1,15 +1,16 @@
 """Upload preview, review queue, comparison and CSV export."""
 
-from hashlib import sha256
 from pathlib import Path
 import sqlite3
 
 import streamlit as st
 
 from app.data_access import Corpus, comparison_input, make_export, publication_labels
+from app.ingest import STAGE_LABELS, UPLOAD_ROOT, UploadQueue, upload_id
 from app.pdf_view import open_pdf, render_page
 from app.presentation import (
-    ISSUE, SEVERITY, empty, facts, metric_label, pdf_image, result_value, status_chip, status_text, title,
+    DOMAINS, ISSUE, SEVERITY, empty, facts, metric_label, pdf_image, result_value, status_chip,
+    status_text, title,
 )
 from app.records import key_for, option, request_result, result_card
 
@@ -168,7 +169,16 @@ def export_panel(store, domain, corpus, publications) -> None:
                                mime="application/zip", key="get_zip")
 
 
-def upload_view() -> None:
+@st.cache_resource
+def upload_queue():
+    return UploadQueue(UPLOAD_ROOT)
+
+
+def upload_view(domain, open_corpus) -> None:
+    queue = upload_queue()
+    corpus = queue.corpus(domain)
+    job = queue.latest(domain)
+    running = job is not None and not job.future.done()
     left, right = st.columns([2.12, 1], gap="small")
     with left, st.container(key="upload"):
         title("Файл публикации")
@@ -177,7 +187,23 @@ def upload_view() -> None:
                                   type=["pdf"], key=f"pdf_upload_{revision}")
         if upload is not None:
             st.html('<span class="se-upload-selected" hidden></span>')
-            upload_preview(upload)
+            data = upload.getvalue()
+            publication_id = upload_id(data)
+            if upload_preview(upload.name, data, publication_id):
+                badge = "Солнечные элементы" if domain == "solar" else DOMAINS[domain]
+                st.caption(f"Домен: {badge} · результаты сохраняются в корпусе загрузок")
+                st.caption("Извлечение отправляет данные публикации в KIE и может расходовать кредиты.")
+                consent = st.checkbox("Разрешаю отправить данные этой публикации в KIE",
+                                      key=f"upload_consent_{domain}_{revision}_{publication_id}",
+                                      disabled=running)
+                if st.button("Загрузить PDF", type="primary", icon=":material/upload:",
+                             disabled=not consent or running, key="run_pdf_upload"):
+                    try:
+                        queue.submit(domain, Path(upload.name).name, data)
+                    except ValueError as error:
+                        st.warning(str(error))
+                    else:
+                        st.rerun()
     with right, st.container(key="next_steps"):
         title("После обработки")
         st.html("""
@@ -188,23 +214,60 @@ def upload_view() -> None:
         <div class="se-step"><span class="se-step-icon" aria-hidden="true">▦</span>
           <div><b>Просмотр записей</b><span class="se-muted">Результаты и фрагменты источника</span></div></div>
         """)
+        if job is not None:
+            st.fragment(upload_status, run_every=2 if running else None)(
+                domain, corpus, job, running, open_corpus,
+            )
+        if not running and corpus.db.is_file() and st.button("Открыть корпус загрузок", key="opened_uploads"):
+            open_corpus(domain, corpus)
 
 
-def upload_preview(upload) -> None:
-    data = upload.getvalue()
-    key = "upload_page_" + sha256(data).hexdigest()[:18]
+def upload_preview(name: str, data: bytes, publication_id: str) -> bool:
+    key = "upload_page_" + publication_id
     try:
         with open_pdf(data) as document:
-            title(Path(upload.name).name, 3)
+            title(Path(name).name, 3)
             st.caption(f"PDF · {len(data) / (1024 * 1024):.2f} МБ · страниц: {document.page_count}")
             title("Предпросмотр", 3)
             page = st.number_input("Страница предпросмотра", 1, document.page_count, key=key)
             image, _ = render_page(document, page)
     except (ValueError, RuntimeError) as error:
         st.error(str(error))
+        valid = False
     else:
         pdf_image(image, "235px", page)
+        valid = True
     if st.button("Убрать файл", icon=":material/delete:", key="upload_remove"):
         st.session_state.upload_revision = st.session_state.get("upload_revision", 0) + 1
         st.rerun()
-    st.caption("Здесь доступен предпросмотр. Новый файл обрабатывается через CLI проекта.")
+    return valid
+
+
+def upload_status(domain, corpus, job, polling, open_corpus) -> None:
+    title("Последняя обработка", 3)
+    st.text(job.name)
+    if not job.future.done():
+        st.info("PDF обрабатывается. Можно перейти в другой раздел и вернуться сюда позже.")
+        return
+    if polling:
+        st.rerun()
+    outcome = job.future.result()
+    if outcome.status == "ok":
+        if outcome.in_scope is False:
+            st.info("Публикация исключена при отборе. Причина сохранена в карточке.")
+        else:
+            st.success("Обработка завершена. Данные сохранены в SQLite.")
+    elif outcome.status == "needs_review":
+        st.warning("Для публикации требуется ручное решение об отборе.")
+    elif outcome.status == "failed":
+        stage = STAGE_LABELS.get(outcome.stage, "Обработка")
+        st.error(f"Обработка не завершена. Этап: {stage}. Устрани причину и отправь файл повторно.")
+    elif outcome.status == "local_failed":
+        st.error("Не удалось записать PDF или открыть SQLite. Проверь доступ к папке данных проекта.")
+    else:
+        st.error("Конвейер не запустился. Проверь полную установку проекта и настройки KIE.")
+    if corpus.db.is_file() and outcome.status in {"ok", "needs_review", "failed"}:
+        results = outcome.status == "ok" and outcome.in_scope is True
+        label = "Открыть записи" if results else "Открыть публикацию"
+        if st.button(label, type="primary", key="open_processed_pdf"):
+            open_corpus(domain, corpus, job.publication_id, results=results)
