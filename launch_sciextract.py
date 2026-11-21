@@ -109,6 +109,7 @@ def serve(port: int) -> None:
         raise RuntimeError("Не удалось загрузить Streamlit. Проверь зависимости или распакуй весь дистрибутив.") from error
     streamlit_main(args=[
         "run", str(BUNDLE_ROOT / "app" / "main.py"),
+        "--global.developmentMode=false",
         f"--server.address={HOST}", f"--server.port={port}",
         "--server.headless=true", "--browser.gatherUsageStats=false",
         "--server.fileWatcherType=none", "--server.runOnSave=false",
