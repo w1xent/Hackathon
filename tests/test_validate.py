@@ -81,7 +81,11 @@ def test_contradiction_preserves_both():
     assert len(report['records']) == len(rows)
     issue = next(i for i in report['issues'] if i['rule_id'] == 'contradiction')
     assert issue['record_ids'] == ['PCE', 'PCE-second']
-    assert not violations(rows, 'solar', 'solar.pce_consistency')
+    # Противоречие не подавляет проверку: каждое значение PCE сверяется с однозначными
+    # Voc, Jsc, FF, Pin; согласованное 15 % замечания не получает.
+    pce = violations(rows, 'solar', 'solar.pce_consistency')
+    assert [i['record_ids'] for i in pce] == [['FF', 'Jsc', 'PCE-second', 'Pin', 'Voc']]
+    assert pce[0]['details']['conflicting_input'] == 'PCE'
 
 
 def test_repeat_equal_value_does_not_block_formula():
@@ -156,7 +160,8 @@ def test_conflicting_conditions_inside_one_measurement_are_skipped():
     find(rows, 'FF')['context']['light_intensity'] = 50
     report = validate_records(rows, 'solar')
     assert not violations(rows, 'solar', 'solar.pce_consistency')
-    assert any('context.light_intensity' in i['details'].get('conflicting_inputs', []) for i in report['issues'])
+    assert any(i['details'].get('reason') == 'conflicting_source_data'
+               and 'light_intensity' in i['details'].get('conflicting_context', []) for i in report['issues'])
 
 
 def test_flat_confirmed_source_adapter():

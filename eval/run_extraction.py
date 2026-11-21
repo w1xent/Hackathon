@@ -23,6 +23,7 @@ def run_document(extractor, classifier, parsed, llm, *, budget, options, pass_op
         "requests_used": result.requests_used,
         "passes": {spec.id: result.passes.get(spec.id, "not_started") for spec, _, _ in extractor.stages},
         "parts": result.parts, "diagnostics": [asdict(item) for item in result.diagnostics],
+        "refinements": [asdict(item) for item in result.refinements],
         "links_valid": result.links_valid,
         "records": {name: [row.model_dump(mode="json", exclude_unset=True) for row in rows]
                     for name, rows in result.records.items()},

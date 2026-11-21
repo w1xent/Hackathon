@@ -108,7 +108,9 @@ FF=0.78 без единицы и свидетельства шкалы оста�
 `scale: fraction|percent` вместе с `scale_evidence: {kind: text|header, text: ...}`.
 Один только scale без свидетельства недостаточен. Evidence сообщает извлекатель;
 модуль нормализации не подтверждает правдивость цитаты. Grounding выполняет роль 2.
-Числовые строки в формате float допустимы; диапазоны и ± не превращаются в догадку.
+Числовые строки в формате float допустимы; диапазоны не превращаются в догадку.
+Запись `21.5 ± 0.5 %` разделяется: значение 21.5, `normalized_spread` 0.5, единица %.
+Асимметричный разброс `+a/−b` остаётся ambiguous.
 
 ## Проверки и сопоставимость
 
@@ -126,10 +128,12 @@ scan_direction и statistic. Противоречивые условия вну�
 также блокируют расчёт. При нескольких различающихся значениях одного входа
 формула не выбирает произвольную запись. Точные повторы сохраняются и допускаются.
 
-Champion и mean сравниваются по batch_id, scan_direction, spectrum,
-light_intensity, certified и measurement_type. Отсутствие одного из условий или
-одного из агрегатов → not_evaluable. Разные устройства разрешены, иначе сравнить
-лучшее устройство со средним партии было бы невозможно.
+Champion и mean связываются общим device_id, иначе общим batch_id (так можно сравнить
+лучший прибор со средним партии). Отсутствие batch_id правило не отключает. Известные
+и различающиеся batch_id, scan_direction, spectrum, light_intensity, certified,
+measurement_type, temperature → not_evaluable `incomparable_conditions`. Неизвестное
+с одной стороны условие не блокирует проверку и перечисляется в `unverified_context`.
+См. раздел «Исправления по замечаниям 2026-11-21».
 
 `compare_records` требует контекст из YAML: класс материала, тип прибора,
 AM1.5G при 100 mW/cm², площадь с единицей/определением, агрегация, направление,
@@ -313,3 +317,63 @@ FF, batch_id и других условий; отсутствие violation не
 
 Реальные данные и PDF остаются вне Git. В репозитории находятся воспроизводимые
 тесты контрактов, а JSON результата/оценки сохраняются отдельно в outputs задачи.
+
+## Исправления по замечаниям 2026-11-21 (роли 3 и 4)
+
+### Контракт результата роли 3 → роли 4
+
+Роль 3 передаёт в `context` (через `core/adapter.py` и `core/contracts.adapt_record`)
+то, что известно из статьи, и ничего не придумывает:
+
+| Поле | Откуда | Если нет в статье |
+|---|---|---|
+| publication_id | имя PDF | — |
+| device_id, measurement_id, material_id | Result и связанные записи | null |
+| metric (metric_name) | каноническое имя по словарю организаторов | исходное имя без изменений |
+| statistic = measurement_kind | aggregation: champion, mean, median | null (тип не указан) |
+| batch_id | только если явно указан | null, не выдумывается |
+| scan_direction, spectrum, light_intensity, intensity_unit, certified, measurement_type, temperature, scan_rate | связанное Measurement | null |
+| result_origin | primary / cited | — |
+| sources | источник с grounding_status | пусто, ссылка не выдумывается |
+
+### solar.pce_consistency
+
+Входы связываются только при известных device_id и measurement_id. Направление и тип
+значения разделяют группы, но их отсутствие (одинаковое у всех входов) не блокирует
+расчёт. PCE(%) = Voc(V)·Jsc(mA/cm²)·FF(%)/Pin(mW/cm²); при 100 mW/cm² это
+Voc·Jsc·FF/100. Pin берётся из метрики Pin или из light_intensity с единицей
+связанного измерения; без них расчёт не выполняется (стандартная мощность не
+подставляется). Champion и mean в одну формулу не попадают.
+
+Если противоречиво только одно значение (например, два champion PCE), формула
+проверяется для каждой комбинации с однозначными остальными входами, а противоречие
+сообщает правило contradiction. Если различаются два входа и более — not_evaluable
+`ambiguous_match`.
+
+Каждый not_evaluable содержит `details.reason`:
+
+| reason | Значение |
+|---|---|
+| missing_context | нет прибора или измерения |
+| missing_value | отсутствует значение входа |
+| missing_measurement_kind | тип значения не указан, а у прибора есть значения с типом |
+| ambiguous_match | нет однозначного сопоставления |
+| incompatible_units | единица или шкала не приведены, либо значение вне 0–100 % |
+| conflicting_source_data | внутри одного измерения различаются условия |
+| incomparable_conditions | известные условия champion и mean различаются |
+| nonpositive_input | нулевые или отрицательные входы формулы |
+
+### contradiction
+
+Запись без measurement_id/scan_direction (например, PCE из аннотации) сравнивается с
+контекстом прибора, только если для той же метрики и того же типа значения у прибора
+ровно один полный контекст (`contradiction_anchor` в rules.yaml). Восстановленные записи
+перечислены в `details.context_inferred`.
+
+### Классификация замечаний и visual_only
+
+К каждому замечанию добавляются `details.category` (value, normalization, matching) и
+`details.source_confirmation` (complete/incomplete с `unconfirmed_sources`).
+`visual_only` означает, что найдено место на рисунке, а число не подтверждено:
+`checker_ok=true` у visual_only относится к подписи и в `sources` замечания не попадает.
+Записи с предупреждениями не удаляются.

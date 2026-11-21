@@ -241,7 +241,10 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
         return Decision(decision.in_scope, decision.reason if decision.in_scope is not True else None,
                         fields, tuple(decision.source_block_ids))
 
+    refinements = {}
+
     def extract(document, _decision):
+        refinements.pop(document.article.publication_id, None)
         result = extractor.extract(
             document.parsed, classifier.classify(document.parsed), client,
             verify_pdf=True, stop_on_llm_error=True, max_part_requests=max_part_requests,
@@ -252,8 +255,27 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
                        for d in result.diagnostics)):
             detail = "; ".join(f"{d.stage}/{d.code}: {d.detail}" for d in result.diagnostics[:5])
             raise ValueError(f"Incomplete extraction for {document.article.publication_id}: {detail or result.passes}")
+        refinements[document.article.publication_id] = result.refinements
         return _records(document, schema, result)
 
+    def verify(document, records):
+        # Post-processing reasons stay viewable after the run (SQLite, card); not_evaluable
+        # notes are not exported to issues.csv, which carries violations only.
+        found = refinements.pop(document.article.publication_id, [])
+        return Review(records, tuple(_refinement_issues(found, records)))
+
     # The extractor delegates verification to the PDF grounder before flattening candidates.
-    return Stages(f"cli-v1/{versions.hexdigest()[:16]}", parse, screen, extract,
-                  lambda _document, records: Review(records), _normalize, _validate)
+    return Stages(f"cli-v1/{versions.hexdigest()[:16]}", parse, screen, extract, verify, _normalize, _validate)
+
+
+def _refinement_issues(found, records):
+    results = {record.record_id for record in records if record.table == "results"}
+    tables = {record.record_id: record.table for record in records}
+    for item in found:
+        payload = [item.stage, item.code, item.detail, item.record_id]
+        issue_id = "postprocess-" + sha256(json.dumps(payload, ensure_ascii=False).encode()).hexdigest()[:16]
+        yield Issue(issue_id, f"postprocess.{item.code}", item.detail or item.code, "info",
+                    (item.record_id,) if item.record_id in results else (), (), "not_evaluable",
+                    {"stage": item.stage, "code": item.code, "record_id": item.record_id,
+                     "table": tables.get(item.record_id)},
+                    "core/refine.py: детерминированная постобработка роли 3")
