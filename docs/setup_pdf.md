@@ -73,6 +73,8 @@ data/packs/solar/{dev,dev_gold,test,tools,submission_template}
 
 ### Боевой прогон через KIE (рекомендуемый режим)
 
+Лучший режим включён по умолчанию: `cli.py`, запущенный как программа (вручную, скриптом или из интерфейса), задаёт недостающие переменные из `core/defaults.py` (таблица ниже). Любую можно переопределить в окружении; `VINITI_DEFAULTS=off` — все флаги выключены, как раньше.
+
 ```bash
 VINITI_PYTHON=D:/Projects/viniti-venv/Scripts/python.exe scripts/run_round.sh final2 solar:D021 rag:D002
 ```

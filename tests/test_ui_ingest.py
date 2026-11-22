@@ -60,6 +60,10 @@ def fixture_stages(domain, directory):
 
 class UploadQueueTest(unittest.TestCase):
     def setUp(self):
+        # механика очереди проверяется в строгом режиме; лучший режим cli.py (core/defaults.py) здесь выключен
+        env = patch.dict(os.environ, {"VINITI_DEFAULTS": "off"})
+        env.start()
+        self.addCleanup(env.stop)
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.queue = UploadQueue(Path(folder.name), options=("--adapter", "tests.test_ui_ingest:fixture_stages"))

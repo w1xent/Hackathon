@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import sqlite3
 import sys
 from dataclasses import asdict
@@ -148,4 +149,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    if os.environ.get("VINITI_DEFAULTS", "best") != "off":
+        from core.defaults import apply as _apply_best_defaults
+        _apply_best_defaults()  # лучший проверенный режим; VINITI_DEFAULTS=off — как раньше, все флаги выключены
     raise SystemExit(main())

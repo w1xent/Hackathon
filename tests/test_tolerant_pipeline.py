@@ -5,6 +5,7 @@
 в ответе модели отбрасываются, висячие связи снимаются; `chart_values` рисунка доходит до запроса results.
 """
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -818,3 +819,26 @@ def test_chart_read_failure_is_marked(tmp_path, monkeypatch):
     stats = charts.enrich(parsed, "x.pdf", domain="rag", mode="on", reader=reader, model="m", cache_dir=tmp_path,
                           log=lambda _m: None)
     assert stats["failed"] == 1 and parsed["blocks"][0]["chart_read_failed"] == "TimeoutError"
+
+
+def test_best_defaults_fill_only_missing_variables():
+    from core import defaults
+    env = {"VINITI_PART_WORKERS": "1"}
+    applied = defaults.apply(env)
+    assert env["VINITI_PART_WORKERS"] == "1" and "VINITI_PART_WORKERS" not in applied
+    assert env["VINITI_RECALL"] == "1" and env["VINITI_PRESUME_SCOPE"] == "1" and env["VINITI_CHARTS"] == "on"
+    assert env["KIE_NO_THINK_STAGES"].startswith("publication_materials")
+
+
+def test_cli_applies_best_defaults_only_as_program():
+    import subprocess
+    import sys as _sys
+    code = ("import os, runpy, sys; sys.argv=['cli.py','--help']\n"
+            "try:\n runpy.run_path('cli.py', run_name='__main__')\nexcept SystemExit: pass\n"
+            "print('RECALL=' + os.environ.get('VINITI_RECALL', '-'))")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("VINITI_", "KIE_NO_THINK"))}
+    out = subprocess.run([_sys.executable, "-c", code], capture_output=True, text=True, env=env, cwd=Path(__file__).parents[1])
+    assert "RECALL=1" in out.stdout
+    off = subprocess.run([_sys.executable, "-c", code], capture_output=True, text=True,
+                         env={**env, "VINITI_DEFAULTS": "off"}, cwd=Path(__file__).parents[1])
+    assert "RECALL=-" in off.stdout
