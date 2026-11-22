@@ -139,7 +139,7 @@ class ExtractionResult:
         for item in self.diagnostics:
             if item.code in source_codes or (item.stage == "ground" and item.code in {"needs_review", "visual_only"}):
                 source_review.append(asdict(item))
-            elif item.code not in {"cache_write", "table_copy", "dangling_link_dropped"}:
+            elif item.code not in {"cache_write", "table_copy", "dangling_link_dropped", "recall_failed"}:
                 failures.append(asdict(item))
         incomplete = self.status != "skipped" and (
             not self.links_valid or bool(failures or unprocessed)
@@ -578,6 +578,9 @@ class Extractor:
                 result.unprocessed_blocks[spec.id] = sorted(allowed_ids | set(omitted_ids))
                 break
 
+        from core import recall as _recall_mod
+        if _recall_mod.enabled() and "results" in result.passes and result.passes["results"] != "skipped":
+            self._recall(publication_id, document, result, llm, max_requests)
         if self.domain == "solar":
             self._include_reported_table_records(document, result)
         elif self.domain == "rag" and result.records.get("Result"):
@@ -602,6 +605,96 @@ class Extractor:
         if result.diagnostics or result.processing(spec.id for spec, _, _ in self.stages)["incomplete"]:
             result.status = "partial"
         return result
+
+    _RECALL_INSTRUCTIONS = (
+        "\nRECALL PASS. Earlier passes already extracted results from these blocks. The focus list names numbers "
+        "in these blocks that no extracted result contains. For each focus number decide whether it is a reported "
+        "result (measurement, evaluation score, count or statistic reported as an observation) and return a Result "
+        "for it, citing its block or cell ID; skip identifiers, years, citations, settings and constants. Use new "
+        "result_ids starting with recall_. Return an empty Result array if none qualify."
+    )
+
+    def _recall(self, publication_id, document, result, llm, max_requests):
+        """Добор после этапа results (VINITI_RECALL=1): результаты из непокрытых ячеек таблиц со столбцом-метрикой
+        (без модели) и короткий второй запрос по числам, которые были у модели, но не попали в результаты."""
+        from core import recall
+        found = [(spec, response, prompt) for spec, response, prompt in self.stages if "Result" in spec.entities]
+        if not found:
+            return
+        spec, response, prompt = found[0]
+        rows = result.records.setdefault("Result", [])
+        known = {row.result_id for row in rows}
+        for data in recall.table_fill_records(document, result, self.domain):
+            if data["result_id"] in known:
+                continue
+            try:
+                rows.append(self.models.validate_record("Result", data))
+                known.add(data["result_id"])
+                result.refinements.append(Diagnostic("results", "table_fill", "Result from an uncovered metric cell.",
+                                                     data["result_id"]))
+            except ValidationError:
+                continue
+        candidates = recall.uncovered_candidates(document, result)
+        options = llm.generation_options()
+        if spec.max_output_tokens is not None:
+            options = options.model_copy(update={"max_tokens": spec.max_output_tokens})
+        schema = response.model_json_schema()
+        step = recall.MAX_RECALL_CANDIDATES
+        for start in range(0, min(len(candidates), step * recall.MAX_RECALL_REQUESTS), step):
+            if max_requests is not None and result.requests_used >= max_requests:
+                break
+            chunk = candidates[start:start + step]
+            blocks, allowed = [], set()
+            for block_id in dict.fromkeys(c["block_id"] for c in chunk):
+                block = document.blocks.get(block_id)
+                if block is None:
+                    continue
+                payload = {key: block[key] for key in ("block_id", "page", "kind", "label") if key in block}
+                payload["section"] = document.sections.get(block_id)
+                allowed.add(block_id)
+                if block.get("cells"):
+                    wanted = {c["source_id"] for c in chunk if c["block_id"] == block_id}
+                    rows_needed = {cell["row"] for cell in block["cells"] if cell["cell_id"] in wanted}
+                    payload["cells"] = [
+                        {k: cell[k] for k in ("cell_id", "row", "col", "header", "text_pdf") if k in cell}
+                        for cell in block["cells"]
+                        if cell["cell_id"] in wanted or cell.get("header") or (cell["col"] == 0 and cell["row"] in rows_needed)
+                    ]
+                    allowed |= {cell["cell_id"] for cell in payload["cells"]}
+                else:
+                    payload["text_pdf"] = block.get("text_pdf") or block.get("text")
+                blocks.append(payload)
+            prior = self._request_prior(spec, self._prior(result), result.records)
+            instructions, request = self._stage_request(spec, prompt, publication_id, prior)
+            instructions += self._RECALL_INSTRUCTIONS
+            request = {**request, "blocks": blocks,
+                       "focus": [{"source_id": c["source_id"], "value": c["value"]} for c in chunk]}
+            key = _digest({"version": 1, "recall": True, "namespace": self.cache_namespace, "domain": self.domain,
+                           "model": llm.model, "options": options.model_dump(mode="json"), "prompt": instructions,
+                           "schema": schema, "request": request})
+            path = self.cache_dir / f"{key}.json" if self.cache_dir is not None else None
+            answer = _read_cache(path, response)
+            if answer is None:
+                try:
+                    result.requests_used += 1
+                    answer = llm.generate(system_prompt=instructions, user_prompt=_json(request),
+                                          response_model=response, options=options)
+                except LLMError as exc:
+                    result.diagnostics.append(Diagnostic("results", "recall_failed", exc.code))
+                    continue
+                if path is not None:
+                    try:
+                        _write_cache(path, answer)
+                    except OSError:
+                        pass
+            existing = list(result.records.get("Result", []))
+            self._accept(spec, answer, document, allowed, result)
+            ids = {row.result_id for row in existing}
+            added = [row if row.result_id not in ids else row.model_copy(update={"result_id": "recall_" + row.result_id})
+                     for row in result.records.get("Result", [])]
+            result.records["Result"] = existing + added
+            result.refinements.extend(Diagnostic("results", "recall", "Result added by the recall pass.", row.result_id)
+                                      for row in added)
 
     @staticmethod
     def _stage_request(spec, prompt, publication_id, prior, identity_reference=None):

@@ -12,6 +12,11 @@ _RAG_SETTINGS = re.compile(r"(?:retrieval|retriever|retrieved|retrievalconfig)?t
 _MATERIAL_PROPERTIES = re.compile(r"λ(?:abs)?(?:max|onset)|lambdamax|absorptionmaxim(?:um|a)|"
                                    r"(?:e)?(?:homo|lumo)(?:level|energy|cv|ups|opt)?|"
                                    r"(?:optical)?(?:eg|bandgap)(?:opt|optical)?")
+# Параметры прибора, которые эталон Solar записывает как результаты (по написанию метрики без пробелов и знаков).
+_SOLAR_DEVICE_METRIC = re.compile(r"pce|efficien|voc|opencircuit|jsc|shortcircuit|currentdensity|fillfactor|^ff|"
+                                  r"^rs$|^rsh$|seriesresist|shuntresist|resistance|retained|stabil|steadystate|"
+                                  r"eqe|vmpp|jmpp|mpp|maximumpower|deficit|avt|transmitt|cri|colorrender|lue|"
+                                  r"lightutiliz|hysteresis|^hi$|bifacial|t80|t90|t95|power")
 _QUALITATIVE_WITH_VALUE = re.compile(
     r"\b(?:highest|best|maximum)\s+recall(?:\s*@\s*\d+\b)?(?:\s+(?:of|was|is|reached))?\s*[:=]?\s*"
     r"([-−+]?\d+(?:[.,]\d+)?)(?![\w.])", re.I,
@@ -37,6 +42,8 @@ def _non_result(row, domain, document):
     name = _token(row.metric_name)
     if domain == "solar" and _MATERIAL_PROPERTIES.fullmatch(name):
         return "material_property"
+    if domain == "solar" and name and not _SOLAR_DEVICE_METRIC.search(name):
+        return "not_device_metric"  # характеристика материала или плёнки, а не параметр прибора
     if domain == "rag" and _RAG_SETTINGS.fullmatch(name):
         return "configuration_or_split_setting"
     if domain == "rag" and name in {"highestrecall", "bestrecall", "maximumrecall"}:

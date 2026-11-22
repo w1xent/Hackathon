@@ -432,3 +432,70 @@ def test_large_chart_split_into_parts_without_losing_values():
     sent = [v["x"] for b in chunks for v in b["chart_values"]]
     assert sorted(sent, key=int) == [str(i) for i in range(40)]
     assert {b["chart_part"] for b in chunks} == {"1/3", "2/3", "3/3"}
+
+
+# ---------------------------------------------------------------- добор пропущенного (VINITI_RECALL=1) и фильтр Solar
+
+def _recall_document():
+    parsed = document()
+    parsed["blocks"] += [
+        {"block_id": "p5_h1", "kind": "section_header", "page": 5, "text": "Results"},
+        {"block_id": "p5_t1", "kind": "table", "page": 5, "label": "Table 2", "text": "", "text_pdf": "",
+         "cells": [{"cell_id": "p5_t1_r0c0", "row": 0, "col": 0, "header": True, "text_pdf": "Sample"},
+                   {"cell_id": "p5_t1_r0c1", "row": 0, "col": 1, "header": True, "text_pdf": "PCE (%)"},
+                   {"cell_id": "p5_t1_r0c2", "row": 0, "col": 2, "header": True, "text_pdf": "Voc (V)"},
+                   {"cell_id": "p5_t1_r1c0", "row": 1, "col": 0, "text_pdf": "A1"},
+                   {"cell_id": "p5_t1_r1c1", "row": 1, "col": 1, "text_pdf": "20.1"},
+                   {"cell_id": "p5_t1_r1c2", "row": 1, "col": 2, "text_pdf": "1.05"}]},
+        {"block_id": "p5_x1", "kind": "text", "page": 5, "text_pdf": "The hysteresis index of device A1 was 0.07."},
+    ]
+    return parsed
+
+
+def _recall_client(calls):
+    recall_answer = {"Result": [{"result_id": "recall_hi", "metric_name": "HI", "raw_value": "0.07",
+                                 "result_origin": "primary", "provenance": {"source_block_ids": ["p5_x1"]}}]}
+
+    def transport(_model, messages, schema, _options):
+        stage = schema["title"].removeprefix("Pass_")
+        recall = "RECALL PASS" in messages[0]["content"]
+        calls.append((stage, recall, json.loads(messages[1]["content"])))
+        if recall:
+            return json.dumps(recall_answer)
+        return json.dumps(answers()[stage])
+
+    return LLMClient("test-mock", transport)
+
+
+def test_recall_adds_table_cells_and_missed_numbers(monkeypatch):
+    monkeypatch.setenv("VINITI_RECALL", "1")
+    calls = []
+    result = Extractor("solar").extract(_recall_document(), decision(), _recall_client(calls))
+    ids = {r.result_id: r for r in result.records["Result"]}
+    assert ids["table_p5_t1_r1c1"].metric_name == "PCE" and ids["table_p5_t1_r1c1"].raw_value == "20.1"
+    assert ids["table_p5_t1_r1c2"].metric_name == "Voc"
+    recall_calls = [payload for stage, recall, payload in calls if recall]
+    assert recall_calls and any(f["value"] == "0.07" for f in recall_calls[0]["focus"])
+    assert "recall_hi" in ids and ids["recall_hi"].raw_value == "0.07"
+
+
+def test_recall_is_off_by_default(monkeypatch):
+    monkeypatch.delenv("VINITI_RECALL", raising=False)
+    calls = []
+    result = Extractor("solar").extract(_recall_document(), decision(), _recall_client(calls))
+    assert not any(recall for _, recall, _ in calls)
+    assert not any(r.result_id.startswith(("table_", "recall_")) for r in result.records["Result"])
+
+
+def test_solar_material_metrics_are_not_results():
+    from core.result_records import refine_results
+    from core.extract import _Document
+    fixture = answers()
+    extractor = Extractor("solar")
+    rows = [extractor.models.validate_record("Result", {
+        "publication_id": "DUMMY", "result_id": rid, "metric_name": name, "raw_value": value,
+        "result_origin": "primary", "provenance": {"source_block_ids": ["p3_x1"]}})
+        for rid, name, value in (("R1", "PCE", "21.1"), ("R2", "Urbach energy", "18.5"),
+                                 ("R3", "electron diffusion length", "1.2"), ("R4", "fill factor", "79"))]
+    kept, removed = refine_results(rows, "solar", _Document(document()))
+    assert {r.result_id for r in kept} == {"R1", "R4"} and removed == {"R2": "not_device_metric", "R3": "not_device_metric"}
