@@ -80,6 +80,10 @@ class _Criterion(_StrictModel):
     patterns: Patterns
     adjacent_methods: Annotated[list[Identifier], Field(min_length=2, max_length=2)] | None = None
     conflicts_with: list[Identifier] = Field(default_factory=list)
+    # Обязательный признак «по умолчанию»: если не найден только он (и такие же), а остальные обязательные найдены
+    # и отрицательных признаков нет, статья принимается с пометкой в причине. На dev Solar без этого 10 из 19
+    # статей в теме уходили на ручную проверку из-за формулировок «изготовлен прибор» / «однопереходный».
+    presumed: bool = False
 
 
 class _FilterConfig(_StrictModel):
@@ -102,6 +106,10 @@ class _FilterConfig(_StrictModel):
         for criterion in self.criteria:
             if criterion.effect == "negative" and criterion.required:
                 raise ValueError("negative criteria cannot be required")
+            if criterion.presumed and not (criterion.required and criterion.effect == "positive"):
+                raise ValueError("only required positive criteria can be presumed")
+        if all(c.presumed for c in self.criteria if c.required):
+            raise ValueError("at least one required criterion must not be presumed")
             if set(criterion.conflicts_with) - positives or (
                 criterion.effect == "positive" and criterion.conflicts_with
             ):
@@ -208,6 +216,23 @@ class PublicationFilter:
             source_block_ids=list(dict.fromkeys(block_id for ids in hits.values() for block_id in ids)),
             decision_status=status,
         )
+
+    def presumption(self, decision: FilterResult) -> str | None:
+        """Причина принять статью «по умолчанию», если `needs_review` вызван только отсутствием признаков с
+        `presumed: true`, остальные обязательные признаки найдены и отрицательных нет; иначе None.
+
+        Сам `classify` не меняется (неопределённость остаётся видимой); решение оформляется через
+        `resolve_review` (core/adapter.py, флаг VINITI_PRESUME_SCOPE=1)."""
+        if decision.decision_status != "needs_review" or not decision.source_block_ids:
+            return None
+        hits = set(decision.matched_criteria)
+        if any(c.effect == "negative" and c.id in hits for c, _ in self._criteria):
+            return None
+        missing = [c for c, _ in self._criteria if c.required and c.id not in hits]
+        if not missing or not all(c.presumed for c in missing):
+            return None
+        return ("Принято по умолчанию: тема подтверждена, противоречащих признаков нет; явно не найдены: "
+                + ", ".join(c.id for c in missing) + ".")
 
     def _candidates(self, blocks):
         # Ambiguous or missing IDs cannot serve as auditable evidence.

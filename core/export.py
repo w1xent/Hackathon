@@ -56,12 +56,20 @@ def _row(table, key, value):
     return {key: value["record_id"], **value["fields"], **_source_cells(value["source"])}
 
 
+def attempt_exportable(attempt):
+    return bool(attempt and attempt["status"] == "ok" and not attempt.get("incomplete"))
+
+
+def confirmed_source(row):
+    return next((source for source in row["sources"]
+                 if source.get("status") == "verified" and source.get("checker_ok") is not False), None)
+
+
 def _select_results(rows, publication_id, review):
     included = {}
     for row in rows:
         record_id = row["record_id"]
-        confirmed = next((source for source in row["sources"]
-                          if source.get("status") == "verified" and source.get("checker_ok") is not False), None)
+        confirmed = confirmed_source(row)
         if confirmed:
             included[record_id] = {**row, "source": confirmed}
             continue
@@ -110,7 +118,7 @@ def export_csv(store: Store, domain: str, pdf_dir: Path, pdfs: list[Path], outpu
             ready = {
                 pid: publications[pid] for pid, path in expected.items()
                 if pid in publications and publications[pid]["pdf_path"] == str(path.resolve())
-                and pid in attempts and attempts[pid]["status"] == "ok"
+                and attempt_exportable(attempts.get(pid))
             }
             if pending := expected.keys() - ready.keys():
                 raise ValueError(f"Missing or failed current results: {', '.join(sorted(pending))}")

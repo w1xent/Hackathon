@@ -39,12 +39,70 @@ Docling связывает подпись с таблицей или рисун�
 | Поле | У кого | Что значит |
 |---|---|---|
 | `caption_ids` | таблица, рисунок | подписи; первая — сама подпись, далее строка-заголовок таблицы («LABELS FOR TOPIC CLUSTERS») |
-| `caption_link` | таблица, рисунок | `docling` — связь дал Docling; `layout` — подпись без связи привязана по геометрии: тот же тип метки, перекрытие по горизонтали, зазор ≤ 30 pt |
+| `caption_link` | таблица, рисунок | `docling` — связь дал Docling; `layout` — подпись без связи привязана по геометрии: тот же тип метки, перекрытие по горизонтали, зазор ≤ 30 pt; `tesseract` — на странице-скане подпись не распознал RapidOCR и она восстановлена по словам Tesseract (см. ниже) |
+| `caption_review` | таблица на скане | подпись не восстановлена: `tesseract_unavailable`, `caption_not_found` или `caption_ambiguous: …` (кандидаты ближе 8 pt друг к другу по зазору) — нужна проверка |
+| `origin: "tesseract"` | подпись | блок подписи создан по Tesseract: `text` и `text_pdf` дословно как у Tesseract (им чекер `--ocr` проверяет цитаты на сканах; возможны ошибки OCR вроде «Fable 2.»), `label` нормализована («Table 2»), `block_id` — следующий свободный номер подписи на странице. Пример: `docs/examples/d021_tables.json` |
 | `title_ids` | таблица | какие из `caption_ids` — строка-заголовок между подписью и таблицей (у неё `caption_of`, `kind` прежний) |
 | `label` | подпись, таблица, рисунок | метка ищется сначала по `text_pdf`, потом по `text`: в `text` Docling к подписи могут прилипать подписи осей («Questions Correct … Fig. 7.») |
 | `mention_ids` | таблица, рисунок | до трёх абзацев со ссылкой на метку («Figure 6», «Table I»; «Table II» и «Table 11» не считаются), сначала с той же страницы. Здесь лежат числа, напечатанные в тексте, а не на рисунке (D016: счётчики 29/99/65 к Fig. 6 — в `p6_x2`) |
-| `chart_numbers` | рисунок | числа слоя PDF внутри рамки рисунка (без подписи) с `bbox` |
+| `chart_numbers` | рисунок | числа слоя PDF внутри рамки рисунка (без подписи) с `bbox`; `axis: true` — подпись шкалы (≥3 числа ровным столбиком или строкой с равным шагом), не значение |
+| `flags: ["regridded_from_pdf"]`, `docling_n_cols` | таблица | Docling склеил столбцы и заполнил ячейки текстом, которого нет в видимом слое PDF (скрытый текстовый слой, Solar D021 «Table 4»): сетка перестроена по словам слоя PDF — столбцы по просветам, строки Docling. `cell_id` той же схемы, `text` = `text_pdf` |
+| `flags: ["cell_text_mismatch"]` | таблица | то же, но надёжную сетку восстановить не удалось (Solar D012 `p12_t2`, P056): `text` Docling у ячеек не совпадает со слоем PDF — читать `text_pdf`, значения из такой таблицы проверять вручную |
 | `flags: ["chart_unstructured"]` | рисунок | на рисунке есть числа, но их связь со столбцом, группой и легендой не восстановлена. **Значения с такого рисунка требуют ручной проверки**: статус привязки — `visual_only`, не `verified` |
+
+#### Значения, прочитанные с изображения рисунка (`core.charts`, по включению)
+
+`core.charts.enrich(parsed, pdf, domain=...)` добавляет рисункам с меткой (кроме значков и схем без чисел)
+поле `chart_values` — значения, прочитанные моделью со зрением (KIE, `input_image`) с выреза рисунка вместе
+с подписью:
+
+```json
+"chart_values": [{"panel": null, "series": "SLIC RAG", "x": "Topic Questions", "metric": "% Correct",
+                  "value": "92.00", "unit": "%", "printed": true}]
+```
+
+- `printed: true` — число напечатано на рисунке и переписано как есть; `false` — оценено по осям
+  (в эталоне такие пишутся с `~`).
+- Режим — `VINITI_CHARTS` или аргумент `mode`: `off` (по умолчанию, поле не появляется), `cache` (только
+  прочитанное ранее, без запросов), `on` (недостающее читается через KIE, платно ≈0,05–1,6 кредита на рисунок).
+  Кэш — `data/cache/charts/<домен>/<хеш выреза, промпта и модели>.json`; сбой чтения не кэшируется.
+- Для RAG читаются все значения; для Solar — только параметры прибора (PCE, Voc, Jsc, FF, стабилизированный
+  и сохранённый КПД) из легенд и подписей, без точек кривых.
+- Значения с графиков **никогда не `verified`**: привязка к источнику даёт им `visual_only`, цитата в CSV —
+  подпись рисунка.
+- Заполнить кэш для набора: `python -m core.charts data/packs/rag/dev --domain rag --set dev --mode on`.
+- Пилот на 13 рисунках dev: 161 из 179 эталонных значений (RAG 93%, Solar 73%).
+
+Адаптер читает значения графиков, Extractor передаёт `chart_values` в запрос этапа `Result` и добавляет
+инструкции в промпт.
+
+### Формат источника в ядре и интерфейсе
+
+Ядро, извлечение и интерфейс принимают один формат источника — `core.batch.source_payload(_ground, record)`,
+схема `docs/schemas/source_payload.schema.json`. Это `core.contracts.Source` (page, fragment, block_id,
+bboxes, section, table, figure, method, status, detail) плюс поля роли 2:
+
+| Поле | Зачем |
+|---|---|
+| `status` | `verified` \| `visual_only` \| `needs_review`; `visual_only` — значение прочитано с рисунка |
+| `checker_ok` | засчитает ли цитату официальный чекер (`null` — не определено; на скане `verified` только при `true`) |
+| `rapidocr_found`, `tesseract_found` | только для сканов: нашёл ли цитату наш OCR и Tesseract, которым проверяет чекер |
+| `engine` | чем найдена цитата: слой PDF, RapidOCR, Tesseract |
+| `bbox_source`, `bbox_precision` | откуда координаты и их точность: `word` \| `line` \| `cell` \| `approximate` |
+| `bbox_exact` | `false` — координат нет или они приблизительные; не показывать как точную подсветку |
+| `value_bboxes` | подсветка самого числа (отдельно от цитаты) |
+| `region` | рамка таблицы, ячейки или рисунка (для `visual_only` — рамка графика) |
+| `reasons` | причины `needs_review` и `visual_only` |
+| `fragment_source` | `record` — цитата из записи; `suggested` — подобрана `core.quote` |
+
+Модель возвращает значение и `source_block_ids`; цитата подбирается по этим меткам. Если число найдено за
+пределами переданных блоков, запись получает `needs_review` с причиной `value_outside_source_blocks`.
+`core.adapter` преобразует payload в `core.contracts.Source` и проверяет координаты в пределах физической
+страницы. SQLite хранит поля источника в `sources.payload`. Выгрузка берёт цитату из источника со статусом
+`verified`. Для `visual_only` в штатном RAG-экспорте результат не попадает в `results.csv`, а перечисляется
+в отчёте экспорта; в Solar подпись рисунка попадает в `source_fragment`, если `checker_ok = true`.
+Подсветка в интерфейсе: по `bboxes` (цитата) и `value_bboxes` (число), рамка — по `region`; при
+`bbox_exact = false` — пунктир и «приблизительное место». Примеры — `docs/examples/highlight_examples.json`.
 
 ### Идентификаторы
 
@@ -206,3 +264,19 @@ python -m core.batch records.jsonl out.jsonl --domain solar --set test
 Пишет в `data/gold/<domain>/<set>/`: по JSONL на таблицу (поля как в CSV, пустое → `null`,
 плюс `_key` и `_ground` — результат привязки), `articles.json` (страницы, sha256, сканы),
 `report.md` и `problems.csv` (строки, которые не сопоставились, с причиной).
+
+## Библиография: `core.bibliography.extract(pdf, parsed)`
+
+Возвращает `doi`, `title`, `year`, `authors` и происхождение каждого поля (`*_source`); для пустых полей —
+причина в `missing_reasons`.
+
+| Поле | Источники по убыванию надёжности (`*_source`) |
+|---|---|
+| `doi` | `xmp` → `metadata` → `text` (первые страницы) / `ocr` (скан); `crossref_title` — только с `--online` |
+| `title` | `metadata` (служебные строки вида «cm4c02530 1..10», «fenrg-2021-692059 1..7», слитный текст без пробелов отбрасываются) → `layout` (самый крупный кегль первой страницы) → `tesseract_layout` (скан: крупная строка Tesseract и её продолжение до строки авторов) → `docling` (блок `title`, без баннеров «RESEARCH ARTICLE \| …») |
+| `year` | `published_line` → `xmp_publication_date` → `citation_line` → `doi` → `arxiv_stamp` (отметка arXiv на полях, у сканов — по Tesseract) → `arxiv_id` → `page1_max` |
+| `authors` | `xmp` / `metadata` (порядок — как на первой странице, если фамилии совпадают) → `page1` (строки под заголовком до аффилиаций; имена в одном ряду — слева направо, перенос имени склеивается, значки аффилиаций OCR — граница имени) |
+
+Формат авторов по домену разбора: Solar — «Фамилия И.О.» (`Shi Y.; Saidi W.A.; Del Canale E.`), RAG — полные
+имена. `missing_reasons`: `doi_not_found_in_metadata_or_text`, `no_title_in_metadata_layout_or_ocr`,
+`no_year_on_page1`, `no_author_lines_under_title`, `scan_without_tesseract`.

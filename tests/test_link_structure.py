@@ -124,3 +124,169 @@ def test_d016_fig7_numbers_with_boxes_and_review_flag(d016):
     x0, y0, x1, y1 = f["bbox"]
     assert all(x0 - 1 <= n["bbox"][0] and n["bbox"][2] <= x1 + 1 and y0 - 1 <= n["bbox"][1] and n["bbox"][3] <= y1 + 1
                for n in f["chart_numbers"])
+
+
+# ---------------------------------------------------------------- подписи таблиц на сканах по Tesseract (P0)
+
+from core import tesseract  # noqa: E402
+from core.parse import _table_caption_label, find_block, find_labeled, link_structure as _link  # noqa: E402
+
+
+@pytest.mark.parametrize("text,label", [
+    ("Table 1. Performance of Deepchecks", "Table 1"), ("Fable 2. Performance comparison", "Table 2"),
+    ("TABLE IV", "Table IV"), ("Tab1e 3: Results", "Table 3"), ("Tab. 5 | Summary", "Table 5"),
+    ("Table 7 reports the defaults.", None), ("Stable 3.", None), ("Tables 2.", None), ("Fig. 2.", None),
+])
+def test_table_caption_label(text, label):
+    assert _table_caption_label(text) == label
+
+
+def _w(x0, y0, x1, y1, text, line):
+    return {"x0": x0, "y0": y0, "x1": x1, "y1": y1, "text": text, "line": list(line), "conf": 90.0}
+
+
+def _scan_page(table_bbox=(200, 470, 420, 550), has_text=False):
+    return {"pages": [{"page": 11, "has_text": has_text}], "blocks": [
+        {"block_id": "p11_x1", "kind": "text", "page": 11, "bbox": [50, 100, 550, 200], "text": "See Table 1.",
+         "text_pdf": "See Table 1."},
+        {"block_id": "p11_t1", "kind": "table", "page": 11, "bbox": list(table_bbox), "text": "", "cells": []},
+    ]}
+
+
+# строки таблицы попали в тот же абзац Tesseract, что и подпись (как на D021, стр. 11)
+WORDS = [_w(205, 480, 300, 490, "TRUE", (17, 1, 1)), _w(305, 480, 330, 490, "0.86", (17, 1, 1)),
+         _w(153, 551, 190, 561, "Table", (17, 1, 6)), _w(192, 551, 200, 561, "1.", (17, 1, 6)),
+         _w(205, 551, 384, 561, "Performance", (17, 1, 6)),
+         _w(153, 562, 300, 572, "of evaluators.", (17, 1, 7))]
+
+
+def test_scan_caption_recovered_from_tesseract():
+    parsed = _link(_scan_page(), ocr_words=lambda page: WORDS)
+    B = {b["block_id"]: b for b in parsed["blocks"]}
+    t, c = B["p11_t1"], B["p11_c1"]
+    assert t["caption_ids"] == ["p11_c1"] and t["caption_link"] == "tesseract" and t["label"] == "Table 1"
+    assert c["text"] == "Table 1. Performance of evaluators." and "TRUE" not in c["text"]
+    assert c["origin"] == "tesseract" and c["text_source"] == "tesseract" and c["caption_of"] == "p11_t1"
+    assert [b["block_id"] for b in parsed["blocks"]] == ["p11_x1", "p11_t1", "p11_c1"]  # подпись под таблицей
+    assert t["mention_ids"] == ["p11_x1"]  # по восстановленной метке находятся и ссылки из текста
+
+
+def test_scan_caption_rerun_is_identical():
+    once = _link(_scan_page(), ocr_words=lambda page: WORDS)
+    twice = _link(json.loads(json.dumps(once)), ocr_words=lambda page: WORDS)
+    assert json.dumps(once, sort_keys=True) == json.dumps(twice, sort_keys=True)
+
+
+def test_text_layer_pages_are_not_touched():
+    parsed = _link(_scan_page(has_text=True), ocr_words=lambda page: WORDS)
+    assert {b["block_id"] for b in parsed["blocks"]} == {"p11_x1", "p11_t1"}
+    assert parsed["blocks"][1]["caption_ids"] == [] and "caption_review" not in parsed["blocks"][1]
+
+
+def test_scan_caption_reasons_when_not_recovered():
+    unavailable = _link(_scan_page(), ocr_words=lambda page: None)
+    assert unavailable["blocks"][1]["caption_review"] == "tesseract_unavailable"
+    far = _link(_scan_page(table_bbox=(200, 300, 420, 400)), ocr_words=lambda page: WORDS)
+    assert far["blocks"][1]["caption_review"] == "caption_not_found" and len(far["blocks"]) == 2
+    two = WORDS + [_w(205, 455, 300, 466, "Table", (16, 1, 1)), _w(302, 455, 310, 466, "9:", (16, 1, 1))]
+    amb = _link(_scan_page(), ocr_words=lambda page: two)
+    assert amb["blocks"][1]["caption_review"].startswith("caption_ambiguous") and len(amb["blocks"]) == 2
+
+
+def test_existing_caption_label_is_not_duplicated():
+    page = _scan_page()
+    page["blocks"].append({"block_id": "p11_c1", "kind": "caption", "page": 11, "bbox": [400, 700, 500, 710],
+                           "text": "Table 1. Elsewhere", "text_pdf": "Table 1. Elsewhere"})
+    parsed = _link(page, ocr_words=lambda page: WORDS)
+    assert [b["block_id"] for b in parsed["blocks"]].count("p11_c1") == 1
+    assert not any(b.get("origin") == "tesseract" for b in parsed["blocks"])
+
+
+needs_tess = pytest.mark.skipif(not tesseract.available(), reason="Tesseract не установлен")
+
+
+@needs_tess
+def test_d021_scan_tables_get_printed_labels(rag_dev):
+    cp = cache_path(ROOT / "data" / "parsed", "rag", "dev", "D021")
+    if not cp.exists():
+        pytest.skip("нет кэша разбора D021")
+    parsed = refresh_pdf_text(json.loads(cp.read_text(encoding="utf-8")))
+    B = {b["block_id"]: b for b in parsed["blocks"]}
+    for tid, cid, label, start in (("p11_t1", "p11_c1", "Table 1", "Table 1. Performance"),
+                                   ("p13_t1", "p13_c1", "Table 2", "Fable 2. Performance comparison")):
+        t = B[tid]
+        assert t["label"] == label and t["caption_ids"] == [cid] and t["caption_link"] == "tesseract"
+        assert B[cid]["text"].startswith(start)  # текст подписи дословно как у Tesseract (им проверяет чекер)
+        # роль 3 находит таблицу по печатной метке и её ячейки по ID
+        assert find_labeled(parsed, t["page"], label, "t")["block_id"] == tid
+        cell = t["cells"][0]["cell_id"]
+        assert find_block(parsed, cell)["table_id"] == tid
+
+
+@needs_tess
+def test_docling_captions_unchanged_on_scans(rag_dev):
+    for pid in ("D002", "D013"):
+        cp = cache_path(ROOT / "data" / "parsed", "rag", "dev", pid)
+        if not cp.exists():
+            continue
+        before = json.loads(cp.read_text(encoding="utf-8"))
+        old = {b["block_id"]: (b.get("caption_ids"), b.get("label")) for b in before["blocks"]
+               if b["kind"] == "table" and b.get("caption_link") == "docling"}
+        after = {b["block_id"]: b for b in refresh_pdf_text(before)["blocks"]}
+        assert all((after[k].get("caption_ids"), after[k].get("label")) == v for k, v in old.items())
+
+
+def test_axis_ticks_are_marked_in_chart_numbers():
+    from core.parse import _mark_axis_ticks
+    ticks = [{"text": str(v), "bbox": [330, 420 - 22 * i, 341, 430 - 22 * i]} for i, v in enumerate((0, 20, 40, 60, 80, 100))]
+    bars = [{"text": "92.00", "bbox": [496, 313, 511, 322]}, {"text": "27.77", "bbox": [513, 384, 528, 393]},
+            {"text": "60.00", "bbox": [369, 349, 384, 357]}]
+    nums = ticks + bars
+    _mark_axis_ticks(nums)
+    assert all(n.get("axis") for n in ticks) and not any(n.get("axis") for n in bars)
+
+
+def test_d016_fig7_axis_separated(d016):
+    nums = d016["p6_f2"]["chart_numbers"]
+    assert {n["text"] for n in nums if n.get("axis")} == {"0", "20", "40", "60", "80", "100"}
+    assert len([n for n in nums if not n.get("axis")]) == 8
+
+
+# ---------------------------------------------------------------- Solar D021, таблица 4: сетка по слою PDF (P1-b)
+
+def _solar(pid, set_name="dev"):
+    cp = cache_path(ROOT / "data" / "parsed", "solar", set_name, pid)
+    if not cp.exists():
+        pytest.skip(f"нет кэша разбора Solar {pid}")
+    return refresh_pdf_text(json.loads(cp.read_text(encoding="utf-8")))
+
+
+def test_solar_d021_table4_columns_rebuilt_from_pdf_layer():
+    parsed = _solar("D021")
+    t = next(b for b in parsed["blocks"] if b["block_id"] == "p12_t1")
+    assert "regridded_from_pdf" in t["flags"] and (t["docling_n_cols"], t["n_cols"]) == (4, 9)
+    header = [c["text"] for c in t["cells"] if c["row"] == 0]
+    assert header == ["Sample", "VOC (mV)", "JSC (mA/cm2)", "FF (%)", "PCE (%)", "Rs (Ωcm2)", "Rsh (Ωcm2)",
+                      "J0 (mA/cm2)", "n"]
+    a1 = {c["col"]: c["text"] for c in t["cells"] if c["row"] == 1}
+    assert a1[0] == "A1" and a1[3] == "29.3 ± 2.2 (32.0)" and a1[4] == "2.03 ± 0.66 (3.24)"
+    assert all(c["text"] == c["text_pdf"] for c in t["cells"])  # проза скрытого слоя ушла из ячеек
+    again = refresh_pdf_text(json.loads(json.dumps(parsed)))
+    assert next(b for b in again["blocks"] if b["block_id"] == "p12_t1") == t  # повторный пересчёт — тот же результат
+
+
+def test_solar_d021_table4_pce_cell_grounds():
+    from core.batch import Grounder
+    _solar("D021")
+    gr = Grounder("solar", "dev")
+    try:
+        g = gr.ground_record({"publication_id": "D021", "source_page": "12", "raw_value": "3.24",
+                              "source_block_ids": "p12_t1_r1c4", "source_table": "Table 4", "source_fragment": ""})["_ground"]
+    finally:
+        gr.close()
+    assert g["status"] == "verified" and "3.24" in (g["fragment"] or "")
+
+
+def test_unfixable_contaminated_table_is_flagged():
+    t = next(b for b in _solar("D012")["blocks"] if b["block_id"] == "p12_t2")
+    assert "cell_text_mismatch" in t["flags"] and "regridded_from_pdf" not in t["flags"]

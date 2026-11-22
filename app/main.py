@@ -9,6 +9,7 @@ import streamlit as st
 
 from app.data_access import Corpus, publication_labels
 from app.demo import seed_demo
+from app.ingest import upload_corpus, upload_root
 from app.presentation import DOMAINS, MODE, stylesheet, title
 from app.records import FILTER_PREFIX, clear_filters, results_view
 from app.secondary import comparison_view, corpus_issues, export_panel, issues_view, upload_view
@@ -170,7 +171,7 @@ def render_workspace(domain, screen, corpus, store):
                 "Выбери папку, с которой запускалась обработка.")
     if screen == "records":
         if st.session_state.get("show_export"):
-            export_panel(store, domain, corpus, publications)
+            export_panel(store, domain, corpus, publications, attempts)
         results_view(store, domain, corpus, publications, attempts)
     elif screen == "issues":
         issues_view(corpus_issues(store, domain, corpus, publications),
@@ -186,7 +187,13 @@ def main():
         st.html('<span id="sciextract-light" aria-hidden="true"></span>')
     domain = st.session_state.setdefault("domain", "solar")
     screen = st.session_state.setdefault("screen", "records")
-    corpora = st.session_state.setdefault("corpora", {})
+    if "corpora" not in st.session_state:
+        root = upload_root()
+        st.session_state.corpora = {
+            name: corpus for name in DOMAINS
+            if (corpus := upload_corpus(root, name)).db.is_file() and corpus.pdf_dir.is_dir()
+        }
+    corpora = st.session_state.corpora
     corpus = corpora.get(domain)
     st.session_state.setdefault("result_offset", 0)
     st.session_state.setdefault("result_key", None)

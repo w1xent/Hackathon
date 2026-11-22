@@ -7,7 +7,7 @@ import unittest
 
 from pydantic import ValidationError
 
-from core.filter import FilterConfigError, FilterResult, load_filter
+from core.filter import FilterConfigError, FilterResult, load_filter, resolve_review
 from core.models import DomainModels
 
 
@@ -172,3 +172,32 @@ class SolarDevPDFTests(unittest.TestCase):
                 result = classifier.classify(parsed)
                 self.assertIs(result.in_scope, expected, result.model_dump_json())
                 self.assertTrue(set(result.source_block_ids) <= {b["block_id"] for b in parsed["blocks"]})
+
+
+class PresumptionTests(unittest.TestCase):
+    """Признаки `presumed` (Solar: fabricated_device, single_junction): classify строгий, presumption — повод
+    принять статью через resolve_review (core/adapter.py, VINITI_PRESUME_SCOPE=1)."""
+
+    def setUp(self):
+        self.filter = load_filter("solar")
+
+    def doc(self, *blocks):
+        return {"publication_id": "D1", "domain": "solar", "blocks": list(blocks)}
+
+    def test_topic_without_presumed_signs_is_presumed_in_scope(self):
+        parsed = self.doc({"block_id": "p1_x1", "text": "This study concerns thin-film solar cells.", "section": "Abstract"})
+        decision = self.filter.classify(parsed)
+        self.assertEqual(decision.decision_status, "needs_review")
+        reason = self.filter.presumption(decision)
+        self.assertIn("fabricated_device", reason)
+        resolved = resolve_review(parsed, decision, in_scope=True, reason=reason,
+                                  source_block_ids=list(decision.source_block_ids))
+        self.assertTrue(resolved.in_scope)
+
+    def test_no_presumption_without_topic_or_with_negative_sign(self):
+        no_topic = self.doc({"block_id": "p2_x1", "text": "We fabricated the solar cells.", "section": "Methods"})
+        self.assertIsNone(self.filter.presumption(self.filter.classify(no_topic)))
+        tandem = self.doc(
+            {"block_id": "p1_x1", "text": "This study concerns thin-film solar cells.", "section": "Abstract"},
+            {"block_id": "p2_x1", "text": "We fabricated monolithic tandem solar cells.", "section": "Methods"})
+        self.assertIsNone(self.filter.presumption(self.filter.classify(tandem)))

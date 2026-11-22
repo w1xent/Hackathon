@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 import json
+import threading
 import math
 import os
 from pathlib import Path
@@ -116,6 +117,19 @@ def validate_answer(content: str | None, response_model: type[Response]) -> Resp
     try:
         return response_model.model_validate_json(answer, strict=True)
     except ValidationError as exc:
+        errors = exc.errors(include_input=False)
+        # Терпимый режим (VINITI_TOLERANT=1): лишние поля, добавленные моделью, отбрасываются, остальное проверяется строго.
+        if os.environ.get("VINITI_TOLERANT") == "1" and errors and all(e["type"] == "extra_forbidden" for e in errors):
+            for error in errors:
+                node = payload
+                for part in error["loc"][:-1]:
+                    node = node[part]
+                if isinstance(node, dict):
+                    node.pop(error["loc"][-1], None)
+            try:
+                return response_model.model_validate_json(json.dumps(payload, ensure_ascii=False), strict=True)
+            except ValidationError as retry:
+                exc = retry
         # Pydantic's default message may contain raw inputs, including arbitrary text.
         codes = sorted({error["type"] for error in exc.errors(include_input=False)})
         raise LLMError("schema_validation", "JSON failed schema validation: " + ", ".join(codes),
@@ -208,13 +222,46 @@ def _kie_answer(body: object, mode: str) -> str | None:
         raise LLMError("invalid_response", "Unexpected KIE response envelope.") from None
 
 
+_FINAL_STREAM_EVENTS = {"response.completed", "response.incomplete", "response.failed"}
+
+
+def _collect_kie_stream(lines) -> dict:
+    """Собрать ответ Responses API из потока SSE: финальное событие несёт тот же объект, что обычный ответ
+    (`output`, `status`, `usage`), а KIE кладёт `credits_consumed` в само событие. Поток нужен потому, что
+    шлюз KIE обрывает запрос без ответа на ≈125 с (HTTP 524), а при потоке данные идут сразу."""
+    body = None
+    for line in lines:
+        if isinstance(line, bytes):
+            line = line.decode("utf-8", errors="replace")
+        if not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if not data or data == "[DONE]":
+            continue
+        try:
+            event = json.loads(data)
+        except ValueError:
+            continue
+        kind = event.get("type")
+        if kind in _FINAL_STREAM_EVENTS and isinstance(event.get("response"), dict):
+            body = dict(event["response"])
+            if isinstance(event.get("credits_consumed"), (int, float)):
+                body["credits_consumed"] = event["credits_consumed"]
+        elif kind == "error" or ("code" in event and "msg" in event):
+            body = {"error": event.get("error") or event} if kind == "error" else event
+    if body is None:
+        raise LLMError("invalid_response", "KIE stream ended without a final response.")
+    return body
+
+
 def _kie_client(model: str | None, timeout: float, *, offline=False) -> "LLMClient":
     try:
         from dotenv import dotenv_values
     except ImportError:
         raise LLMError("missing_dependency", "Install python-dotenv to load KIE settings.") from None
 
-    config = dotenv_values(_PROJECT_ENV, interpolate=False, encoding="utf-8-sig")
+    config = dotenv_values(os.environ.get("VINITI_ENV_FILE") or _PROJECT_ENV,
+                           interpolate=False, encoding="utf-8-sig")
 
     def setting(name: str, default: str = "") -> str:
         return (os.environ.get(name, config.get(name)) or default).strip()
@@ -249,6 +296,8 @@ def _kie_client(model: str | None, timeout: float, *, offline=False) -> "LLMClie
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError
         defaults = GenerationOptions(max_tokens=int(setting("LLM_MAX_TOKENS", "512")))
+        if model == _DEEPSEEK_FLASH and setting("KIE_REASONING", "low").lower() == "none":
+            defaults = defaults.model_copy(update={"think": False})  # reasoning.effort=none: быстрее и дешевле
     except ValueError:
         raise LLMError("configuration", "Check KIE_BASE_URL, LLM_TIMEOUT and LLM_MAX_TOKENS.") from None
 
@@ -258,15 +307,18 @@ def _kie_client(model: str | None, timeout: float, *, offline=False) -> "LLMClie
         return LLMClient(model, refuses_network, default_options=defaults)
 
     try:
+        import httpx
         from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
     except ImportError:
         raise LLMError("missing_dependency", "Install openai 2.x to use KIE.") from None
     client = OpenAI(api_key=key, base_url=base_url, timeout=timeout, max_retries=0)
+    # Поток (по умолчанию для Responses API): без него шлюз KIE обрывает долгие ответы на ≈125 с (HTTP 524).
+    stream = mode == "responses" and setting("KIE_STREAM", "1") != "0"
 
     def generate(model: str, messages: Messages, schema: dict, options: GenerationOptions):
         if options.seed is not None or (options.think is not None and not deepseek_flash):
             raise LLMError("unsupported_option", "KIE thinking and seed are not configured.")
-        params = {"model": model, "stream": False}
+        params = {"model": model, "stream": stream}
         # Reasoning models can reject sampling controls. Only send a non-default value.
         if options.temperature and not deepseek_flash:
             params["temperature"] = options.temperature
@@ -293,9 +345,20 @@ def _kie_client(model: str | None, timeout: float, *, offline=False) -> "LLMClie
                 params["response_format"] = {"type": "json_schema", "json_schema": format_spec}
         try:
             # Inspect the raw envelope before the SDK coerces it into a success model.
-            body = call(**params).http_response.json()
+            raw = call(**params).http_response
+            if stream and "text/event-stream" in raw.headers.get("content-type", ""):
+                try:
+                    body = _collect_kie_stream(raw.iter_lines())
+                finally:
+                    raw.close()
+            else:
+                body = raw.json()
         except APITimeoutError:
             raise LLMError("timeout", "The KIE request timed out.") from None
+        except httpx.TimeoutException:
+            raise LLMError("timeout", "The KIE stream timed out.") from None
+        except httpx.HTTPError:
+            raise LLMError("network_error", "The KIE stream was interrupted.") from None
         except APIStatusError as exc:
             raise _kie_error(exc.body, exc.status_code) from None
         except APIConnectionError:
@@ -344,7 +407,18 @@ class LLMClient:
         self.model = model
         self._transport = transport
         self._default_options = default_options or GenerationOptions()
-        self.last_usage: dict[str, int | float] = {}
+        self._usage = threading.local()  # расход последнего запроса — свой у каждого потока (параллельные части)
+
+    @property
+    def last_usage(self) -> dict[str, int | float]:
+        usage = getattr(self._usage, "value", None)
+        if usage is None:
+            usage = self._usage.value = {}
+        return usage
+
+    @last_usage.setter
+    def last_usage(self, value: dict[str, int | float]) -> None:
+        self._usage.value = value
 
     def generation_options(self, options: GenerationOptions | None = None) -> GenerationOptions:
         """Resolve the effective options for a request, including provider defaults."""

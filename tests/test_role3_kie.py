@@ -101,7 +101,7 @@ class KieTests(unittest.TestCase):
             self.assertEqual(str(request.url), "https://api.kie.ai/openai/v1/responses")
             self.assertEqual(payload["model"], "deepseek-v4-1-flash")
             self.assertEqual(payload["reasoning"], {"effort": expected_effort})
-            self.assertFalse(payload["stream"])
+            self.assertTrue(payload["stream"])  # поток: против обрыва шлюза KIE на 125 с
             self.assertFalse({"max_output_tokens", "temperature", "text"} & payload.keys())
             return httpx.Response(200, json={"status": "completed", "output": [
                 {"type": "reasoning", "summary": []},

@@ -39,7 +39,10 @@ PARSER_SCHEMA = 1  # увеличивать при изменении форма
 # 5 — слой PDF не заменяется OCR-словами на страницах с текстом (в т. ч. при --ocr on и пустом OCR).
 # 6 — связи без Docling (link_structure): метки подписей по text_pdf, подписи «TABLE I» без связи
 #     у Docling — по геометрии, строка-заголовок таблицы, ссылки из текста (mention_ids), числа графика.
-TEXT_VERSION = 6
+# 7 — подписи таблиц на сканах по тексту Tesseract, если их не распознали RapidOCR/Docling.
+# 8 — подписи шкалы среди чисел рисунка: chart_numbers[].axis.
+# 9 — сетка таблицы по словам слоя PDF, если Docling склеил столбцы и взял текст из скрытого слоя.
+TEXT_VERSION = 9
 
 KIND_LETTER = {
     "text": "x", "paragraph": "x", "list_item": "x", "footnote": "x", "code": "x", "reference": "x",
@@ -367,7 +370,11 @@ def refresh_pdf_text(parsed: dict) -> dict:
         fill(b, b["page"])
         for c in b.get("cells", []):
             fill(c, b["page"])
-    link_structure(parsed, page_text)
+    def ocr_words(page: int):
+        from . import tesseract
+        return tesseract.page_words(parsed["pdf"], page) if tesseract.available() else None
+
+    link_structure(parsed, page_text, ocr_words)
     doc.close()
     parsed["text_version"] = TEXT_VERSION
     return parsed
@@ -424,7 +431,220 @@ def _letter(b: dict) -> str:
     return b["block_id"].split("_", 1)[1][:1]
 
 
-def link_structure(parsed: dict, page_text=None) -> dict:
+_CAPTION_START = re.compile(r"^\W*([A-Za-z0-9]{3,5})\.?\s*(\d+|[IVXLC]+)\b\s*([.:|]|$)")
+AMBIGUOUS_GAP = 8.0  # pt: подписи-кандидаты ближе друг к другу по зазору — связь неоднозначна
+
+
+def _table_caption_label(text: str) -> str | None:
+    """«Table 1.», «TABLE I», «Tab. 3:» и ошибки OCR в одной букве («Fable 2.», «Tab1e 4:») -> «Table N».
+    Упоминание в тексте («Table 7 reports …») подписью не считается: после номера нужна точка, двоеточие
+    или конец строки."""
+    m = _CAPTION_START.match(text or "")
+    if not m:
+        return None
+    word = m.group(1).lower()
+    if not (word == "tab" or len(word) == 5 and sum(a != b for a, b in zip(word, "table")) <= 1):
+        return None
+    return f"Table {m.group(2)}"
+
+
+def _ocr_caption_lines(words: list[dict]) -> list[dict]:
+    """Строки Tesseract, начинающие подпись таблицы, с продолжением подписи ниже (тот же абзац Tesseract,
+    до 6 строк без разрыва). Строки самой таблицы, попавшие в тот же абзац выше подписи, не берутся."""
+    lines: dict[tuple, list[dict]] = {}
+    for w in words:
+        lines.setdefault(tuple(w["line"]), []).append(w)
+    info = {}
+    for key, ws in lines.items():
+        ws.sort(key=lambda w: w["x0"])
+        info[key] = {"key": key, "text": " ".join(w["text"] for w in ws),
+                     "bbox": [min(w["x0"] for w in ws), min(w["y0"] for w in ws),
+                              max(w["x1"] for w in ws), max(w["y1"] for w in ws)]}
+    out = []
+    for key, line in sorted(info.items()):
+        label = _table_caption_label(line["text"])
+        if not label:
+            continue
+        height = line["bbox"][3] - line["bbox"][1]
+        chosen, bottom = [line], line["bbox"][3]
+        for k2 in sorted(k for k in info if k[:2] == key[:2] and k[2] > key[2]):
+            nxt = info[k2]
+            if len(chosen) >= 6 or nxt["bbox"][1] - bottom > height:
+                break
+            chosen.append(nxt)
+            bottom = max(bottom, nxt["bbox"][3])
+        out.append({"label": label, "text": " ".join(c["text"] for c in chosen),
+                    "bbox": [round(min(c["bbox"][0] for c in chosen), 2), round(min(c["bbox"][1] for c in chosen), 2),
+                             round(max(c["bbox"][2] for c in chosen), 2), round(max(c["bbox"][3] for c in chosen), 2)]})
+    return out
+
+
+def _recover_scan_captions(parsed: dict, ocr_words) -> bool:
+    """Таблицы без подписи на страницах без текстового слоя: найти подпись в словах Tesseract (им же
+    проверяет цитаты официальный чекер --ocr), создать блок подписи и связать с таблицей по странице и
+    положению. Возвращает True, если блоки добавлены."""
+    pages = {pg["page"]: pg for pg in parsed.get("pages", [])}
+    scan = lambda page: page in pages and not pages[page].get("has_text", True)  # noqa: E731
+    tables = [b for b in parsed["blocks"] if b.get("kind") == "table" and b.get("bbox")
+              and not b.get("caption_ids") and scan(b["page"])]
+    added = False
+    for page in sorted({t["page"] for t in tables}):
+        on_page = [t for t in tables if t["page"] == page]
+        words = ocr_words(page) if ocr_words else None
+        if not words:
+            for t in on_page:
+                t["caption_review"] = "tesseract_unavailable" if words is None else "caption_not_found"
+            continue
+        known = {re.sub(r"\W", "", (b.get("label") or "").lower()) for b in parsed["blocks"]
+                 if b["page"] == page and b.get("kind") == "caption"}
+        cands = [c for c in _ocr_caption_lines(words)
+                 if re.sub(r"\W", "", c["label"].lower()) not in known]
+        options = {t["block_id"]: sorted((_vgap(c["bbox"], t["bbox"]), i) for i, c in enumerate(cands)
+                                          if _vgap(c["bbox"], t["bbox"]) <= CAPTION_GAP
+                                          and _hoverlap(c["bbox"], t["bbox"]) >= 0.5) for t in on_page}
+        users: dict[int, list[tuple[float, str]]] = {}
+        for tid, opts in options.items():
+            for gap, i in opts:
+                users.setdefault(i, []).append((gap, tid))
+        taken = set()
+        numbers = [int(m.group(1)) for b in parsed["blocks"] if b["page"] == page
+                   for m in [re.fullmatch(rf"p{page}_c(\d+)", b["block_id"])] if m]
+        next_no = max(numbers, default=0) + 1
+        for t in on_page:
+            opts = [(g, i) for g, i in options[t["block_id"]] if i not in taken]
+            if not opts:
+                t["caption_review"] = "caption_not_found"
+                continue
+            gap, i = opts[0]
+            rivals = [c for c in opts[1:] if c[0] - gap < AMBIGUOUS_GAP]
+            other_tables = [u for u in users.get(i, []) if u[1] != t["block_id"] and u[0] - gap < AMBIGUOUS_GAP]
+            if rivals or other_tables:
+                names = sorted({cands[j]["label"] for _, j in [opts[0], *rivals]}
+                               | ({f"{u[1]}" for u in other_tables}))
+                t["caption_review"] = "caption_ambiguous: " + ", ".join(names)
+                continue
+            taken.add(i)
+            cand = cands[i]
+            cid = f"p{page}_c{next_no}"
+            next_no += 1
+            cap = {"block_id": cid, "kind": "caption", "page": page, "bbox": cand["bbox"],
+                   "regions": [{"page": page, "bbox": cand["bbox"]}], "text": cand["text"],
+                   "text_pdf": cand["text"], "source": "ocr", "text_source": "tesseract", "origin": "tesseract",
+                   "self_ref": None, "label": cand["label"], "caption_of": t["block_id"]}
+            t["caption_ids"] = [cid]
+            t["caption_link"] = "tesseract"
+            t["label"] = cand["label"]
+            pos = parsed["blocks"].index(t)
+            parsed["blocks"].insert(pos + 1 if cand["bbox"][1] >= t["bbox"][3] - 2 else pos, cap)
+            added = True
+    return added
+
+
+def _mark_axis_ticks(nums: list[dict]) -> None:
+    """Подписи шкалы среди чисел рисунка: ≥3 числа ровным столбиком (общий правый край) или строкой
+    (общий низ) с равным шагом и по значению, и по положению — `axis: true`. Остальные — значения."""
+    def value(n):
+        try:
+            return float(n["text"].strip("()[]%").replace("−", "-").replace(",", ""))
+        except ValueError:
+            return None
+
+    for coord, along in ((2, (1, 3)), (3, (0, 2))):  # столбик: общий x1, шаг по y; строка: общий y1, шаг по x
+        groups: dict[int, list[dict]] = {}
+        for n in nums:
+            groups.setdefault(round(n["bbox"][coord] / 3), []).append(n)
+        for group in groups.values():
+            pts = sorted((((n["bbox"][along[0]] + n["bbox"][along[1]]) / 2, value(n), n) for n in group
+                          if value(n) is not None), key=lambda p: p[0])
+            if len(pts) < 3:
+                continue
+            steps_pos = [b[0] - a[0] for a, b in zip(pts, pts[1:])]
+            steps_val = [b[1] - a[1] for a, b in zip(pts, pts[1:])]
+            even = lambda xs: min(xs) > 0 and max(xs) - min(xs) <= 0.15 * max(xs) if all(x > 0 for x in xs)                 else all(x < 0 for x in xs) and max(abs(x) for x in xs) - min(abs(x) for x in xs) <= 0.15 * max(abs(x) for x in xs)
+            if even(steps_pos) and even(steps_val):
+                for _, _, n in pts:
+                    n["axis"] = True
+
+
+REGRID_MIN_GAP = 6.0  # pt: просвет между столбцами
+
+
+def _contaminated_cells(table: dict) -> list[str]:
+    """Ячейки, где текст Docling содержит ≥8 слов, которых нет в видимом слое PDF этой ячейки
+    (скрытый текстовый слой, склеенные столбцы) — по такому тексту нельзя ни цитировать, ни читать столбец."""
+    out = []
+    for c in table.get("cells", []):
+        pdf_words = set(re.findall(r"[a-z]{3,}", (c.get("text_pdf") or "").lower()))
+        extra = [w for w in re.findall(r"\b[a-z]{3,}\b", c.get("text") or "") if w not in pdf_words]
+        if len(extra) >= 8:
+            out.append(c["cell_id"])
+    return out
+
+
+def _regrid_from_pdf(table: dict, pt) -> bool:
+    """Перестроить сетку по словам видимого слоя PDF: столбцы — по вертикальным просветам между словами,
+    строки — полосы строк Docling. Применяется, только если столбцов стало больше и в каждой строке данных
+    заполнено не меньше прежних столбцов; иначе таблица получает флаг cell_text_mismatch (проверка вручную)."""
+    flags = [f for f in table.get("flags", []) if f not in ("cell_text_mismatch", "regridded_from_pdf")]
+    table["flags"] = flags + ["cell_text_mismatch"]
+    if pt is None:
+        return False
+    x0, y0, x1, y1 = table["bbox"]
+    words = [pt.words[i] for i in pt.words_in(Rect(table["page"], x0, y0, x1, y1), pad=-1.0)]
+    if not words:
+        return False
+    # столбцы: просветы по x, не занятые ни одним словом таблицы
+    spans = sorted((w.x0, w.x1) for w in words)
+    cols, (cs, ce) = [], spans[0]
+    for a, b in spans[1:]:
+        if a - ce >= REGRID_MIN_GAP:
+            cols.append((cs, ce))
+            cs, ce = a, b
+        else:
+            ce = max(ce, b)
+    cols.append((cs, ce))
+    # строки: полосы строк Docling по ячейкам с чистым текстом (без прозы скрытого слоя)
+    bad = set(_contaminated_cells(table))
+    bands: dict[int, list[float]] = {}
+    for c in table["cells"]:
+        if c.get("bbox") and c["cell_id"] not in bad:
+            b = bands.setdefault(c["row"], [c["bbox"][1], c["bbox"][3]])
+            b[0], b[1] = min(b[0], c["bbox"][1]), max(b[1], c["bbox"][3])
+    rows = sorted(bands)
+    if len(cols) <= table.get("n_cols", 0) or len(rows) < 2:
+        return False
+    header_rows = {c["row"] for c in table["cells"] if c.get("header")}
+    grid: dict[tuple[int, int], list] = {}
+    for w in words:
+        cy, cx = (w.y0 + w.y1) / 2, (w.x0 + w.x1) / 2
+        r = min(rows, key=lambda r: 0 if bands[r][0] <= cy <= bands[r][1] else min(abs(cy - bands[r][0]), abs(cy - bands[r][1])))
+        k = next(i for i, (a, b) in enumerate(cols) if a - 0.5 <= cx <= b + 0.5)
+        grid.setdefault((r, k), []).append(w)
+    data_rows = [r for r in rows if r not in header_rows]
+    if any(sum((r, k) in grid for k in range(len(cols))) < table.get("n_cols", 0) for r in data_rows):
+        return False
+    cells = []
+    for r in rows:
+        for k in range(len(cols)):
+            ws = grid.get((r, k), [])
+            bbox = [round(min(w.x0 for w in ws), 2), round(min(w.y0 for w in ws), 2),
+                    round(max(w.x1 for w in ws), 2), round(max(w.y1 for w in ws), 2)] if ws else None
+            # тот же текст, что даст пересчёт text_pdf по рамке (порядок слов по строкам PDF, идемпотентно)
+            text = _pdf_text(pt, bbox, table["page"]) if bbox else ""
+            cells.append({"cell_id": f"{table['block_id']}_r{r}c{k}", "row": r, "col": k, "row_span": 1, "col_span": 1,
+                          "header": r in header_rows, "row_header": k == 0 and r not in header_rows,
+                          "text": text, "bbox": bbox, "text_pdf": text, "text_source": "pdf" if text else "empty"})
+    table.setdefault("docling_n_cols", table.get("n_cols"))
+    table["cells"], table["n_cols"] = cells, len(cols)
+    table["flags"] = flags + ["regridded_from_pdf"]
+    head = [c["text"] for c in cells if c["row"] == rows[0]]
+    body = [[c["text"] for c in cells if c["row"] == r] for r in rows[1:]]
+    table["markdown"] = "\n".join(["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+                                  + ["| " + " | ".join(row) + " |" for row in body])
+    return True
+
+
+def link_structure(parsed: dict, page_text=None, ocr_words=None) -> dict:
     """Достроить связи, которых не дал Docling (идемпотентно, без Docling, block_id не меняются):
 
     * `label` подписи — по text_pdf, затем text; у таблицы/рисунка — метка связанной подписи;
@@ -437,14 +657,21 @@ def link_structure(parsed: dict, page_text=None) -> dict:
       страницы: текст с числами можно передать в Results вместе со ссылкой на рисунок;
     * `chart_numbers` рисунка — числа слоя PDF внутри рамки (кроме подписи) с координатами. Связь числа со
       столбцом, группой и легендой не восстанавливается, поэтому рисунок получает флаг `chart_unstructured`:
-      значения с него требуют ручной проверки (статус visual_only, не verified).
+      значения с него требуют ручной проверки (статус visual_only, не verified);
+    * подпись таблицы на странице-скане, которую не распознал RapidOCR, восстанавливается по словам
+      Tesseract (`ocr_words(page)`, кэш core.tesseract): новый блок подписи `origin = "tesseract"`,
+      у таблицы `caption_link = "tesseract"`; если подпись не найдена или неоднозначна — `caption_review`.
     """
+    # подписи, восстановленные прошлым запуском по Tesseract, строятся заново
+    if any(b.get("origin") == "tesseract" for b in parsed["blocks"]):
+        parsed["blocks"][:] = [b for b in parsed["blocks"] if b.get("origin") != "tesseract"]
     blocks = [b for b in parsed["blocks"] if b.get("block_id") and "_" in b["block_id"]]
     by_id = {b["block_id"]: b for b in blocks}
     order = {b["block_id"]: i for i, b in enumerate(blocks)}
     # сброс достроенного прошлым запуском: результат зависит только от разбора Docling
     for b in blocks:
-        if b.pop("caption_link", None) == "layout":
+        b.pop("caption_review", None)
+        if b.pop("caption_link", None) in ("layout", "tesseract"):
             for cid in b.get("caption_ids", []):
                 by_id.get(cid, {}).pop("caption_of", None)
             b["caption_ids"] = []
@@ -506,6 +733,12 @@ def link_structure(parsed: dict, page_text=None) -> dict:
         if titles:
             t["title_ids"] = [x["block_id"] for x in titles]
 
+    # подписи таблиц на сканах по Tesseract
+    if _recover_scan_captions(parsed, ocr_words):
+        blocks = [b for b in parsed["blocks"] if b.get("block_id") and "_" in b["block_id"]]
+        by_id = {b["block_id"]: b for b in blocks}
+        order = {b["block_id"]: i for i, b in enumerate(blocks)}
+
     # ссылки из текста на таблицы и рисунки
     texts = [b for b in blocks if b.get("kind") in ("text", "paragraph", "list_item") and not b.get("caption_of")]
     for t in blocks:
@@ -520,6 +753,11 @@ def link_structure(parsed: dict, page_text=None) -> dict:
         hits.sort(key=lambda x: (abs(x.get("page", 0) - t.get("page", 0)), order[x["block_id"]]))
         if hits:
             t["mention_ids"] = [x["block_id"] for x in hits[:MAX_MENTIONS]]
+
+    # таблицы, где Docling склеил столбцы и заполнил ячейки текстом, которого нет в видимом слое PDF
+    for t in blocks:
+        if t.get("kind") == "table" and t.get("cells") and page_text and _contaminated_cells(t):
+            _regrid_from_pdf(t, page_text(t["page"]))
 
     # числа внутри рисунков
     for f in blocks:
@@ -539,8 +777,10 @@ def link_structure(parsed: dict, page_text=None) -> dict:
                 if not in_caption and _NUMBER_RE.match(w.text.strip()):
                     nums.append({"text": w.text.strip(), "bbox": box})
             if nums:
+                _mark_axis_ticks(nums)
                 f["chart_numbers"] = nums
-                flags.append("chart_unstructured")
+                if any(not n.get("axis") for n in nums):  # только шкала — значений на рисунке нет
+                    flags.append("chart_unstructured")
         if flags:
             f["flags"] = flags
         else:

@@ -219,12 +219,15 @@ def test_production_adapter_runs_grounding_normalization_and_export(tmp_path, mo
     assert _csv(out / "measurements.csv")[0]["device_id"] == "DV1"
 
 
-def test_model_marks_wrong_block_and_figure_without_confirming_values(tmp_path, monkeypatch):
+@pytest.mark.parametrize("image_reading", [False, True])
+def test_model_marks_wrong_block_and_figure_without_confirming_values(tmp_path, monkeypatch, image_reading):
     raw = document()
     raw["blocks"].extend([
         dict(block_id="p3_c2", kind="caption", page=3, text="Figure 7. Stability curve.", caption_of="p3_f1"),
         dict(block_id="p3_f1", kind="picture", page=3, text="Stability plot", label="Figure 7", caption_ids=["p3_c2"]),
     ])
+    if image_reading:
+        raw["blocks"][-1].update(text="Stability plot 18.5%", chart_values=[{"value": "18.5", "printed": True}])
     pdf_path = tmp_path / "DUMMY.pdf"
     _stage_fixture_pdf(raw, pdf_path, monkeypatch)
     fixture = answers()

@@ -25,11 +25,11 @@ passes:
     entities: [Publication, Material]
     sections: ['abstract', 'material|method|experimental', 'introduction']
     terms: ['\bdoi\b', 'perovskite|absorber|bandgap|cigs|cdte|kesterite|sb2se3|thin.film', 'abstract', 'dopant|doped|concentration|sample']
-    priority_table_terms: ['\b(?:sample|composition|concentration|stoichiometry)\b']
+    priority_table_terms: ['\b(?:sample|composition|concentration|stoichiometry|homo|bandgap)\b|λ\s*max|\behomo\b']
     table_boost: 12
     kinds: [title, section_header, text, paragraph, caption, table, list_item]
   - id: devices_layers
-    part_input_bytes: 32000
+    part_input_bytes: 20000
     max_output_tokens: 12288
     prompt: devices_layers.md
     entities: [Device, Layer]
@@ -54,6 +54,7 @@ passes:
     prompt: results.md
     entities: [Result]
     part_input_bytes: 30000
+    table_rows_per_part: 3
     part_prior_entities: [Material, Device, Measurement]
     input_prior_sources: [Device, Measurement]
     input_prior_fields:

@@ -60,6 +60,8 @@ data/packs/solar/{dev,dev_gold,test,tools,submission_template}
 | Разбор PDF (с кэшем) | `python -m core.parse data/packs/solar/test --domain solar --set test` | `data/parsed/solar/test/*.json` |
 | Импорт эталона | `python -m eval.convert_gold --pack data/packs/rag --set dev --domain rag` | `data/gold/rag/dev/` + `report.md` |
 | Привязка записей конвейера | `python -m core.batch in.jsonl out.jsonl --domain rag --set dev` | записи + `_ground` |
+| Качество извлечения по эталону (найдено значений, точность, причины пропусков, сравнение с прошлым прогоном) | `python -m eval.quality_report --domain rag --db data/runs/x.sqlite --baseline-archives <архивы прошлого прогона>` | таблица по статьям, `--json` — полный отчёт |
+| Значения с графиков (платно, KIE) | `python -m core.charts data/packs/rag/dev --domain rag --set dev --mode on` | кэш `data/cache/charts/`; в конвейере — `VINITI_CHARTS=cache` |
 | Сверка с официальным чекером по записям | `python -m eval.checker_agreement <папка CSV> --domain rag --set dev --ocr --gold data/packs/rag/dev_gold` | ложные verified, полнота по эталону, разбивка по категориям источников |
 | Оценка подбора цитат | `python -m eval.eval_quotes --domain solar` | таблица в консоли |
 | Библиография | `python -m core.bibliography data/packs/solar/dev --domain solar --gold data/packs/solar/dev_gold/publications.csv` | сверка с эталоном |
@@ -68,6 +70,29 @@ data/packs/solar/{dev,dev_gold,test,tools,submission_template}
 | Все тесты | `pytest` | ~2 мин, включая повторный разбор Docling |
 
 Тесты, которым нужны PDF или кэш разбора, пропускаются, если данных нет.
+
+### Боевой прогон через KIE (рекомендуемый режим)
+
+```bash
+VINITI_PYTHON=D:/Projects/viniti-venv/Scripts/python.exe scripts/run_round.sh final2 solar:D021 rag:D002
+```
+
+Статьи идут параллельно (`MAXJ`, по умолчанию 4), у каждой своя БД и отчёт в `data/runs/<имя>/`; `run_info.txt` —
+время, коммит и режим. По умолчанию — режим «C» из финала (`docs/verification/summary_2026-11-22.md`: 89 % найденного,
+≈ 10 мин на статью):
+
+| Переменная | По умолчанию | Что делает |
+|---|---|---|
+| `VINITI_PART_WORKERS` | 4 | части одного этапа отправляются модели одновременно (1 — по очереди) |
+| `KIE_NO_THINK_STAGES` | `publication_materials,publication_datasets_tasks,configurations` | этапы без рассуждений модели (пусто — рассуждения везде) |
+| `VINITI_RECALL` | 1 | результаты из непокрытых ячеек таблиц и проход добора пропущенных чисел |
+| `VINITI_TOLERANT` | 1 | сбой части или этапа не останавливает статью |
+| `VINITI_CHARTS` | on | чтение значений с графиков (кэш `data/cache/charts/`) |
+| `VINITI_PRESUME_SCOPE` | 1 | статья, отправленная фильтром на ручную проверку только из-за признаков `presumed` (Solar: «изготовлен прибор», «однопереходный»), принимается с явной причиной; без этого на dev Solar 10 из 19 статей в теме не попадали в выгрузку |
+| `VINITI_CHART_COMPLETE` | 1 | второй проход «дочитать» для плотных рисунков RAG (≥ 20 значений) |
+| `MAXJ`, `SET`, `REVIEWS` | 4, dev, — | процессов одновременно; набор; JSON ручных решений об отборе (`cli --reviews`) |
+
+Итог по эталону: `python -m eval.quality_report --domain solar --db data/runs/<имя>/solar_D021.sqlite`.
 
 **Порядок для нового набора:** `core.parse` → (для dev) `eval.convert_gold` → `core.batch` на записях роли 3.
 
@@ -91,7 +116,7 @@ Unicode); `image_little_text` — картинка на большей част�
 
 Без `--ocr` чекер RAG не читает страницы-сканы, и **все** цитаты на них остаются неподтверждёнными — это не
 ошибка привязки. Для сравнимых цифр запускайте `check_submission.py … --ocr --tesseract "<путь к tesseract>"`
-или `eval.checker_agreement … --ocr` (Tesseract — см. выше). Стык с ядром и интерфейсом — `docs/integration_role2.md`.
+или `eval.checker_agreement … --ocr` (Tesseract — см. выше). Стык с ядром и интерфейсом — `docs/pdf_contract.md`.
 
 ## Python API
 
