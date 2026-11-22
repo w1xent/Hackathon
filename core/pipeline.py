@@ -1,6 +1,7 @@
 """Orchestrate independent PDF, extraction, evidence and rule adapters."""
 
 import math
+import os
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -226,7 +227,7 @@ def process_article(article: Article, stages: Stages, store: Store, mode="pipeli
             extraction_issues = ()
             if isinstance(extracted, Extraction):
                 processing = extracted.processing
-                if processing["incomplete"]:
+                if processing["incomplete"] and os.environ.get("VINITI_TOLERANT") != "1":
                     raise IncompleteExtraction(processing)
                 records, extraction_issues = extracted.review.records, extracted.review.issues
             else:

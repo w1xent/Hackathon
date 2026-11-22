@@ -3,6 +3,7 @@
 from dataclasses import asdict, dataclass, field
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
@@ -21,6 +22,12 @@ from core.result_records import refine_results
 from core.solar_records import make_table_record, table_record_value
 
 
+def _tolerant() -> bool:
+    """Терпимый режим (VINITI_TOLERANT=1): сбой части не останавливает статью и остальные части этапа,
+    сбой сервера повторяется один раз, висячие связи снимаются. По умолчанию выключен."""
+    return os.environ.get("VINITI_TOLERANT") == "1"
+
+
 _FIGURE_REFERENCE = re.compile(r"\b(?:fig\.?|figure)\s*(\d+)\b", re.I)
 _FIGURE_KINDS = {"picture", "chart", "figure"}
 _CHART_INSTRUCTIONS = (
@@ -30,6 +37,11 @@ _CHART_INSTRUCTIONS = (
 )
 _STOP_REQUESTS = {"authorization", "billing_required", "missing_token", "rate_limit"}
 _GATEWAY_STATUS = {502, 503, 504}
+
+
+def _retries_used(result):
+    return sum(max(0, entry.get("requests", 0) - 1)
+               for entries in (result.parts, result.request_log) for entry in entries)
 
 
 class PassSpec(BaseModel):
@@ -47,6 +59,7 @@ class PassSpec(BaseModel):
     part_input_bytes: int | None = Field(default=None, gt=0)
     table_rows_per_part: int | None = Field(default=None, gt=0)
     part_selection: Literal["context"] | None = None
+    table_rows_per_part: int | None = Field(default=None, gt=0)  # используется в _split_table, не было объявлено
     max_output_tokens: int | None = Field(default=None, gt=0)
     part_prior_entities: list[str] | None = None
     input_prior_fields: dict[str, list[str]] | None = None
@@ -128,7 +141,7 @@ class ExtractionResult:
         for item in self.diagnostics:
             if item.code in source_codes or (item.stage == "ground" and item.code in {"needs_review", "visual_only"}):
                 source_review.append(asdict(item))
-            elif item.code not in {"cache_write", "table_copy"}:
+            elif item.code not in {"cache_write", "table_copy", "dangling_link_dropped"}:
                 failures.append(asdict(item))
         incomplete = self.status != "skipped" and (
             not self.links_valid or bool(failures or unprocessed)
@@ -242,6 +255,8 @@ class _Document:
             if spec.part_selection == "context" and block["kind"] == "table":
                 score += 1
             captioned_figure = spec.include_captioned_figures and block["kind"] in {"picture", "chart"} and captions
+            if "Result" in spec.entities and block.get("kind") == "table" and re.search(r"\d", searchable):
+                score = max(score, 1)  # таблица с числами без ключевых слов не выпадает из контекста результатов
             if not chart_values and (not (score or priority_table or captioned_figure) or not searchable.strip()):
                 continue
             if block.get("kind") == "table":
@@ -491,7 +506,7 @@ class Extractor:
                         result.requests_used += 1
                         start = perf_counter()
                         request_event = {"stage": spec.id, "key": key, "source_ids": sorted(allowed_ids),
-                                         "status": "started",
+                                         "status": "started", "requests": 1,
                                          "max_output_tokens": llm.generation_options(stage_options).max_tokens}
                         result.request_log.append(request_event)
 
@@ -502,8 +517,22 @@ class Extractor:
                             }))
 
                         kwargs = {"on_response": save_raw} if path is not None else {}
-                        answer = llm.generate(system_prompt=instructions, user_prompt=_json(request),
-                                              response_model=response, options=stage_options, **kwargs)
+                        can_retry = _tolerant() and (remaining is None or remaining > 1) and (
+                            max_gateway_retries is None or _retries_used(result) < max_gateway_retries
+                        )
+                        attempts = 2 if can_retry else 1
+                        for attempt in range(attempts):
+                            try:
+                                answer = llm.generate(system_prompt=instructions, user_prompt=_json(request),
+                                                      response_model=response, options=stage_options, **kwargs)
+                                break
+                            except LLMError as retry_exc:
+                                retryable = (retry_exc.status in _GATEWAY_STATUS if max_gateway_retries is not None
+                                             else retry_exc.code in {"service_unavailable", "timeout", "network_error"})
+                                if attempt == attempts - 1 or not retryable:
+                                    raise
+                                result.requests_used += 1
+                                request_event["requests"] += 1
                         request_event["status"] = "completed"
                 except (LLMError, OSError) as exc:
                     if isinstance(exc, OSError):
@@ -798,8 +827,7 @@ class Extractor:
             return
         accepted = {entity: {} for entity in spec.entities}
         halt_requests = False
-        retries_left = (None if max_gateway_retries is None else
-                        max_gateway_retries - sum(max(0, part["requests"] - 1) for part in result.parts))
+        retries_left = None if max_gateway_retries is None else max_gateway_retries - _retries_used(result)
         first_part = len(result.parts)
         for number, blocks in enumerate(groups, 1):
             payload = {**request, "blocks": blocks}
@@ -1275,7 +1303,37 @@ class Extractor:
                         accepted.append(originals[entity, data.get(key)])
             result.records[entity] = accepted
 
+    def _drop_dangling_links(self, result):
+        """Терпимый режим: ссылка на сущность, которой нет среди извлечённых, снимается (поле -> null / из списка),
+        вместо того чтобы признать всю статью неполной."""
+        ids = {entity: {getattr(row, self.models.schema.entities[entity].id_field) for row in rows}
+               for entity, rows in result.records.items()}
+        dropped = set()
+        for entity, rows in result.records.items():
+            spec = self.models.schema.entities[entity]
+            for i, row in enumerate(rows):
+                update = {}
+                for name, field_spec in spec.fields.items():
+                    ref, value = field_spec.reference, getattr(row, name, None)
+                    if ref is None or value is None:
+                        continue
+                    if ref.many:
+                        kept = [v for v in value if v in ids.get(ref.entity, set())]
+                        if len(kept) != len(value):
+                            update[name] = kept or None
+                            dropped.update(f"{entity}.{name} -> {ref.entity}/{v}" for v in value if v not in kept)
+                    elif value not in ids.get(ref.entity, set()):
+                        update[name] = None
+                        dropped.add(f"{entity}.{name} -> {ref.entity}/{value}")
+                if update:
+                    rows[i] = row.model_copy(update=update)
+        if dropped:
+            result.diagnostics[:] = [d for d in result.diagnostics if not (d.code == "unresolved_link" and d.detail in dropped)]
+            result.diagnostics.extend(Diagnostic("final", "dangling_link_dropped", d) for d in sorted(dropped))
+
     def _finish(self, result):
+        if _tolerant():
+            self._drop_dangling_links(result)
         self._check_links(result, "final", only=result.records)
         if len(result.records.get(self.publication, [])) != 1:
             result.diagnostics.append(Diagnostic("final", "missing_publication", "Expected one publication row."))

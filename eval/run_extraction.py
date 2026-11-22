@@ -118,6 +118,9 @@ def main():
     if args.max_gateway_retries is not None and args.max_gateway_retries < 0:
         parser.error("Use a nonnegative gateway retry limit")
     docs = [json.loads(path.read_bytes()) for path in args.parsed]
+    from core.charts import enrich as read_charts
+    for doc in docs:
+        read_charts(doc, domain=args.domain)
     ids = [doc["publication_id"] for doc in docs]
     if len(set(ids)) != len(ids) or any(not isinstance(pid, str) or not pid.isascii()
                                       or not pid.replace("-", "").replace("_", "").isalnum() for pid in ids):
