@@ -5,8 +5,7 @@ from decimal import Decimal
 import hashlib
 import json
 import re
-import pint
-from core.normalize import normalize_record, unit_name, UNITS
+from core.normalize import normalize_record, unit_name, UNITS, UNIT_ERRORS
 from core.contracts import missing
 
 
@@ -37,7 +36,7 @@ def measurement_conditions(row):
             try:
                 quantity = UNITS.Quantity(Decimal(match[1]), unit_name(match[2])).to('V/s')
                 conditions['scan_rate'] = {'value': float(quantity.magnitude), 'unit': 'V/s'}
-            except (ValueError, ArithmeticError, pint.PintError):
+            except UNIT_ERRORS:
                 # Preserve unparsed source strings; never use them as a numeric match.
                 conditions['scan_rate'] = rate
     return conditions

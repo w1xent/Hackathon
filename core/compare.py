@@ -1,9 +1,8 @@
 """Explicit comparison decisions; unknown context never counts as a match."""
 import math
 from decimal import Decimal, InvalidOperation
-import pint
 from core.contracts import missing
-from core.normalize import normalize_record, normalize_illumination, UNITS, unit_name
+from core.normalize import normalize_record, normalize_illumination, UNITS, UNIT_ERRORS, unit_name
 from core.rules import canonical_metric, context, effective_k, load_rules, metric_spec
 
 
@@ -83,7 +82,7 @@ def compare_records(left: dict, right: dict, domain: str) -> dict:
                 reasons = [r for r in reasons if r["field"] not in {"active_area", "area_unit"}]
             elif area_a <= 0 or area_b <= 0:
                 reasons.append({"field": "active_area", "reason": "invalid_area"})
-        except (KeyError, TypeError, ValueError, InvalidOperation, pint.PintError) as exc:
+        except (KeyError, InvalidOperation, *UNIT_ERRORS) as exc:
             # A malformed area never makes a comparison pass.
             if not any(r["field"] in {"active_area", "area_unit"} for r in reasons):
                 reasons.append({"field": "active_area", "reason": "invalid_area", "message": str(exc)})

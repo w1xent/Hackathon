@@ -3,6 +3,7 @@ from copy import deepcopy
 from decimal import Decimal
 import math
 import re
+import tokenize
 import pint
 from core.rules import metric_spec
 from core.contracts import adapt_record
@@ -16,6 +17,10 @@ ALIASES = {"%": "percent", "fraction": "dimensionless", "ratio": "dimensionless"
            "1": "dimensionless", "tokens": "token", "words": "word", "chars": "character",
            "mA/cm²": "mA/cm^2", "mW/cm²": "mW/cm^2", "W/m²": "W/m^2"}
 SCALE_UNITS = {"fraction": "dimensionless", "percent": "percent"}
+# pint разбирает строку единицы токенизатором Python: на тексте вроде «Cohen's κ» или «3x» он бросает
+# tokenize.TokenError / SyntaxError — это не PintError, и без перехвата падала нормализация всей статьи (RAG D012).
+UNIT_ERRORS = (pint.PintError, ValueError, TypeError, AssertionError, ArithmeticError, tokenize.TokenError,
+               SyntaxError)
 
 
 def unit_name(unit):
@@ -38,7 +43,7 @@ def same_unit(left, right) -> bool:
         return False
     try:
         return UNITS.Quantity(Decimal(1), left).to(right).magnitude == 1
-    except (pint.PintError, ValueError, TypeError, AssertionError):
+    except UNIT_ERRORS:
         return False
 
 
@@ -124,7 +129,7 @@ def normalize_record(record: dict, domain: str) -> dict:
         target_unit = source_unit
     try:
         quantity = UNITS.Quantity(number, source_unit).to(target_unit)
-    except (pint.PintError, ValueError, TypeError, AssertionError):
+    except UNIT_ERRORS:
         return finish("invalid", f"Несовместимые или неизвестные единицы: {source_unit} → {target_unit}.")
     if not math.isfinite(float(quantity.magnitude)):
         return finish("invalid", "Преобразование не дало конечного числа.")
@@ -158,7 +163,7 @@ def normalize_illumination(record: dict) -> dict:
         return result
     try:
         UNITS.Quantity(Decimal(1), unit_name(raw["unit"])).to("mW/cm^2")
-    except (pint.PintError, ValueError, TypeError, AssertionError):
+    except UNIT_ERRORS:
         result["reason"] = "unsupported_intensity_unit"
         return result
     row = normalize_record({"metric": "Pin", "raw": raw}, "solar")

@@ -71,3 +71,13 @@ def test_official_names_and_idempotence():
 def test_rag_percent_and_time():
     assert normalize_record(record('Recall@5', 80, '%'), 'rag')['normalized']['value'] == .8
     assert normalize_record(record('latency', 2, 's'), 'rag')['normalized']['value'] == 2000
+
+
+@pytest.mark.parametrize('unit', ["Cohen's κ", '3x', '1st'])
+def test_unit_text_that_breaks_pint_tokenizer_is_not_fatal(unit):
+    # pint разбирает единицу токенизатором Python; tokenize.TokenError/SyntaxError не должны ронять статью (RAG D012)
+    from core.normalize import same_unit
+    assert same_unit(unit, 'percent') is False
+    result = normalize_record(record('PCE', 0.5, unit), 'solar')
+    assert result['normalization_status'] != 'normalized'
+    assert result['raw'] == {'value': 0.5, 'unit': unit}
