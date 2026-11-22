@@ -110,7 +110,7 @@ def crop_png(pdf: Path, page: int, boxes: list[list[float]]) -> bytes:
 
 def _settings() -> dict:
     from dotenv import dotenv_values
-    cfg = dotenv_values(ROOT / ".env", interpolate=False, encoding="utf-8-sig")
+    cfg = dotenv_values(os.environ.get("VINITI_ENV_FILE") or ROOT / ".env", interpolate=False, encoding="utf-8-sig")
     get = lambda name, default="": (os.environ.get(name, cfg.get(name)) or default).strip()  # noqa: E731
     return {"key": get("KIE_API_KEY"), "base_url": get("KIE_BASE_URL", "https://api.kie.ai/openai/v1").rstrip("/"),
             "model": get("CHART_MODEL") or get("KIE_MODEL"), "timeout": float(get("CHART_TIMEOUT", "300"))}
@@ -217,10 +217,72 @@ def enrich(parsed: dict, pdf: Path | str | None = None, *, domain: str | None = 
             tmp.replace(path)
             stats["read"] += 1
             stats["credits"] += float((entry["usage"] or {}).get("credits_consumed") or 0)
-        b["chart_values"] = entry["values"]
+        values = entry["values"]
+        if domain in COMPLETE_DOMAINS and len(values) >= DENSE_VALUES and os.environ.get("VINITI_CHART_COMPLETE", "1") != "0":
+            values = values + _complete(png, prompt, values, model, reader, mode, cache_dir / domain, stats, log,
+                                        f"{parsed.get('publication_id')} {b['block_id']}")
+        if domain in PRINTED_ONLY_DOMAINS and os.environ.get("VINITI_CHART_ESTIMATES") != "1":
+            # Solar: только напечатанные на рисунке числа. В эталоне нет ни одной оценки по осям, а оценки
+            # нестабильны между прочтениями (D022, рис. 3: 0 и 20 отсчётов) и меняют запросы этапа results.
+            values = [v for v in values if v.get("printed")]
+        b["chart_values"] = values
         b["chart_read"] = {"model": entry["model"], "key": key}
     stats["credits"] = round(stats["credits"], 2)
     return stats
+
+
+PRINTED_ONLY_DOMAINS = {"solar"}  # VINITI_CHART_ESTIMATES=1 — передавать и оценки по осям
+DENSE_VALUES = 20  # столько значений и больше — рисунок плотный, первое чтение часто неполное
+COMPLETE_DOMAINS = {"rag"}
+_COMPLETE = """
+
+Values ALREADY listed from this figure (panel | series | x | value):
+{listed}
+
+List ONLY the data values that are missing from this list: every remaining bar, every segment of a stacked bar and
+its total, every point or number in any panel. Use the same JSON format. Return {{"values": []}} if nothing is missing."""
+
+
+def _value_key(v: dict) -> tuple:
+    return tuple(str(v.get(k) or "").strip().casefold() for k in ("panel", "series", "x", "value"))
+
+
+def _complete(png, prompt, values, model, reader, mode, cache_dir, stats, log, label) -> list[dict]:
+    """Второй проход «дочитать» для плотного рисунка (RAG D010, рис. 4: прочитано 43 значения из 78 —
+    пропущены сегменты составных столбцов). Модели показывают уже прочитанные значения; новые добавляются без повторов."""
+    listed = "\n".join(" | ".join(str(v.get(k) or "-") for k in ("panel", "series", "x", "value")) for v in values)
+    full = prompt + _COMPLETE.format(listed=listed[:6000])
+    key = hashlib.sha256(png + full.encode() + model.encode()).hexdigest()[:24]
+    path = cache_dir / f"{key}.complete.json"
+    if path.exists():
+        got = json.loads(path.read_text(encoding="utf-8"))
+    elif mode != "on" or reader is None:
+        return []
+    else:
+        t0 = time.time()
+        try:
+            got = reader(png, full)
+        except Exception as exc:  # noqa: BLE001 — сбой дочитывания не мешает первому чтению
+            stats["failed"] += 1
+            if log:
+                log(f"{label} (дочитывание): {type(exc).__name__}: {str(exc)[:200]}")
+            return []
+        got = {"model": model, "values": got["values"], "usage": got.get("usage") or {},
+               "seconds": round(time.time() - t0, 1)}
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(got, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(path)
+        stats["credits"] += float((got["usage"] or {}).get("credits_consumed") or 0)
+    seen = {_value_key(v) for v in values}
+    out = []
+    for v in got.get("values") or []:
+        k = _value_key(v)
+        if k not in seen:
+            seen.add(k)
+            out.append({**v, "completion": True})
+    stats["completed_values"] = stats.get("completed_values", 0) + len(out)
+    return out
 
 
 def main(argv=None) -> int:

@@ -280,7 +280,15 @@ def build(domain, pdf_dir, *, provider="kie", cache_dir=Path("data/cache/viniti"
     def classify(document):
         automatic = classifier.classify(document.parsed)
         review = reviews.get(document.article.publication_id)
-        return resolve_review(document.parsed, automatic, **review) if review is not None else automatic
+        if review is not None:
+            return resolve_review(document.parsed, automatic, **review)
+        # VINITI_PRESUME_SCOPE=1: needs_review только из-за признаков «по умолчанию» (presumed в filter.yaml)
+        # оформляется как ручное решение с явной причиной; иначе такие статьи не попадают в выгрузку.
+        presumed = os.environ.get("VINITI_PRESUME_SCOPE") == "1" and classifier.presumption(automatic)
+        if presumed:
+            return resolve_review(document.parsed, automatic, in_scope=True, reason=presumed,
+                                  source_block_ids=list(automatic.source_block_ids))
+        return automatic
 
     def screen(document):
         return screen_document(document, classify(document), bibliography)

@@ -71,6 +71,29 @@ data/packs/solar/{dev,dev_gold,test,tools,submission_template}
 
 Тесты, которым нужны PDF или кэш разбора, пропускаются, если данных нет.
 
+### Боевой прогон через KIE (рекомендуемый режим)
+
+```bash
+VINITI_PYTHON=D:/Projects/viniti-venv/Scripts/python.exe scripts/run_round.sh final2 solar:D021 rag:D002
+```
+
+Статьи идут параллельно (`MAXJ`, по умолчанию 4), у каждой своя БД и отчёт в `data/runs/<имя>/`; `run_info.txt` —
+время, коммит и режим. По умолчанию — режим «C» из финала (`docs/verification/final_results.md`: 93 % найденного,
+≈ 10 мин на статью):
+
+| Переменная | По умолчанию | Что делает |
+|---|---|---|
+| `VINITI_PART_WORKERS` | 4 | части одного этапа отправляются модели одновременно (1 — по очереди) |
+| `KIE_NO_THINK_STAGES` | `publication_materials,publication_datasets_tasks,configurations` | этапы без рассуждений модели (пусто — рассуждения везде) |
+| `VINITI_RECALL` | 1 | результаты из непокрытых ячеек таблиц и проход добора пропущенных чисел |
+| `VINITI_TOLERANT` | 1 | сбой части или этапа не останавливает статью |
+| `VINITI_CHARTS` | on | чтение значений с графиков (кэш `data/cache/charts/`) |
+| `VINITI_PRESUME_SCOPE` | 1 | статья, отправленная фильтром на ручную проверку только из-за признаков `presumed` (Solar: «изготовлен прибор», «однопереходный»), принимается с явной причиной; без этого на dev Solar 10 из 19 статей в теме не попадали в выгрузку |
+| `VINITI_CHART_COMPLETE` | 1 | второй проход «дочитать» для плотных рисунков RAG (≥ 20 значений) |
+| `MAXJ`, `SET`, `REVIEWS` | 4, dev, — | процессов одновременно; набор; JSON ручных решений об отборе (`cli --reviews`) |
+
+Итог по эталону: `python -m eval.quality_report --domain solar --db data/runs/<имя>/solar_D021.sqlite`.
+
 **Порядок для нового набора:** `core.parse` → (для dev) `eval.convert_gold` → `core.batch` на записях роли 3.
 
 Время разбора на CPU: ~1 с/стр. для текстовых PDF, ~6 с/стр. со сканами (OCR). Solar test (90 PDF,

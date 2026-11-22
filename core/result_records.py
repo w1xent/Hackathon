@@ -93,39 +93,62 @@ def _figure_source(row, document):
                or document.blocks.get(source, {}).get("chart_values") for source in _sources(row))
 
 
-def _chart_copies_of_printed(rows, document):
-    """Отсчёты с графика («~324»), повторяющие напечатанное значение той же метрики (рисунок по данным таблицы)."""
-    printed = defaultdict(list)
+_EXAMPLE = re.compile(r"case stud|qualitative (?:comparison|example|analysis|result|case)|showcase|"
+                      r"\ban example\b|\bexample of\b|\ba sample (?:is|of)\b|screenshot|walkthrough", re.I)
+
+
+def _example_figure(row, document):
+    """Значение из рисунка-примера (кейс, качественное сравнение, образец документа): цифры на иллюстрации — часть
+    примера, а не результат (RAG D017: «Additional Case Studies», «A sample is…»). Решает подпись или раздел."""
+    sources = _sources(row)
+    if not sources:
+        return False
+    for source in sources:
+        block = document.blocks.get(source) or {}
+        if block.get("kind") not in {"picture", "chart"}:
+            return False
+        captions = [document.blocks.get(cid, {}) for cid in block.get("caption_ids") or ()]
+        captions += list(block.get("captions") or ())
+        text = " ".join([document.sections.get(source) or ""] + [c.get("text_pdf") or c.get("text") or "" for c in captions])
+        if not _EXAMPLE.search(text):
+            return False
+    return True
+
+
+def _same_cell_repeats(rows, document):
+    """Несколько записей из одной ячейки, совпадающих во всём, кроме названия метрики (то же число, связи,
+    агрегация, k, условия) — одно наблюдение под разными названиями («Number of QA examples» / «Number of examples»);
+    остаётся первая. Разные связи или условия в объединённой ячейке — разные наблюдения, они остаются."""
+    seen, out = {}, set()
     for row in rows:
+        cells = {source for source in _sources(row) if document.sources.get(source, {}).get("parent")}
         value = _number(row.raw_value)
-        if value is not None and not _APPROX.match(str(row.raw_value)) and not _figure_source(row, document):
-            printed[_token(row.metric_name)].append(value)
-    out = set()
-    for row in rows:
-        raw = str(row.raw_value or "")
-        if not (_APPROX.match(raw) and _figure_source(row, document)):
+        if len(cells) != 1 or value is None:
             continue
-        match = _DIGITS.search(raw)
-        value = _number(match.group()) if match else None
-        if value is None or value == 0:
-            continue
-        candidates = printed.get(_token(row.metric_name), [])
-        if any(abs(other - value) <= abs(value) * Decimal("0.02") or abs(other - value * 100) <= abs(value) * 2
-               or abs(other * 100 - value) <= abs(value) * Decimal("0.02") for other in candidates):
+        _core, fields, _hints = _scope(row, "rag" if hasattr(row, "config_id") else "solar")
+        key = (next(iter(cells)), value, fields, _context_hints(row))
+        if key in seen:
             out.add(row.result_id)
+        else:
+            seen[key] = row.result_id
     return out
 
 
 def _non_result(row, domain, document):
     name = _token(row.metric_name)
+    if _example_figure(row, document):
+        return "example_figure_content"
     if domain == "solar" and _MATERIAL_PROPERTIES.fullmatch(name):
         return "material_property"
     if domain == "solar" and name and not _SOLAR_DEVICE_METRIC.search(name):
         return "not_device_metric"  # характеристика материала или плёнки, а не параметр прибора
-    if (domain == "solar" and row.raw_value and row.metric_value is None
-            and not re.search(r"\d", str(row.raw_value))):
+    if (row.raw_value and row.metric_value is None and not re.search(r"\d", str(row.raw_value))):
         # словесное «значение» («highest efficiency») без числа; пустое значение с missing_reason — по контракту
         return "no_numeric_value"
+    if domain == "solar" and _APPROX.match(str(row.raw_value or "")) and _figure_source(row, document):
+        # оценка по осям графика («~0.304»): в эталоне Solar все 367 значений с рисунков — напечатанные числа,
+        # а оценки меняются от прочтения к прочтению (D022: 6 и 20 отсчётов в двух запусках)
+        return "estimated_chart_value"
     if domain == "solar" and _cell_text_off_page(row, document):
         return "cell_text_not_in_pdf"
     if domain == "solar" and _sources(row) and all(
@@ -241,9 +264,9 @@ def refine_results(rows, domain, document):
                 replacements[key] = next(iter(peers))
                 removals[key] = "abstract_or_duplicate_with_table_source"
 
+    for key in _same_cell_repeats([row for key, row in valid.items() if key not in removals], document):
+        removals[key] = "same_cell_same_value"
     if domain == "solar":
-        for key in _chart_copies_of_printed([row for key, row in valid.items() if key not in removals], document):
-            removals[key] = "chart_reading_of_printed_value"
         for key in _framing_repeats([row for key, row in valid.items() if key not in removals], document):
             removals[key] = "repeat_in_introduction_or_discussion"
 

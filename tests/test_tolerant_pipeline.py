@@ -639,7 +639,7 @@ def test_solar_precision_filters():
     ])
     kept, removed = refine_results(rows, "solar", _Document(_solar_doc()))
     assert {r.result_id for r in kept} == {"TABLE", "VISIBLE"}
-    assert removed == {"CHART_COPY": "chart_reading_of_printed_value", "NO_NUMBER": "no_numeric_value",
+    assert removed == {"CHART_COPY": "estimated_chart_value", "NO_NUMBER": "no_numeric_value",
                        "OFFPAGE": "cell_text_not_in_pdf", "INTRO_REPEAT": "repeat_in_introduction_or_discussion",
                        "CONCLUSION": "conclusion_repeat"}
 
@@ -647,7 +647,7 @@ def test_solar_precision_filters():
 def test_solar_unique_intro_and_chart_values_stay():
     from core.result_records import refine_results
     from core.extract import _Document
-    rows = _solar_rows([("INTRO_OWN", "PCE", "21.1", ["p2_x1"]), ("CHART", "PCE", "~17.0", ["p6_f1"])])
+    rows = _solar_rows([("INTRO_OWN", "PCE", "21.1", ["p2_x1"]), ("CHART", "PCE", "17.0", ["p6_f1"])])
     kept, removed = refine_results(rows, "solar", _Document(_solar_doc()))
     assert {r.result_id for r in kept} == {"INTRO_OWN", "CHART"} and not removed
 
@@ -663,3 +663,104 @@ def test_recall_skips_spread_after_plus_minus():
     result.parts.append({"stage": "results", "status": "completed", "block_ids": ["p5_t1"], "cell_ids": ["p5_t1_r1c0"]})
     values = {c["value"] for c in recall.uncovered_candidates(_Document(parsed), result)}
     assert values == {"305", "324"}
+
+
+# ---------------------------------------------------------------- точность RAG и дочитывание графиков
+
+def _rag_rows(specs):
+    extractor = Extractor("rag")
+    return [extractor.models.validate_record("Result", {
+        "publication_id": "DUMMY", "result_id": rid, "metric_name": name, "raw_value": value,
+        "result_origin": "primary", "provenance": {"source_block_ids": sources}}) for rid, name, value, sources in specs]
+
+
+def _rag_doc():
+    parsed = document()
+    parsed["domain"] = "rag"
+    parsed["blocks"] += [
+        {"block_id": "p15_f1", "kind": "picture", "page": 15, "label": "Figure 6", "caption_ids": ["p15_c1"],
+         "chart_values": [{"value": "9"}]},
+        {"block_id": "p15_c1", "kind": "caption", "page": 15, "text_pdf": "Figure 6: Case study of multi-hop numerical extraction."},
+        {"block_id": "p12_f1", "kind": "picture", "page": 12, "label": "Figure 4", "caption_ids": ["p12_c1"],
+         "chart_values": [{"value": "65.8"}]},
+        {"block_id": "p12_c1", "kind": "caption", "page": 12, "text_pdf": "Figure 4: Accuracy vs number of examples."},
+        {"block_id": "p7_t2", "kind": "table", "page": 7, "text": "", "cells": [
+            {"cell_id": "p7_t2_r0c1", "row": 0, "col": 1, "header": True, "text_pdf": "Wikipedia"},
+            {"cell_id": "p7_t2_r1c1", "row": 1, "col": 1, "text_pdf": "165"}]},
+    ]
+    return parsed
+
+
+def test_rag_example_figures_and_same_cell_repeats():
+    from core.result_records import refine_results
+    from core.extract import _Document
+    rows = _rag_rows([
+        ("CASE", "percentage", "2.71", ["p15_f1"]),
+        ("DATA_FIG", "Accuracy", "65.8", ["p12_f1"]),
+        ("CELL_A", "Number of QA examples", "165", ["p7_t2_r1c1"]),
+        ("CELL_B", "Number of examples", "165", ["p7_t2_r1c1"]),
+        ("WORDS", "number of domains", "five", ["p7_t2_r1c1"]),
+    ])
+    kept, removed = refine_results(rows, "rag", _Document(_rag_doc()))
+    assert {r.result_id for r in kept} == {"DATA_FIG", "CELL_A"}
+    assert removed == {"CASE": "example_figure_content", "CELL_B": "same_cell_same_value", "WORDS": "no_numeric_value"}
+
+
+def test_chart_completion_pass_adds_only_missing_values(tmp_path, monkeypatch):
+    from core import charts
+    calls = []
+    first = [{"panel": "a", "series": "S", "x": str(i), "value": str(i), "unit": None, "printed": True} for i in range(25)]
+
+    def reader(_png, prompt):
+        calls.append(prompt)
+        if "ALREADY listed" in prompt:
+            return {"values": first[:2] + [{"panel": "b", "series": "T", "x": "q", "value": "7.5", "printed": False}],
+                    "usage": {"credits_consumed": 0.5}}
+        return {"values": first, "usage": {"credits_consumed": 1.0}}
+
+    monkeypatch.setattr(charts, "crop_png", lambda *_a, **_k: b"png")
+    parsed = {"publication_id": "X", "domain": "rag", "pdf": "x.pdf", "blocks": [
+        {"block_id": "p1_f1", "kind": "picture", "page": 1, "label": "Figure 1", "bbox": [0, 0, 300, 300],
+         "caption_ids": []}]}
+    stats = charts.enrich(parsed, "x.pdf", domain="rag", mode="on", reader=reader, model="m", cache_dir=tmp_path)
+    values = parsed["blocks"][0]["chart_values"]
+    assert len(calls) == 2 and len(values) == 26 and values[-1]["completion"] and stats["completed_values"] == 1
+    # из кэша — без запросов; при VINITI_CHART_COMPLETE=0 второго прохода нет
+    parsed["blocks"][0].pop("chart_values")
+    charts.enrich(parsed, "x.pdf", domain="rag", mode="cache", model="m", cache_dir=tmp_path)
+    assert len(parsed["blocks"][0]["chart_values"]) == 26 and len(calls) == 2
+    monkeypatch.setenv("VINITI_CHART_COMPLETE", "0")
+    charts.enrich(parsed, "x.pdf", domain="rag", mode="cache", model="m", cache_dir=tmp_path)
+    assert len(parsed["blocks"][0]["chart_values"]) == 25
+
+
+# ---------------------------------------------------------------- Solar: только напечатанные значения с графиков
+
+def test_solar_charts_keep_only_printed_values(tmp_path, monkeypatch):
+    from core import charts
+    monkeypatch.setattr(charts, "crop_png", lambda *_a, **_k: b"png")
+    values = [{"panel": None, "series": "A", "x": "1", "value": "21.3", "printed": True},
+              {"panel": None, "series": "A", "x": "2", "value": "19.8", "printed": False}]
+
+    def reader(_png, _prompt):
+        return {"values": values, "usage": {}}
+
+    def run():
+        parsed = {"publication_id": "X", "domain": "solar", "pdf": "x.pdf", "blocks": [
+            {"block_id": "p1_f1", "kind": "picture", "page": 1, "label": "Figure 1", "bbox": [0, 0, 300, 300],
+             "caption_ids": []}]}
+        charts.enrich(parsed, "x.pdf", domain="solar", mode="on", reader=reader, model="m", cache_dir=tmp_path)
+        return [v["value"] for v in parsed["blocks"][0]["chart_values"]]
+
+    assert run() == ["21.3"]
+    monkeypatch.setenv("VINITI_CHART_ESTIMATES", "1")
+    assert run() == ["21.3", "19.8"]
+
+
+def test_solar_estimated_chart_results_removed():
+    from core.result_records import refine_results
+    from core.extract import _Document
+    rows = _solar_rows([("EST", "Voc", "~0.304", ["p6_f1"]), ("PRINTED_FIG", "PCE", "17.4", ["p6_f1"]),
+                        ("TEXT_APPROX", "PCE", "~17", ["p2_x1"])])
+    kept, removed = refine_results(rows, "solar", _Document(_solar_doc()))
+    assert {r.result_id for r in kept} == {"PRINTED_FIG", "TEXT_APPROX"} and removed == {"EST": "estimated_chart_value"}

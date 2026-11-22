@@ -20,6 +20,7 @@ criteria:
   - id: fabricated_device
     effect: positive
     required: true
+    presumed: true
     reason: Найдено описание изготовления или экспериментального измерения прибора.
     patterns:
       - '\bwe (?:fabricated|prepared|manufactured) (?:[\w-]+ ){0,7}(?:solar cells?|photovoltaic devices?|devices|modules)\b'
@@ -33,6 +34,7 @@ criteria:
   - id: single_junction
     effect: positive
     required: true
+    presumed: true
     reason: Найден признак однопереходной архитектуры.
     patterns:
       - '\bsingle[- ]junction (?:thin[- ]film )?(?:solar cells?|devices?|modules?|architecture)\b'
