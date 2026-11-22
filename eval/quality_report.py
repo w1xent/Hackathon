@@ -2,8 +2,10 @@
 разбивка по типу источника, статусы привязки и причины пропусков.
 
 Вход — SQLite штатного прогона (`cli.py run … --db`) и/или архивы извлечения (`eval.run_extraction --output`).
-«Найдено» — та же страница и то же число, что в эталоне (`results.csv`); значения, которые сам эталон оценил по
-графику («~», «≈», «approximately»), засчитываются с допуском 3% размаха значений страницы или 3% значения.
+Числовое покрытие — только совпадение числа и страницы, НЕ качество записи.
+Строгое сопоставление выполняет eval.score_extraction с полными сущностями,
+метриками, единицами, экспериментальным контекстом и проверкой источника.
+Произвольные допуски для графиков и пересчёт процентов без единиц не применяются.
 
     python -m eval.quality_report --domain rag --db data/runs/proto5/D016.sqlite data/runs/proto5/D010.sqlite
     python -m eval.quality_report --domain rag --db data/runs/new.sqlite --baseline-archives data/runs/full5b/archives/rag
@@ -29,20 +31,26 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-APPROX = re.compile(r"[~≈]|approx", re.I)
-_NUM = re.compile(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?")
+
+
+def first_value(*values):
+    return next((v for v in values if v is not None and v != ""), None)
 
 
 def num(value) -> float | None:
-    m = _NUM.search(str(value or "").replace("−", "-").replace(",", ""))
-    return float(m.group()) if m else None
+    from core.numbers import parse_number, split_reported, decimal_or_none
+    parts = split_reported(value)
+    if parts and parts.get("asymmetric"):
+        return None
+    amount, status, _, _ = parse_number(parts["value"] if parts else value, {}, None)
+    if status != "parsed":
+        amount = decimal_or_none(parts["value"] if parts else value)
+    return float(amount) if amount is not None else None
 
 
 def same(a: float | None, b: float | None) -> bool:
-    """Равенство с учётом записи в процентах и долях (0.78 и 78%)."""
-    if a is None or b is None:
-        return False
-    return any(abs(x - y) <= 1e-9 + 1e-6 * max(abs(x), abs(y)) for x, y in ((a, b), (a * 100, b), (a, b * 100)))
+    # Diagnostic equality only. Units and scale belong to the record evaluator.
+    return a is not None and b is not None and a == b
 
 
 def kind_of(gold: dict) -> str:
@@ -77,17 +85,38 @@ def from_db(path: Path, domain: str | None = None) -> dict[str, dict]:
         proc = json.loads(processing) if processing else {}
         out.setdefault(pid, {"preds": [], "parts": [], "status": None, "in_scope": None})
         out[pid].update(status=status, parts=proc.get("parts", []) or out[pid]["parts"])
-    sources = {}
+    sources, source_fields = {}, {}
     for pid, rid, position, page, payload in con.execute(
             "select publication_id, record_id, position, page, payload from sources where table_name='results'" + where, args):
         if position == 0:
-            sources[(pid, rid)] = (page, (json.loads(payload) if payload else {}).get("status"))
+            source_fields[(pid, rid)] = json.loads(payload) if payload else {}
+            sources[(pid, rid)] = (page, source_fields[(pid, rid)].get("status"))
     for pid, rid, fields in con.execute("select publication_id, record_id, fields from records where table_name='results'" + where, args):
         f = json.loads(fields)
         page, status = sources.get((pid, rid), (None, None))
         out.setdefault(pid, {"preds": [], "parts": [], "status": None, "in_scope": None})
-        out[pid]["preds"].append({"page": page, "raw_value": f.get("raw_value") or f.get("metric_value"),
+        out[pid]["preds"].append({"page": page, "raw_value": first_value(f.get("raw_value"), f.get("metric_value")),
                                   "status": status, "source_figure": f.get("source_figure")})
+    if domain:
+        from core.models import load_schema
+        entities = {Path(e.csv_file).stem: (name, e.id_field) for name, e in load_schema(domain).entities.items()}
+        for pid, table, rid, fields in con.execute(
+                "select publication_id, table_name, record_id, fields from records where domain = ?", (domain,)):
+            if table not in entities or pid not in out:
+                continue
+            name, id_field = entities[table]
+            row = {**json.loads(fields), "publication_id": pid, id_field: rid}
+            if table == "results":
+                page, status = sources.get((pid, rid), (None, None))
+                row["source_page"] = first_value(row.get("source_page"), page)
+                for column in ("table", "figure", "section", "fragment"):
+                    key = "source_" + column
+                    row[key] = first_value(row.get(key), source_fields.get((pid, rid), {}).get(column))
+                row["provenance"] = {"validation": {key: row[key] for key in
+                    ("metric_canonical", "metric_definition_kind", "metric_definition_text") if key in row}}
+                out[pid].setdefault("grounding", []).append({"entity":"Result", "record_id":rid,
+                    "publication_id":pid, "_ground":{"status":status}})
+            out[pid].setdefault("records", {}).setdefault(name, []).append(row)
     con.close()
     return out
 
@@ -103,10 +132,11 @@ def from_archives(paths: list[Path]) -> dict[str, dict]:
         preds = []
         for r in a["records"].get("Result", []):
             prov = r.get("provenance") or {}
-            preds.append({"page": prov.get("source_page"), "raw_value": prov.get("raw_value") or r.get("raw_value"),
+            preds.append({"page": prov.get("source_page"), "raw_value": first_value(prov.get("raw_value"), r.get("raw_value"), r.get("metric_value")),
                           "status": prov.get("grounding_status"), "source_figure": prov.get("source_figure")})
         out[a["publication_id"]] = {"preds": preds, "parts": a.get("parts", []), "status": a.get("status"),
-                                    "in_scope": (a.get("decision") or {}).get("in_scope")}
+                                    "in_scope": (a.get("decision") or {}).get("in_scope"),
+                                    "records": a["records"], "grounding": a.get("grounding", [])}
     return out
 
 
@@ -114,24 +144,16 @@ def from_archives(paths: list[Path]) -> dict[str, dict]:
 
 def match(preds: list[dict], golds: list[dict]) -> list[int | None]:
     """Для каждой эталонной строки — индекс найденного предсказания (каждое не больше одного раза) или None."""
-    by_page: dict[str, list[float]] = {}
-    for g in golds:
-        v = num(g.get("raw_value") or g.get("metric_value"))
-        if v is not None:
-            by_page.setdefault(str(g.get("source_page") or ""), []).append(v)
     used, out = set(), []
     for g in golds:
-        raw = str(g.get("raw_value") or g.get("metric_value") or "")
+        raw = first_value(g.get("raw_value"), g.get("metric_value"))
         gv, gp = num(raw), str(g.get("source_page") or "")
-        vals = by_page.get(gp) or [gv or 0.0]
-        span = (max(vals) - min(vals)) or max(abs(x) for x in vals) or 1.0
-        approx = bool(APPROX.search(raw))
         best = None
         for i, p in enumerate(preds):
             pv = num(p.get("raw_value"))
             if i in used or gv is None or pv is None or str(p.get("page") or "") != gp:
                 continue
-            if same(gv, pv) or approx and (abs(gv - pv) <= 0.03 * span or abs(gv - pv) <= 0.03 * abs(gv)):
+            if same(gv, pv):
                 if best is None or abs(gv - pv) < best[1]:
                     best = (i, abs(gv - pv))
         out.append(best[0] if best else None)
@@ -160,7 +182,7 @@ def miss_cause(gold: dict, parsed: dict | None, part_status: dict[str, str]) -> 
         return "no_page_in_gold"
     if parsed is None:
         return "unknown"
-    locs = _blocks_with_value(parsed, page, gold.get("raw_value") or gold.get("metric_value"))
+    locs = _blocks_with_value(parsed, page, first_value(gold.get("raw_value"), gold.get("metric_value")))
     if not locs:
         return "figure_value_not_in_text" if kind_of(gold) == "figure" else "number_not_in_pdf_text"
     states = {part_status.get(uid) or part_status.get(bid) for uid, bid in locs}
@@ -198,8 +220,8 @@ def evaluate(run: dict[str, dict], gold: dict[str, list[dict]], scope: dict[str,
         causes = Counter(miss_cause(g, parsed, status_map) for g, h in zip(golds, hit) if h is None)
         parts = [p for p in r["parts"] if p.get("stage")]
         row = {"gold": len(golds), "predicted": len(r["preds"]), "found": len(found),
-               "recall": round(len(found) / len(golds), 3) if golds else None,
-               "precision": round(sum(h is not None for h in hit) / len(r["preds"]), 3) if r["preds"] else None,
+               "numeric_coverage": round(len(found) / len(golds), 3) if golds else None,
+               "numeric_hit_fraction": round(sum(h is not None for h in hit) / len(r["preds"]), 3) if r["preds"] else None,
                "by_kind": kinds, "grounding": dict(Counter(p.get("status") for p in r["preds"])),
                "miss_causes": dict(causes), "run_status": r.get("status"), "gold_in_scope": scope.get(pid),
                "parts_failed": sum(p.get("status") not in ("completed", "cached") for p in parts), "parts": len(parts)}
@@ -214,10 +236,29 @@ def evaluate(run: dict[str, dict], gold: dict[str, list[dict]], scope: dict[str,
         for c, n in causes.items():
             total[f"miss:{c}"] += n
     t = dict(total)
-    t["recall"] = round(t["found"] / t["gold"], 3) if t.get("gold") else None
-    t["precision"] = round(sum(per[p]["predicted"] and per[p]["precision"] * per[p]["predicted"] or 0 for p in per)
-                           / t["predicted"], 3) if t.get("predicted") else None
-    return {"publications": per, "total": t}
+    t["numeric_coverage"] = round(t["found"] / t["gold"], 3) if t.get("gold") else None
+    t["numeric_hit_fraction"] = round(t.get("found", 0) / t["predicted"], 3) if t.get("predicted") else None
+    return {"evaluation_contract": "numeric_coverage_v2; not record accuracy", "publications": per, "total": t}
+
+
+def record_evaluation(run, domain, gold_dir):
+    """Delegate semantic identity and units to the existing domain evaluator."""
+    from core.models import load_schema
+    from eval.score_extraction import read_gold, score_solar, score_rag
+    try:
+        gold = read_gold(gold_dir, load_schema(domain), set(run))
+    except (FileNotFoundError, ValueError) as exc:
+        return {"status":"unavailable", "reason":str(exc), "metrics":None}
+    predictions, grounding = {}, []
+    for pid, article in run.items():
+        if "records" not in article:
+            return {"status":"unavailable", "reason":"Full entities missing for " + pid, "metrics":None}
+        for name, rows in article["records"].items():
+            predictions.setdefault(name, []).extend(rows)
+        grounding.extend(article.get("grounding", []))
+    result = (score_solar if domain == "solar" else score_rag)(predictions, gold, grounding)
+    return {"status":"evaluated", "scope":"Saved records before official CSV filtering; full corpus precision is not inferred from numeric coverage.", **result}
+
 
 
 # ------------------------------------------------------------------ вывод
@@ -227,25 +268,34 @@ def _pct(a, b):
 
 
 def render(report: dict, baseline: dict | None = None) -> str:
-    lines = ["| Статья | Найдено | Точность | Таблицы | Текст | Рисунки | Сбоев частей | Статус |",
+    lines = ["Числовое покрытие: совпадение числа и страницы; метрики, единицы и связи здесь НЕ проверяются.", "", "| Статья | Чисел эталона найдено | Доля числовых совпадений | Таблицы | Текст | Рисунки | Сбоев частей | Статус |",
              "|---|---|---|---|---|---|---|---|"]
     for pid, r in report["publications"].items():
         b = (baseline or {}).get("publications", {}).get(pid)
         found = _pct(r["found"], r["gold"]) + (f" (было {b['found']})" if b else "")
         k = r["by_kind"]
-        lines.append(f"| {pid} | {found} | {r['precision'] if r['precision'] is not None else '—'} | "
+        lines.append(f"| {pid} | {found} | {r['numeric_hit_fraction'] if r['numeric_hit_fraction'] is not None else '—'} | "
                      f"{k['table'][0]}/{k['table'][1]} | {k['text'][0]}/{k['text'][1]} | {k['figure'][0]}/{k['figure'][1]} | "
                      f"{r['parts_failed']}/{r['parts']} | {r['run_status'] or '—'} |")
     t = report["total"]
     bt = (baseline or {}).get("total")
     lines.append(f"| **Всего** | **{_pct(t.get('found', 0), t.get('gold', 0))}**"
                  + (f" (было {bt.get('found', 0)}/{bt.get('gold', 0)})" if bt else "")
-                 + f" | {t.get('precision')} | {t.get('table_found', 0)}/{t.get('table_gold', 0)} | "
+                 + f" | {t.get('numeric_hit_fraction')} | {t.get('table_found', 0)}/{t.get('table_gold', 0)} | "
                  f"{t.get('text_found', 0)}/{t.get('text_gold', 0)} | {t.get('figure_found', 0)}/{t.get('figure_gold', 0)} | "
                  f"{t.get('parts_failed', 0)} | |")
     causes = {k[5:]: v for k, v in t.items() if k.startswith("miss:")}
     if causes:
         lines += ["", "Причины пропусков: " + ", ".join(f"{k} {v}" for k, v in sorted(causes.items(), key=lambda x: -x[1]))]
+    strict = report.get("record_evaluation")
+    if strict and strict["status"] == "evaluated":
+        metrics = strict["metrics"]
+        numeric = metrics["numeric_accuracy"]
+        lines += ["", "Сопоставление записей с учётом метрики, единиц, контекста и источника:",
+                  f"Сопоставлено: {metrics['result_detection']['aligned']}; числа совпали на сопоставленных парах: {numeric['correct']}/{numeric['compared']}; строгих совпадений: {metrics['strict_matches']}.",
+                  "Отсутствие подтверждённого контекста/источника не считается правильной записью. Причины и пары — в JSON."]
+    else:
+        lines += ["", "Качество полных записей не оценено: " + (strict["reason"] if strict else "нужны полные сущности и доменный оценщик")]
     return "\n".join(lines)
 
 
@@ -276,14 +326,16 @@ def main(argv=None) -> int:
     run = load(args.db, args.archives)
     gold, scope = load_gold(gold_dir, set(run)), load_scope(gold_dir)
     report = evaluate(run, gold, scope, parsed_root)
+    report["record_evaluation"] = record_evaluation(run, args.domain, gold_dir)
     baseline = None
     if args.baseline_db or args.baseline_archives:
         base_run = {k: v for k, v in load(args.baseline_db, args.baseline_archives).items() if k in run}
         baseline = evaluate(base_run, gold, scope, parsed_root)
+        baseline["record_evaluation"] = record_evaluation(base_run, args.domain, gold_dir)
         report["baseline"] = baseline
     print(render(report, baseline))
     if args.json:
-        args.json.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+        args.json.write_text(json.dumps(report, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     return 0
 
 
