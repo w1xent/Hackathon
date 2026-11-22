@@ -94,7 +94,7 @@ checks:
     source: 'План: chunk_overlap < chunk_size при известных единицах'
 comparison:
   required: [task_id, dataset_id, dataset_version, dataset_split, protocol_id, metric_variant, metric_direction]
-  optional_match: [query_set_id, relevance_definition, evaluation_method]
+  optional_match: [query_set_id, relevance_definition, evaluation_method, statistic]
   contradiction_context: [task_id, dataset_id, dataset_version, dataset_split, protocol_id, metric_variant, configuration_id, experiment_id, query_set_id, relevance_definition]
 
 # These are semantic aliases only with explicit task and variant evidence.

@@ -84,3 +84,14 @@ def test_passport_merges_fields_from_yaml_contract():
     assert '| Recall |' in text
     with pytest.raises(ValueError, match='fields mapping'):
         generate_passport('rag', {'unexpected': []})
+
+
+def test_rag_comparison_preserves_aggregation():
+    a = dict(publication_id='D1', metric='Recall@5', value=.8, unit='fraction',
+             task_id='T', dataset_id='D', dataset_version='v1', dataset_split='test',
+             protocol_id='P', metric_variant='document', metric_direction='higher', aggregation='mean')
+    assert compare_records(a, dict(a), 'rag')['comparable']
+    for aggregation in ('median', None):
+        result = compare_records(a, dict(a, aggregation=aggregation), 'rag')
+        assert not result['comparable']
+        assert any(r['field'] == 'statistic' for r in result['reasons'])

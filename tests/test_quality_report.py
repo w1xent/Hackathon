@@ -216,3 +216,32 @@ def test_sqlite_reader_preserves_semantic_fields_and_source(tmp_path):
     run=qr.from_db(db,'rag')
     assert run['D1']['records']['Result'][0]['source_table']=='Table 1'
     assert qr.record_evaluation(run,'rag',tmp_path/'gold')['metrics']['strict_matches']==1
+
+
+@pytest.mark.parametrize('page', [None, '', 0, -1, 'unknown', '1.5', True])
+def test_numeric_match_requires_positive_page(page):
+    assert qr.match([_p(page, '12')], [_g(page, '12')]) == [None]
+    assert qr.miss_cause(_g(page, '12'), None, {}) == 'no_page_in_gold'
+
+
+def test_archives_filter_domain_and_reject_duplicate_runs(tmp_path):
+    for name, domain in [('solar', 'solar'), ('rag', 'rag')]:
+        (tmp_path / (name+'.json')).write_text(json.dumps({'publication_id':'D021',
+            'domain':domain, 'records':{'Result':[{'source_page':2,'metric_value':0}]}}))
+    run = qr.from_archives([tmp_path], 'rag')
+    assert run['D021']['preds'][0]['page'] == 2
+    assert run['D021']['preds'][0]['raw_value'] == 0
+    with pytest.raises(ValueError, match='Duplicate publication'):
+        qr.from_archives([tmp_path])
+    with pytest.raises(ValueError, match='Duplicate publication'):
+        qr.merge_runs(run, run.copy())
+
+
+def test_sqlite_rejects_publication_collision_between_corpora(tmp_path):
+    path = tmp_path/'mixed.sqlite'
+    with sqlite3.connect(path) as conn:
+        conn.execute('create table attempts(domain, pdf_dir, publication_id)')
+        conn.executemany('insert into attempts values(?,?,?)',
+                         [('rag','dev','D021'), ('rag','test','D021')])
+    with pytest.raises(ValueError, match='across SQLite corpora'):
+        qr.from_db(path, 'rag')

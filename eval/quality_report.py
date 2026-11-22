@@ -80,6 +80,18 @@ def from_db(path: Path, domain: str | None = None) -> dict[str, dict]:
     con = sqlite3.connect(path)
     where = " and domain = ?" if domain else ""
     args = (domain,) if domain else ()
+    # Publication IDs are local to a domain/corpus. Never join unrelated runs.
+    identities = {}
+    for table in ("attempts", "records", "sources"):
+        columns = {row[1] for row in con.execute(f"pragma table_info({table})")}
+        corpus = "pdf_dir" if "pdf_dir" in columns else "''"
+        for pid, entry_domain, pdf_dir in con.execute(
+                f"select distinct publication_id, domain, {corpus} from {table} where 1=1" + where, args):
+            identity = (entry_domain, pdf_dir)
+            if pid in identities and identities[pid] != identity:
+                con.close()
+                raise ValueError(f"Duplicate publication {pid} across SQLite corpora; evaluate runs separately")
+            identities[pid] = identity
     out: dict[str, dict] = {}
     for pid, status, processing in con.execute("select publication_id, status, processing from attempts where 1=1" + where, args):
         proc = json.loads(processing) if processing else {}
@@ -121,7 +133,7 @@ def from_db(path: Path, domain: str | None = None) -> dict[str, dict]:
     return out
 
 
-def from_archives(paths: list[Path]) -> dict[str, dict]:
+def from_archives(paths: list[Path], domain: str | None = None) -> dict[str, dict]:
     """{publication_id: …} из архивов eval.run_extraction (файл или каталог с *.json)."""
     files = [f for p in paths for f in (sorted(p.glob("*.json")) if p.is_dir() else [p])]
     out = {}
@@ -129,10 +141,14 @@ def from_archives(paths: list[Path]) -> dict[str, dict]:
         a = json.loads(f.read_text(encoding="utf-8"))
         if "publication_id" not in a or "records" not in a:
             continue
+        if domain and a.get("domain") and a["domain"] != domain:
+            continue
+        if a["publication_id"] in out:
+            raise ValueError(f"Duplicate publication {a['publication_id']} in archives; evaluate runs separately")
         preds = []
         for r in a["records"].get("Result", []):
             prov = r.get("provenance") or {}
-            preds.append({"page": prov.get("source_page"), "raw_value": first_value(prov.get("raw_value"), r.get("raw_value"), r.get("metric_value")),
+            preds.append({"page": first_value(prov.get("source_page"), r.get("source_page")), "raw_value": first_value(prov.get("raw_value"), r.get("raw_value"), r.get("metric_value")),
                           "status": prov.get("grounding_status"), "source_figure": prov.get("source_figure")})
         out[a["publication_id"]] = {"preds": preds, "parts": a.get("parts", []), "status": a.get("status"),
                                     "in_scope": (a.get("decision") or {}).get("in_scope"),
@@ -142,16 +158,28 @@ def from_archives(paths: list[Path]) -> dict[str, dict]:
 
 # ------------------------------------------------------------------ сопоставление
 
+def page_number(value):
+    text = str(value).strip()
+    return int(text) if text.isascii() and text.isdigit() and int(text) > 0 else None
+
+
+def merge_runs(target, incoming):
+    duplicates = target.keys() & incoming.keys()
+    if duplicates:
+        raise ValueError("Duplicate publications; evaluate runs separately: " + ", ".join(sorted(duplicates)))
+    target.update(incoming)
+
+
 def match(preds: list[dict], golds: list[dict]) -> list[int | None]:
     """Для каждой эталонной строки — индекс найденного предсказания (каждое не больше одного раза) или None."""
     used, out = set(), []
     for g in golds:
         raw = first_value(g.get("raw_value"), g.get("metric_value"))
-        gv, gp = num(raw), str(g.get("source_page") or "")
+        gv, gp = num(raw), page_number(g.get("source_page"))
         best = None
         for i, p in enumerate(preds):
             pv = num(p.get("raw_value"))
-            if i in used or gv is None or pv is None or str(p.get("page") or "") != gp:
+            if i in used or gv is None or pv is None or gp is None or page_number(p.get("page")) != gp:
                 continue
             if same(gv, pv):
                 if best is None or abs(gv - pv) < best[1]:
@@ -176,9 +204,8 @@ def _blocks_with_value(parsed: dict, page: int, value) -> list[tuple[str, str]]:
 
 
 def miss_cause(gold: dict, parsed: dict | None, part_status: dict[str, str]) -> str:
-    try:
-        page = int(gold.get("source_page") or "")
-    except ValueError:
+    page = page_number(gold.get("source_page"))
+    if page is None:
         return "no_page_in_gold"
     if parsed is None:
         return "unknown"
@@ -249,6 +276,8 @@ def record_evaluation(run, domain, gold_dir):
         gold = read_gold(gold_dir, load_schema(domain), set(run))
     except (FileNotFoundError, ValueError) as exc:
         return {"status":"unavailable", "reason":str(exc), "metrics":None}
+    if not run:
+        return {"status":"unavailable", "reason":"No runs selected", "metrics":None}
     predictions, grounding = {}, []
     for pid, article in run.items():
         if "records" not in article:
@@ -319,8 +348,8 @@ def main(argv=None) -> int:
     def load(dbs, archives):
         run = {}
         for db in dbs:
-            run.update(from_db(db, args.domain))
-        run.update(from_archives(archives) if archives else {})
+            merge_runs(run, from_db(db, args.domain))
+        merge_runs(run, from_archives(archives, args.domain) if archives else {})
         return run
 
     run = load(args.db, args.archives)
