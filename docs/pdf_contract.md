@@ -73,8 +73,36 @@ Docling связывает подпись с таблицей или рисун�
 - Заполнить кэш для набора: `python -m core.charts data/packs/rag/dev --domain rag --set dev --mode on`.
 - Пилот на 13 рисунках dev: 161 из 179 эталонных значений (RAG 93%, Solar 73%).
 
-Чтобы значения дошли до результатов, нужны правки ролей 1 и 3 — см. `docs/integration_role2.md`,
-раздел «Значения с графиков».
+Адаптер читает значения графиков, Extractor передаёт `chart_values` в запрос этапа `Result` и добавляет
+инструкции в промпт.
+
+### Формат источника в ядре и интерфейсе
+
+Ядро, извлечение и интерфейс принимают один формат источника — `core.batch.source_payload(_ground, record)`,
+схема `docs/schemas/source_payload.schema.json`. Это `core.contracts.Source` (page, fragment, block_id,
+bboxes, section, table, figure, method, status, detail) плюс поля роли 2:
+
+| Поле | Зачем |
+|---|---|
+| `status` | `verified` \| `visual_only` \| `needs_review`; `visual_only` — значение прочитано с рисунка |
+| `checker_ok` | засчитает ли цитату официальный чекер (`null` — не определено; на скане `verified` только при `true`) |
+| `rapidocr_found`, `tesseract_found` | только для сканов: нашёл ли цитату наш OCR и Tesseract, которым проверяет чекер |
+| `engine` | чем найдена цитата: слой PDF, RapidOCR, Tesseract |
+| `bbox_source`, `bbox_precision` | откуда координаты и их точность: `word` \| `line` \| `cell` \| `approximate` |
+| `bbox_exact` | `false` — координат нет или они приблизительные; не показывать как точную подсветку |
+| `value_bboxes` | подсветка самого числа (отдельно от цитаты) |
+| `region` | рамка таблицы, ячейки или рисунка (для `visual_only` — рамка графика) |
+| `reasons` | причины `needs_review` и `visual_only` |
+| `fragment_source` | `record` — цитата из записи; `suggested` — подобрана `core.quote` |
+
+Модель возвращает значение и `source_block_ids`; цитата подбирается по этим меткам. Если число найдено за
+пределами переданных блоков, запись получает `needs_review` с причиной `value_outside_source_blocks`.
+`core.adapter` преобразует payload в `core.contracts.Source` и проверяет координаты в пределах физической
+страницы. SQLite хранит поля источника в `sources.payload`. Выгрузка берёт цитату из источника со статусом
+`verified`. Для `visual_only` в штатном RAG-экспорте результат не попадает в `results.csv`, а перечисляется
+в отчёте экспорта; в Solar подпись рисунка попадает в `source_fragment`, если `checker_ok = true`.
+Подсветка в интерфейсе: по `bboxes` (цитата) и `value_bboxes` (число), рамка — по `region`; при
+`bbox_exact = false` — пунктир и «приблизительное место». Примеры — `docs/examples/highlight_examples.json`.
 
 ### Идентификаторы
 

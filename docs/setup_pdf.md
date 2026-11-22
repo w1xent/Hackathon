@@ -78,7 +78,7 @@ VINITI_PYTHON=D:/Projects/viniti-venv/Scripts/python.exe scripts/run_round.sh fi
 ```
 
 Статьи идут параллельно (`MAXJ`, по умолчанию 4), у каждой своя БД и отчёт в `data/runs/<имя>/`; `run_info.txt` —
-время, коммит и режим. По умолчанию — режим «C» из финала (`docs/verification/summary_2026-11-22.md`: 93 % найденного,
+время, коммит и режим. По умолчанию — режим «C» из финала (`docs/verification/summary_2026-11-22.md`: 89 % найденного,
 ≈ 10 мин на статью):
 
 | Переменная | По умолчанию | Что делает |
@@ -116,7 +116,7 @@ Unicode); `image_little_text` — картинка на большей част�
 
 Без `--ocr` чекер RAG не читает страницы-сканы, и **все** цитаты на них остаются неподтверждёнными — это не
 ошибка привязки. Для сравнимых цифр запускайте `check_submission.py … --ocr --tesseract "<путь к tesseract>"`
-или `eval.checker_agreement … --ocr` (Tesseract — см. выше). Стык с ядром и интерфейсом — `docs/integration_role2.md`.
+или `eval.checker_agreement … --ocr` (Tesseract — см. выше). Стык с ядром и интерфейсом — `docs/pdf_contract.md`.
 
 ## Python API
 
