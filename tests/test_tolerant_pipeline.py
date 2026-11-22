@@ -764,3 +764,11 @@ def test_solar_estimated_chart_results_removed():
                         ("TEXT_APPROX", "PCE", "~17", ["p2_x1"])])
     kept, removed = refine_results(rows, "solar", _Document(_solar_doc()))
     assert {r.result_id for r in kept} == {"PRINTED_FIG", "TEXT_APPROX"} and removed == {"EST": "estimated_chart_value"}
+
+
+def test_result_without_metric_name_removed():
+    from core.result_records import refine_results
+    from core.extract import _Document
+    rows = _rag_rows([("OK", "Accuracy", "65.8", ["p12_f1"]), ("NONAME", "", "0.5", ["p12_f1"])])
+    kept, removed = refine_results(rows, "rag", _Document(_rag_doc()))
+    assert [r.result_id for r in kept] == ["OK"] and removed == {"NONAME": "no_metric_name"}

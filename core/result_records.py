@@ -136,6 +136,9 @@ def _same_cell_repeats(rows, document):
 
 def _non_result(row, domain, document):
     name = _token(row.metric_name)
+    if not (row.metric_name or "").strip():
+        # без названия метрики запись не проходит проверку роли 4 и роняет всю статью (RAG D008, D011, D013)
+        return "no_metric_name"
     if _example_figure(row, document):
         return "example_figure_content"
     if domain == "solar" and _MATERIAL_PROPERTIES.fullmatch(name):
