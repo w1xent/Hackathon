@@ -78,7 +78,7 @@ VINITI_PYTHON=D:/Projects/viniti-venv/Scripts/python.exe scripts/run_round.sh fi
 ```
 
 Статьи идут параллельно (`MAXJ`, по умолчанию 4), у каждой своя БД и отчёт в `data/runs/<имя>/`; `run_info.txt` —
-время, коммит и режим. По умолчанию — режим «C» из финала (`docs/verification/final_results.md`: 93 % найденного,
+время, коммит и режим. По умолчанию — режим «C» из финала (`docs/verification/summary_2026-11-22.md`: 93 % найденного,
 ≈ 10 мин на статью):
 
 | Переменная | По умолчанию | Что делает |

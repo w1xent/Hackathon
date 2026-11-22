@@ -4,7 +4,7 @@
 #   scripts/run_round.sh <имя_прогона> solar:D021 rag:D002 ...
 #
 # Результат: data/runs/<имя_прогона>/<domain>_<PID>.{sqlite,jsonl,log} и run_info.txt (время, коммит, режим).
-# Режим по умолчанию — «C» из финала (docs/verification/final_results.md): части этапа параллельно
+# Режим по умолчанию — «C» из финала (docs/verification/summary_2026-11-22.md): части этапа параллельно
 # (VINITI_PART_WORKERS=4), без рассуждений на простых этапах (KIE_NO_THINK_STAGES), добор (VINITI_RECALL=1),
 # терпимый режим и чтение графиков. Любую переменную можно переопределить в окружении, например:
 #   MAXJ=2 VINITI_PART_WORKERS=1 KIE_NO_THINK_STAGES= scripts/run_round.sh check solar:D005
