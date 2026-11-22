@@ -116,6 +116,17 @@ class UploadQueueTest(unittest.TestCase):
         self.assertEqual(outcome, UploadOutcome("ok", "complete", True, review_count=1))
         self.assertEqual(recorded_outcome(corpus, "rag", job.publication_id), outcome)
 
+    def test_tolerant_run_preserves_partial_status_and_billing_error(self):
+        with patch.dict(os.environ, {"VINITI_TOLERANT": "1"}):
+            job = self.queue.submit("rag", "partial.pdf", pdf_bytes(b"billing"))
+            outcome = job.future.result(timeout=15)
+
+        self.assertEqual(outcome.status, "ok")
+        self.assertTrue(outcome.incomplete)
+        self.assertEqual((outcome.error_code, outcome.failed_pass, outcome.pending_count),
+                         ("billing_required", "results", 1))
+        self.assertEqual(recorded_outcome(self.queue.corpus("rag"), "rag", job.publication_id), outcome)
+
     def test_repeated_click_cannot_start_a_second_job_in_the_same_domain(self):
         started, release = Event(), Event()
         data = pdf_bytes()
