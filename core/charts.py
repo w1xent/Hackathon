@@ -127,13 +127,30 @@ def kie_reader() -> tuple[Reader, str]:
         raise RuntimeError("Задайте KIE_API_KEY и KIE_MODEL (или CHART_MODEL) в .env")
     client = OpenAI(api_key=s["key"], base_url=s["base_url"], timeout=s["timeout"], max_retries=0)
 
+    stream = os.environ.get("KIE_STREAM", "1") != "0"
+
+    def send(params) -> dict:
+        raw = client.responses.with_raw_response.create(**params).http_response
+        if stream and "text/event-stream" in raw.headers.get("content-type", ""):
+            from .llm import _collect_kie_stream
+            try:
+                return _collect_kie_stream(raw.iter_lines())
+            finally:
+                raw.close()
+        return raw.json()
+
     def read(png: bytes, prompt: str) -> dict:
-        params = {"model": s["model"], "stream": False, "input": [{"role": "user", "content": [
+        # Поток, как в core/llm.py: без него шлюз KIE обрывает долгое чтение на ≈125 с (HTTP 524), а большие
+        # рисунки читаются 100+ с (RAG D008, рис. 3: 96 значений, 106 с) — без потока они молча пропадали.
+        params = {"model": s["model"], "stream": stream, "input": [{"role": "user", "content": [
             {"type": "input_text", "text": prompt},
             {"type": "input_image", "image_url": "data:image/png;base64," + base64.b64encode(png).decode()}]}]}
         if s["model"].startswith("deepseek"):
             params["reasoning"] = {"effort": "low"}
-        body = client.responses.with_raw_response.create(**params).http_response.json()
+        try:
+            body = send(params)
+        except Exception:  # noqa: BLE001 — один повтор при сбое сети/шлюза
+            body = send(params)
         if not isinstance(body, dict) or body.get("status") != "completed":
             raise RuntimeError("KIE: " + json.dumps(body, ensure_ascii=False)[:300].replace(s["key"], "[redacted]"))
         text = "".join(part.get("text", "") for item in body.get("output", []) if item.get("type") == "message"
@@ -206,8 +223,9 @@ def enrich(parsed: dict, pdf: Path | str | None = None, *, domain: str | None = 
                 got = reader(png, prompt)
             except Exception as exc:  # noqa: BLE001 — сбой одного рисунка не останавливает разбор
                 stats["failed"] += 1
-                if log:
-                    log(f"{parsed.get('publication_id')} {b['block_id']}: {type(exc).__name__}: {str(exc)[:200]}")
+                b["chart_read_failed"] = type(exc).__name__  # видно в разборе и отчёте, а не молча
+                message = f"{parsed.get('publication_id')} {b['block_id']}: {type(exc).__name__}: {str(exc)[:200]}"
+                (log or (lambda m: print("charts:", m, file=sys.stderr)))(message)
                 continue
             entry = {"model": model, "block_id": b["block_id"], "page": b["page"], "label": b.get("label"),
                      "values": got["values"], "usage": got.get("usage") or {}, "seconds": round(time.time() - t0, 1)}

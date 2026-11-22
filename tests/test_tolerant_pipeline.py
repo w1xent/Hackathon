@@ -772,3 +772,49 @@ def test_result_without_metric_name_removed():
     rows = _rag_rows([("OK", "Accuracy", "65.8", ["p12_f1"]), ("NONAME", "", "0.5", ["p12_f1"])])
     kept, removed = refine_results(rows, "rag", _Document(_rag_doc()))
     assert [r.result_id for r in kept] == ["OK"] and removed == {"NONAME": "no_metric_name"}
+
+
+def test_chart_reader_streams_and_retries_once(monkeypatch):
+    from core import charts
+    calls = []
+
+    class Raw:
+        headers = {"content-type": "text/event-stream"}
+
+        def iter_lines(self):
+            body = {"status": "completed", "output": [{"type": "message", "content": [
+                {"type": "output_text", "text": '{"values": [{"value": "12.5", "printed": true}]}'}]}]}
+            yield "data: " + json.dumps({"type": "response.completed", "response": body, "credits_consumed": 0.3})
+
+        def close(self):
+            pass
+
+    class Responses:
+        class with_raw_response:
+            @staticmethod
+            def create(**params):
+                calls.append(params["stream"])
+                if len(calls) == 1:
+                    raise RuntimeError("524")
+                return type("R", (), {"http_response": Raw()})()
+
+    monkeypatch.setattr(charts, "_settings", lambda: {"key": "k", "base_url": "u", "model": "m", "timeout": 5})
+    import openai
+    monkeypatch.setattr(openai, "OpenAI", lambda **_k: type("C", (), {"responses": Responses})())
+    read, _ = charts.kie_reader()
+    got = read(b"png", "prompt")
+    assert calls == [True, True] and got["values"][0]["value"] == "12.5" and got["usage"]["credits_consumed"] == 0.3
+
+
+def test_chart_read_failure_is_marked(tmp_path, monkeypatch):
+    from core import charts
+    monkeypatch.setattr(charts, "crop_png", lambda *_a, **_k: b"png")
+    parsed = {"publication_id": "X", "domain": "rag", "pdf": "x.pdf", "blocks": [
+        {"block_id": "p1_f1", "kind": "picture", "page": 1, "label": "Figure 1", "bbox": [0, 0, 300, 300], "caption_ids": []}]}
+
+    def reader(_png, _prompt):
+        raise TimeoutError("gateway")
+
+    stats = charts.enrich(parsed, "x.pdf", domain="rag", mode="on", reader=reader, model="m", cache_dir=tmp_path,
+                          log=lambda _m: None)
+    assert stats["failed"] == 1 and parsed["blocks"][0]["chart_read_failed"] == "TimeoutError"
