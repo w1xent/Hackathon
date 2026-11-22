@@ -29,6 +29,7 @@ def _tolerant() -> bool:
 
 
 _FIGURE_REFERENCE = re.compile(r"\b(?:fig\.?|figure)\s*(\d+)\b", re.I)
+CHART_VALUES_PER_PART = 15  # больше значений графика в одной части — длинный ответ; рисунок режется на части
 MIN_PART_BLOCK_BYTES = 8000  # минимум байт под блоки в одной части этапа
 _FIGURE_KINDS = {"picture", "chart", "figure"}
 _RESULT_NUMBER = re.compile(r"(?<![\w.,])(?:\d+(?:[.,]\d+)?\s?%|\d*[.,]\d+(?!\w|[.,]\d))")
@@ -257,7 +258,7 @@ class _Document:
             if ("Result" in spec.entities and block.get("kind") in {"text", "paragraph", "list_item"}
                     and not re.search(r"\backnowledg", section, re.I) and _RESULT_NUMBER.search(searchable)):
                 score = max(score, 1)
-            if not (score or priority_table or captioned_figure) or not searchable.strip():
+            if not chart_values and (not (score or priority_table or captioned_figure) or not searchable.strip()):
                 continue
             if block.get("kind") == "table":
                 score += spec.table_boost
@@ -434,7 +435,8 @@ class Extractor:
             blocks, allowed_ids, omitted = self._stage_context(
                 document, spec, schema, instructions, request, omitted_ids,
             )
-            if split and local is None and (omitted or any(self._table_over_limit(b, spec) for b in blocks)):
+            if split and local is None and (omitted or any(self._table_over_limit(b, spec) or self._chart_over_limit(b)
+                                                            for b in blocks)):
                 self._extract_parts(parsed, document, spec, response, instructions, request, result,
                                     llm, stage_options, part_limit, retry=retry)
                 if result.passes[spec.id] != "completed" and not _tolerant():
@@ -641,6 +643,7 @@ class Extractor:
         # не опускается ниже MIN_PART_BLOCK_BYTES — часть становится больше, контекст модели это позволяет.
         budget = max(budget, MIN_PART_BLOCK_BYTES)
         groups = self._figure_evidence_groups(candidates, budget, spec.include_captioned_figures)
+        groups = [part for group in groups for part in self._split_chart_group(group)]
         grouped = {block["block_id"] for group in groups for block in group}
         oversized = []
         current, cost = [], 0
@@ -654,6 +657,12 @@ class Extractor:
                 fragments, omitted_rows = self._split_table(block, budget, spec.table_rows_per_part)
                 groups.extend([fragment] for fragment in fragments)
                 oversized.extend(f"{block['block_id']} (row {row})" for row in omitted_rows)
+                continue
+            if self._chart_over_limit(block):
+                if current:
+                    groups.append(current)
+                    current, cost = [], 0
+                groups.extend([chunk] for chunk in self._chart_chunks(block))
                 continue
             if len(_json(block).encode("utf-8")) + 1 <= budget:
                 fragments = [block]
@@ -690,6 +699,33 @@ class Extractor:
         if current:
             groups.append(current)
         return groups, oversized
+
+    @staticmethod
+    def _chart_over_limit(block):
+        return len(block.get("chart_values") or []) > CHART_VALUES_PER_PART
+
+    @staticmethod
+    def _chart_chunks(block):
+        """Рисунок с большим числом значений графика — несколько фрагментов по CHART_VALUES_PER_PART значений
+        (тот же block_id и подписи; `chart_part` — номер фрагмента), чтобы ответ части оставался коротким."""
+        values = block.get("chart_values") or []
+        if len(values) <= CHART_VALUES_PER_PART:
+            return [block]
+        step = CHART_VALUES_PER_PART
+        total = (len(values) + step - 1) // step
+        return [{**block, "chart_values": values[i:i + step], "chart_part": f"{i // step + 1}/{total}"}
+                for i in range(0, len(values), step)]
+
+    @classmethod
+    def _split_chart_group(cls, group):
+        """Группа «рисунок + абзацы со ссылкой на него»: первый фрагмент большого рисунка остаётся с абзацами,
+        остальные фрагменты — отдельными частями (абзацы не повторяются)."""
+        big = [block for block in group if cls._chart_over_limit(block)]
+        if not big:
+            return [group]
+        chunks = {id(block): cls._chart_chunks(block) for block in big}
+        first = [chunks[id(block)][0] if id(block) in chunks else block for block in group]
+        return [first] + [[chunk] for block in big for chunk in chunks[id(block)][1:]]
 
     @staticmethod
     def _figure_evidence_groups(blocks, budget, include_captioned=True):

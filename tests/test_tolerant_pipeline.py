@@ -341,8 +341,10 @@ def test_partial_middle_stage_continues_to_results_only_in_tolerant_mode(tmp_pat
     shutil.copytree(DOMAINS_DIR / "rag", dst / "rag")
     cfg = dst / "solar" / "extract.yaml"
     text = cfg.read_text(encoding="utf-8")
-    assert text.count("    part_input_bytes: 32000") >= 1
-    cfg.write_text(text.replace("    part_input_bytes: 32000", "    part_input_bytes: 14000", 2), encoding="utf-8")
+    import re as _re
+    text, n = _re.subn(r"(- id: devices_layers\s+part_input_bytes: )\d+", r"\g<1>14000", text)
+    assert n == 1  # этап устройств делится на части
+    cfg.write_text(text, encoding="utf-8")
     calls = []
     result = Extractor("solar", domains_dir=dst).extract(
         _many_results_document(), decision(), _stage_part_failing_client(calls, PASS_NAMES[1]))
@@ -380,3 +382,53 @@ def test_stage_token_limit_keeps_client_reasoning_setting(think):
     Extractor("solar").extract(document(), decision(), client)
     assert seen and all(o.think is think for o in seen)
     assert any(o.max_tokens != 512 for o in seen)  # лимит этапа применён
+
+
+# ---------------------------------------------------------------- поток KIE (против обрыва шлюза на 125 с)
+
+def _sse(*events):
+    return [f"data: {json.dumps(e)}" for e in events] + ["data: [DONE]"]
+
+
+def test_kie_stream_collects_final_response_with_credits():
+    from core.llm import _collect_kie_stream, _kie_answer
+    final = {"status": "completed", "usage": {"input_tokens": 10, "output_tokens": 5},
+             "output": [{"type": "message", "content": [{"type": "output_text", "text": '{"x": 1}'}]}]}
+    lines = ["event: response.created", *_sse({"type": "response.created", "response": {"status": "in_progress"}},
+                                              {"type": "response.output_text.delta", "delta": '{"x"'},
+                                              {"type": "response.completed", "response": final, "credits_consumed": 0.25})]
+    body = _collect_kie_stream(lines)
+    assert body["credits_consumed"] == 0.25 and body["usage"]["output_tokens"] == 5
+    assert _kie_answer(body, "responses") == '{"x": 1}'
+
+
+def test_kie_stream_incomplete_and_errors():
+    from core.llm import LLMError, _collect_kie_stream, _kie_answer
+    incomplete = _collect_kie_stream(_sse({"type": "response.incomplete", "response": {
+        "status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"}, "output": []}}))
+    with pytest.raises(LLMError) as err:
+        _kie_answer(incomplete, "responses")
+    assert err.value.code == "output_limit"
+    with pytest.raises(LLMError) as err:
+        _collect_kie_stream(_sse({"type": "response.output_text.delta", "delta": "{"}))
+    assert err.value.code == "invalid_response"  # поток оборвался без финального события
+    failed = _collect_kie_stream(_sse({"type": "error", "error": {"message": "server error", "code": "server_error"}}))
+    with pytest.raises(LLMError):
+        _kie_answer(failed, "responses")
+
+
+def test_large_chart_split_into_parts_without_losing_values():
+    """Рисунок с 40 значениями графика: части по ≤ CHART_VALUES_PER_PART значений, тот же block_id,
+    все значения ровно по одному разу."""
+    from core.extract import CHART_VALUES_PER_PART
+    parsed = document()
+    values = [{"series": "s", "x": str(i), "value": f"{i}.5", "printed": False} for i in range(40)]
+    parsed["blocks"].append({"block_id": "p4_f9", "page": 4, "kind": "picture", "label": "Figure 9",
+                             "chart_values": values})
+    calls = []
+    Extractor("solar").extract(parsed, decision(), mock_client(answers(), calls))
+    chunks = [b for stage, payload, _ in calls if stage == "results" for b in payload["blocks"] if b["block_id"] == "p4_f9"]
+    assert len(chunks) == 3 and all(len(b["chart_values"]) <= CHART_VALUES_PER_PART for b in chunks)
+    sent = [v["x"] for b in chunks for v in b["chart_values"]]
+    assert sorted(sent, key=int) == [str(i) for i in range(40)]
+    assert {b["chart_part"] for b in chunks} == {"1/3", "2/3", "3/3"}
