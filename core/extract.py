@@ -1,5 +1,6 @@
 """Run configurable extraction passes over the existing PDF parser output."""
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from hashlib import sha256
 import json
@@ -26,6 +27,20 @@ def _tolerant() -> bool:
     """Терпимый режим (VINITI_TOLERANT=1): сбой части не останавливает статью и остальные части этапа,
     сбой сервера повторяется один раз, висячие связи снимаются. По умолчанию выключен."""
     return os.environ.get("VINITI_TOLERANT") == "1"
+
+
+def _no_think_stages() -> set[str]:
+    """Этапы без рассуждений модели (KIE_NO_THINK_STAGES=publication_materials,configurations,...)."""
+    return {name.strip() for name in os.environ.get("KIE_NO_THINK_STAGES", "").split(",") if name.strip()}
+
+
+def _part_workers() -> int:
+    """Сколько частей одного этапа отправлять модели одновременно (VINITI_PART_WORKERS, по умолчанию 1 —
+    строго по очереди). Ответы всё равно принимаются в порядке частей, поэтому результат тот же."""
+    try:
+        return max(1, int(os.environ.get("VINITI_PART_WORKERS", "1")))
+    except ValueError:
+        return 1
 
 
 _FIGURE_REFERENCE = re.compile(r"\b(?:fig\.?|figure)\s*(\d+)\b", re.I)
@@ -418,6 +433,8 @@ class Extractor:
             if stage_options is None and spec.max_output_tokens is not None:
                 # настройки клиента (в т. ч. think=False при KIE_REASONING=none) сохраняются, меняется только лимит
                 stage_options = llm.generation_options().model_copy(update={"max_tokens": spec.max_output_tokens})
+            if spec.id in _no_think_stages():
+                stage_options = llm.generation_options(stage_options).model_copy(update={"think": False})
             prior = self._prior(result)
             schema = response.model_json_schema()
             local = local_responses.get(spec.id)
@@ -888,6 +905,30 @@ class Extractor:
         rows, headers = cls._table_rows(block)
         return len(rows.keys() - headers) > spec.table_rows_per_part
 
+    @staticmethod
+    def _row_headers(headers, row):
+        """Строки заголовков для строки данных: верхняя шапка и ближайший предшествующий непрерывный блок заголовков.
+
+        У таблицы из нескольких подтаблиц ((a)…(e), у каждой своя шапка) все заголовки вместе занимали весь лимит
+        части, и ни одна строка данных не помещалась (D018 RAG, Table 3). У таблицы с одной шапкой ничего не меняется."""
+        ordered = sorted(headers)
+        before = [h for h in ordered if h < row]
+        if not before:
+            return ordered
+
+        def run_ending(index_row, pool):
+            run = [index_row]
+            for h in reversed([x for x in pool if x < index_row]):
+                if h != run[-1] - 1:
+                    break
+                run.append(h)
+            return run
+
+        top = run_ending(ordered[0], [])
+        while top[-1] + 1 in headers:
+            top.append(top[-1] + 1)
+        return sorted(set(top) | set(run_ending(before[-1], before)))
+
     @classmethod
     def _split_table(cls, block, budget, row_limit=None):
         """Fit an oversized table by whole rows while retaining source cell IDs."""
@@ -902,6 +943,11 @@ class Extractor:
             cells = [cell for number in sorted(headers) for cell in rows[number]] + inherited + (
                 rows[row] if row not in headers else [])
             candidate = {**template, "cells": cells}
+            if len(_json(candidate).encode("utf-8")) + 1 > budget:
+                # все шапки не помещаются: верхняя шапка и ближайшая к строке (таблица из подтаблиц)
+                cells = [cell for number in cls._row_headers(headers, row) for cell in rows[number]] + inherited + (
+                    rows[row] if row not in headers else [])
+                candidate = {**template, "cells": cells}
             if len(_json(candidate).encode("utf-8")) + 1 > budget:
                 omitted.append(row)
                 continue
@@ -988,28 +1034,13 @@ class Extractor:
         accepted = {entity: {} for entity in spec.entities}
         halt_requests = False
         first_part = len(result.parts)
+        prefetched = {}
+        if _part_workers() > 1 and limit is None and not retry and self.cache_dir is not None and len(groups) > 1:
+            prefetched = self._prefetch_parts(parsed, spec, request, instructions, groups, llm, response,
+                                              options, schema, result, _part_workers())
         for number, blocks in enumerate(groups, 1):
-            payload = {**request, "blocks": blocks}
-            part_instructions = instructions
-            if any(block.get("chart_values") for block in blocks):
-                part_instructions += _CHART_INSTRUCTIONS
-            if "part" in request:
-                payload["part"] = {"number": number}
-            allowed = set()
-            for block in blocks:
-                allowed.add(block["block_id"])
-                allowed.update(cell["cell_id"] for cell in block.get("cells", []))
-                allowed.update(caption["block_id"] for caption in block.get("captions", []))
-            if "Result" in spec.entities:
-                payload["prior"] = self._result_part_prior(request["prior"], blocks, allowed)
-            key = _digest({
-                "version": 1, "namespace": self.cache_namespace, "stage": spec.id,
-                "domain": self.domain, "parser_version": parsed.get("parser_version"),
-                "text_version": parsed.get("text_version"), "sha256": parsed.get("sha256"),
-                "model": llm.model, "options": llm.generation_options(options).model_dump(mode="json"),
-                "prompt": part_instructions, "schema": schema, "payload": payload,
-                "replayed_requests": result.replayed_requests,
-            })
+            payload, part_instructions, allowed, key = self._part_payload(
+                parsed, spec, request, instructions, number, blocks, llm, options, schema, result)
             entry = {
                 "stage": spec.id, "part": number, "key": key, "block_ids": [block["block_id"] for block in blocks],
                 "cell_ids": [cell["cell_id"] for block in blocks for cell in block.get("cells", [])],
@@ -1022,7 +1053,13 @@ class Extractor:
             result.parts.append(entry)
             path = self.cache_dir / f"{key}.part.json" if self.cache_dir is not None else None
             answer, invalid_cache = None, None
-            if not retry and path is not None and path.is_file():
+            if key in prefetched:
+                answer, fetched = prefetched[key]
+                entry.update(fetched)
+                result.requests_used += fetched.get("requests", 0)
+                if answer is None:
+                    continue
+            elif not retry and path is not None and path.is_file():
                 try:
                     invalid_cache = path.read_bytes()
                     cached = json.loads(invalid_cache)
@@ -1093,6 +1130,81 @@ class Extractor:
         result.passes[spec.id] = "completed" if completed else "partial"
         if not completed:
             result.diagnostics.append(Diagnostic(spec.id, "parts_incomplete", "Some parts or records require recovery."))
+
+    def _part_payload(self, parsed, spec, request, instructions, number, blocks, llm, options, schema, result):
+        """Запрос одной части: payload, инструкции, допустимые id источников и ключ кэша."""
+        payload = {**request, "blocks": blocks}
+        part_instructions = instructions
+        if any(block.get("chart_values") for block in blocks):
+            part_instructions += _CHART_INSTRUCTIONS
+        if "part" in request:
+            payload["part"] = {"number": number}
+        allowed = set()
+        for block in blocks:
+            allowed.add(block["block_id"])
+            allowed.update(cell["cell_id"] for cell in block.get("cells", []))
+            allowed.update(caption["block_id"] for caption in block.get("captions", []))
+        if "Result" in spec.entities:
+            payload["prior"] = self._result_part_prior(request["prior"], blocks, allowed)
+        key = _digest({
+            "version": 1, "namespace": self.cache_namespace, "stage": spec.id,
+            "domain": self.domain, "parser_version": parsed.get("parser_version"),
+            "text_version": parsed.get("text_version"), "sha256": parsed.get("sha256"),
+            "model": llm.model, "options": llm.generation_options(options).model_dump(mode="json"),
+            "prompt": part_instructions, "schema": schema, "payload": payload,
+            "replayed_requests": result.replayed_requests,
+        })
+        return payload, part_instructions, allowed, key
+
+    def _prefetch_parts(self, parsed, spec, request, instructions, groups, llm, response, options, schema,
+                        result, workers):
+        """Отправить модели все некэшированные части этапа одновременно (до `workers` запросов).
+
+        Запросы частей не зависят друг от друга. Ответы пишутся в кэш частей как обычно и возвращаются
+        по ключу; принимает и сливает их основной цикл в порядке частей, так что записи те же, что и при
+        последовательной отправке. Часть, занятая другим процессом (lock), остаётся основному циклу."""
+        jobs = []
+        for number, blocks in enumerate(groups, 1):
+            payload, part_instructions, allowed, key = self._part_payload(
+                parsed, spec, request, instructions, number, blocks, llm, options, schema, result)
+            path = self.cache_dir / f"{key}.part.json"
+            if path.is_file():
+                continue
+            jobs.append((key, path, part_instructions, payload, blocks, allowed))
+        if len(jobs) < 2:
+            return {}
+
+        def run(job):
+            key, path, part_instructions, payload, blocks, allowed = job
+            entry = {"key": key, "block_ids": [block["block_id"] for block in blocks],
+                     "source_ids": sorted(allowed), "requests": 0, "status": "pending"}
+            lock = path.with_suffix(".lock")
+            try:
+                lock.parent.mkdir(parents=True, exist_ok=True)
+                with lock.open("x", encoding="utf-8") as handle:
+                    handle.write(key)
+            except OSError:
+                return key, None, None
+            answer = None
+            try:
+                answer, _halt = self._request_part(path, entry, llm, response, options, part_instructions,
+                                                   payload, schema, None)
+            except OSError:
+                entry.update(status="failed", error="cache_write")
+            except Exception as exc:  # noqa: BLE001 - сбой одного потока не должен ронять остальные части
+                entry.update(status="failed", error="prefetch_error", issues=[{"message": str(exc)[:300]}])
+            finally:
+                lock.unlink(missing_ok=True)
+            fetched = {name: entry[name] for name in ("status", "requests", "attempts", "usage", "seconds",
+                                                      "error", "http_status", "issues") if name in entry}
+            return key, answer, fetched
+
+        out = {}
+        with ThreadPoolExecutor(max_workers=min(workers, len(jobs))) as pool:
+            for key, answer, fetched in pool.map(run, jobs):
+                if fetched is not None:
+                    out[key] = (answer, fetched)
+        return out
 
     @staticmethod
     def _request_part(path, entry, llm, response, options, instructions, payload, schema, limit):

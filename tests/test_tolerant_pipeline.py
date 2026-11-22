@@ -499,3 +499,167 @@ def test_solar_material_metrics_are_not_results():
                                  ("R3", "electron diffusion length", "1.2"), ("R4", "fill factor", "79"))]
     kept, removed = refine_results(rows, "solar", _Document(document()))
     assert {r.result_id for r in kept} == {"R1", "R4"} and removed == {"R2": "not_device_metric", "R3": "not_device_metric"}
+
+
+# ---------------------------------------------------------------- параллельные части (VINITI_PART_WORKERS)
+
+def _parallel_client(state):
+    import threading
+    import time
+    guard = threading.Lock()
+
+    def transport(_model, messages, schema, _options):
+        stage = schema["title"].removeprefix("Pass_")
+        if stage != "results":
+            return json.dumps(answers()[stage])
+        payload = json.loads(messages[1]["content"])
+        with guard:
+            state["active"] += 1
+            state["peak"] = max(state["peak"], state["active"])
+        time.sleep(0.2)
+        with guard:
+            state["active"] -= 1
+        client.last_usage["credits_consumed"] = float(len(payload["blocks"]))
+        rows = []
+        for block in payload["blocks"]:
+            i = int(block["block_id"].removeprefix("p4_x")) - 1 if block["block_id"].startswith("p4_x") else None
+            if i is not None:
+                rows.append({"result_id": f"R_{block['block_id']}", "metric_name": "PCE",
+                             "raw_value": f"{20 + i / 10:.1f}", "raw_unit": "%", "result_origin": "primary",
+                             "provenance": {"source_block_ids": [block["block_id"]]}})
+        return json.dumps({"Result": rows})
+
+    client = LLMClient("test-mock", transport)
+    return client
+
+
+def _parallel_run(tmp_path, monkeypatch, workers):
+    monkeypatch.setattr("core.extract.MIN_PART_BLOCK_BYTES", 1000)
+    monkeypatch.setenv("VINITI_PART_WORKERS", str(workers))
+    state = {"active": 0, "peak": 0}
+    root = tmp_path / f"w{workers}"
+    extractor = Extractor("solar", domains_dir=_small_parts_domain(root), cache_dir=root / "cache")
+    result = extractor.extract(_many_results_document(), decision(), _parallel_client(state))
+    return result, state
+
+
+def test_parallel_parts_give_same_records_and_accounting(tmp_path, monkeypatch):
+    seq, seq_state = _parallel_run(tmp_path, monkeypatch, 1)
+    par, par_state = _parallel_run(tmp_path, monkeypatch, 8)
+    assert seq_state["peak"] == 1 and par_state["peak"] > 1
+    seq_parts = [p for p in seq.parts if p["stage"] == "results"]
+    par_parts = [p for p in par.parts if p["stage"] == "results"]
+    assert len(par_parts) >= 3 and len(par_parts) == len(seq_parts)
+    assert all(p["status"] == "completed" and not p["cached"] and p["requests"] == 1 for p in par_parts)
+    # расход каждой части — её собственный (учёт usage свой у каждого потока)
+    assert all(p["usage"]["credits_consumed"] == len(p["block_ids"]) for p in par_parts)
+    assert par.requests_used == seq.requests_used
+    key = lambda r: (r.result_id, r.raw_value)  # noqa: E731
+    assert sorted(map(key, par.records["Result"])) == sorted(map(key, seq.records["Result"]))
+    assert [p["block_ids"] for p in par_parts] == [p["block_ids"] for p in seq_parts]
+
+
+def test_parallel_parts_reuse_cache_without_requests(tmp_path, monkeypatch):
+    first, _ = _parallel_run(tmp_path, monkeypatch, 8)
+    monkeypatch.setenv("VINITI_PART_WORKERS", "8")
+    state = {"active": 0, "peak": 0}
+    root = tmp_path / "w8"
+    again = Extractor("solar", domains_dir=root / "domains", cache_dir=root / "cache").extract(
+        _many_results_document(), decision(), _parallel_client(state))
+    assert state["peak"] == 0
+    assert all(p["cached"] for p in again.parts if p["stage"] == "results")
+    assert sorted(r.result_id for r in again.records["Result"]) == sorted(r.result_id for r in first.records["Result"])
+
+
+# ---------------------------------------------------------------- таблица из подтаблиц со своими шапками
+
+def test_table_with_many_header_runs_keeps_every_row():
+    cells = []
+    header_rows = {0} | {r for start in (10, 20, 30, 40) for r in range(start, start + 4)}
+    for row in range(50):
+        for col in range(6):
+            header = row in header_rows
+            text = f"Category {row} heading with a fairly long label {col}" if header else f"{row}.{col}"
+            cells.append({"cell_id": f"t_r{row}c{col}", "row": row, "col": col, "header": header, "text_pdf": text})
+    block = {"block_id": "t", "kind": "table", "page": 8, "label": "Table 3", "cells": cells}
+    fragments, omitted = Extractor._split_table(block, 4000, 3)
+    assert not omitted
+    data_rows = {c["row"] for f in fragments for c in f["cells"] if not c["header"]}
+    assert data_rows == set(range(50)) - header_rows
+    late = next(f for f in fragments if any(c["row"] == 45 for c in f["cells"]))
+    assert {c["row"] for c in late["cells"] if c["header"]} == {0, 40, 41, 42, 43}
+
+
+def test_table_with_one_header_keeps_all_headers():
+    cells = [{"cell_id": f"t_r{r}c{c}", "row": r, "col": c, "header": r < 2, "text_pdf": f"{r}{c}"}
+             for r in range(8) for c in range(3)]
+    fragments, omitted = Extractor._split_table({"block_id": "t", "kind": "table", "page": 1, "cells": cells}, 4000, 3)
+    assert not omitted and all({0, 1} <= {c["row"] for c in f["cells"]} for f in fragments)
+
+
+# ---------------------------------------------------------------- точность Solar: детерминированные фильтры
+
+def _solar_doc():
+    parsed = document()
+    parsed["blocks"] += [
+        {"block_id": "p2_h1", "kind": "section_header", "page": 2, "text": "Introduction"},
+        {"block_id": "p2_x1", "kind": "text", "page": 2, "text_pdf": "Our device reached a PCE of 21.1%."},
+        {"block_id": "p6_h1", "kind": "section_header", "page": 6, "text": "Results"},
+        {"block_id": "p6_t1", "kind": "table", "page": 6, "label": "Table 2", "text": "", "cells": [
+            {"cell_id": "p6_t1_r0c0", "row": 0, "col": 0, "header": True, "text_pdf": "PCE (%)", "text_source": "pdf"},
+            {"cell_id": "p6_t1_r1c0", "row": 1, "col": 0, "text_pdf": "21.1", "text": "21.1", "text_source": "pdf"}]},
+        {"block_id": "p6_f1", "kind": "picture", "page": 6, "text": "", "chart_values": [{"value": "21"}]},
+        {"block_id": "p7_t1", "kind": "table", "page": 7, "text": "", "cells": [
+            {"cell_id": "p7_t1_r0c0", "row": 0, "col": 0, "text_pdf": "21.1", "text": "21.1", "text_source": "pdf_unclipped"},
+            {"cell_id": "p7_t1_r1c0", "row": 1, "col": 0, "text_pdf": "19.4", "text": "19.4", "text_source": "pdf"}]},
+        {"block_id": "p9_h1", "kind": "section_header", "page": 9, "text": "5. Conclusions"},
+        {"block_id": "p9_x1", "kind": "text", "page": 9, "text_pdf": "In summary, a PCE of 23.0% was obtained."},
+    ]
+    return parsed
+
+
+def _solar_rows(specs):
+    extractor = Extractor("solar")
+    return [extractor.models.validate_record("Result", {
+        "publication_id": "DUMMY", "result_id": rid, "metric_name": name, "raw_value": value,
+        "result_origin": "primary", "provenance": {"source_block_ids": sources}}) for rid, name, value, sources in specs]
+
+
+def test_solar_precision_filters():
+    from core.result_records import refine_results
+    from core.extract import _Document
+    rows = _solar_rows([
+        ("TABLE", "PCE", "21.1", ["p6_t1_r1c0"]),
+        ("CHART_COPY", "PCE", "~21.0", ["p6_f1"]),           # отсчёт с графика = напечатанное 21.1 (≤ 2 %)
+        ("NO_NUMBER", "PCE", "highest efficiency", ["p6_t1_r1c0"]),
+        ("OFFPAGE", "PCE", "21.1", ["p7_t1_r0c0"]),          # невидимая часть с. 7, число видно на с. 6
+        ("VISIBLE", "PCE", "19.4", ["p7_t1_r1c0"]),
+        ("INTRO_REPEAT", "PCE", "21.1", ["p2_x1"]),
+        ("CONCLUSION", "PCE", "23.0", ["p9_x1"]),
+    ])
+    kept, removed = refine_results(rows, "solar", _Document(_solar_doc()))
+    assert {r.result_id for r in kept} == {"TABLE", "VISIBLE"}
+    assert removed == {"CHART_COPY": "chart_reading_of_printed_value", "NO_NUMBER": "no_numeric_value",
+                       "OFFPAGE": "cell_text_not_in_pdf", "INTRO_REPEAT": "repeat_in_introduction_or_discussion",
+                       "CONCLUSION": "conclusion_repeat"}
+
+
+def test_solar_unique_intro_and_chart_values_stay():
+    from core.result_records import refine_results
+    from core.extract import _Document
+    rows = _solar_rows([("INTRO_OWN", "PCE", "21.1", ["p2_x1"]), ("CHART", "PCE", "~17.0", ["p6_f1"])])
+    kept, removed = refine_results(rows, "solar", _Document(_solar_doc()))
+    assert {r.result_id for r in kept} == {"INTRO_OWN", "CHART"} and not removed
+
+
+def test_recall_skips_spread_after_plus_minus():
+    from core import recall
+    from core.extract import _Document, ExtractionResult
+    parsed = document()
+    parsed["blocks"].append({"block_id": "p5_t1", "kind": "table", "page": 5, "text": "", "cells": [
+        {"cell_id": "p5_t1_r0c0", "row": 0, "col": 0, "header": True, "text_pdf": "Voc (mV)"},
+        {"cell_id": "p5_t1_r1c0", "row": 1, "col": 0, "text_pdf": "305 ± 32 (324)"}]})
+    result = ExtractionResult("solar", "DUMMY", "completed")
+    result.parts.append({"stage": "results", "status": "completed", "block_ids": ["p5_t1"], "cell_ids": ["p5_t1_r1c0"]})
+    values = {c["value"] for c in recall.uncovered_candidates(_Document(parsed), result)}
+    assert values == {"305", "324"}

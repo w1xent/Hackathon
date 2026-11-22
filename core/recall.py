@@ -20,6 +20,7 @@ MAX_RECALL_REQUESTS = 3  # запросов второго прохода на �
 _NUMBER = re.compile(r"[-+−]?\d+(?:[.,]\d+)?")
 _RESULT_NUMBER = re.compile(r"(?<![\w.,])(?:\d+(?:[.,]\d+)?\s?%|\d*[.,]\d+(?![\w]|[.,]\d))")
 _UNIT = re.compile(r"\(([^()]{1,20})\)\s*$")
+_SPREAD_BEFORE = re.compile(r"(?:±|\+/-|\+-)\s*$")
 
 
 def enabled() -> bool:
@@ -51,6 +52,9 @@ def _covered(rows) -> tuple[set[str], set[tuple]]:
         value = _num((prov.raw_value if prov and prov.raw_value else None) or row.raw_value)
         if value is not None:
             values.add((page, value))
+        spread = _num(getattr(row, "spread_value", None))
+        if spread is not None:
+            values.add((page, spread))  # разброс «± 6.6» уже учтён в записи, это не отдельное значение
     return cited, values
 
 
@@ -138,9 +142,11 @@ def uncovered_candidates(document, result) -> list[dict]:
         page = unit.get("page")
         is_cell = "parent" in unit
         text = unit.get("text_pdf") or unit.get("text") or ""
-        found = _NUMBER.findall(text) if is_cell else _RESULT_NUMBER.findall(text)
         if is_cell and unit.get("header"):
             continue
+        pattern = _NUMBER if is_cell else _RESULT_NUMBER
+        # число сразу после «±» — разброс другого значения, а не отдельный результат
+        found = [m.group() for m in pattern.finditer(text) if not _SPREAD_BEFORE.search(text[:m.start()])]
         for token in found:
             value = _num(token)
             key = (source_id, value)

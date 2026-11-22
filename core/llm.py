@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 import json
+import threading
 import math
 import os
 from pathlib import Path
@@ -406,7 +407,18 @@ class LLMClient:
         self.model = model
         self._transport = transport
         self._default_options = default_options or GenerationOptions()
-        self.last_usage: dict[str, int | float] = {}
+        self._usage = threading.local()  # расход последнего запроса — свой у каждого потока (параллельные части)
+
+    @property
+    def last_usage(self) -> dict[str, int | float]:
+        usage = getattr(self._usage, "value", None)
+        if usage is None:
+            usage = self._usage.value = {}
+        return usage
+
+    @last_usage.setter
+    def last_usage(self, value: dict[str, int | float]) -> None:
+        self._usage.value = value
 
     def generation_options(self, options: GenerationOptions | None = None) -> GenerationOptions:
         """Resolve the effective options for a request, including provider defaults."""

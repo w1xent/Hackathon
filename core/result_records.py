@@ -38,12 +38,99 @@ def _sources(row):
     return row.provenance.source_block_ids if row.provenance else ()
 
 
+_CONCLUSION = re.compile(r"^\W*(?:\d+(?:\.\d+)*\.?\s*)?(?:conclusions?|concluding remarks|summary and outlook)\b", re.I)
+_APPROX = re.compile(r"^\s*(?:~|≈|approx|around|about|ca\.)", re.I)
+_DIGITS = re.compile(r"\d+(?:[.,]\d+)?")
+
+
+def _visible_cell_numbers(document, page):
+    """Числа видимых ячеек (текст с обрезкой по странице) таблиц страницы `page`."""
+    cache = document.__dict__.setdefault("_visible_cell_numbers", {})
+    if page not in cache:
+        cache[page] = {token.replace(",", ".")
+                       for block in document.blocks.values() if block.get("kind") == "table" and block.get("page") == page
+                       for cell in block.get("cells") or () if cell.get("text_source") == "pdf"
+                       for token in _DIGITS.findall(cell.get("text_pdf") or "")}
+    return cache[page]
+
+
+def _cell_text_off_page(row, document):
+    """Значение из ячейки, текст которой взят из невидимой части страницы (`text_source: pdf_unclipped`), когда то же
+    число видно в таблице соседней страницы: строки таблицы с. 12 «вылезают» за край с. 13 в потоке PDF (D021 Solar)."""
+    value = _DIGITS.search(str((row.provenance.raw_value if row.provenance else None) or row.raw_value or ""))
+    if not value:
+        return False
+    number = value.group().replace(",", ".")
+    cells = [document.sources.get(source, {}) for source in _sources(row)]
+    cells = [cell for cell in cells if cell.get("parent")]
+    if not cells or any(cell.get("text_source") != "pdf_unclipped" for cell in cells):
+        return False
+    page = document.sources.get(cells[0]["parent"], {}).get("page") or (row.provenance.source_page if row.provenance else None)
+    if page is None:
+        return False
+    return any(number in _visible_cell_numbers(document, other) for other in (page - 1, page + 1))
+
+
+_FRAMING = re.compile(r"^\W*(?:\d+(?:\.\d+)*\.?\s*)?(?:introduction|discussion|conclusions?|concluding remarks)\b", re.I)
+
+
+def _framing_repeats(rows, document):
+    """Повторы своих результатов во введении и обсуждении: та же метрика и то же число уже есть в другом разделе.
+    Эталон Solar записывает повторы из аннотации и текста результатов (duplicate_of), но не из введения/обсуждения;
+    чужие (цитируемые) значения во введении не совпадают с собственными и остаются."""
+    def framing(row):
+        sources = _sources(row)
+        return bool(sources) and all(_FRAMING.search(document.sections.get(source) or "") for source in sources)
+
+    elsewhere = {(_token(row.metric_name), _number(row.raw_value)) for row in rows
+                 if not framing(row) and _number(row.raw_value) is not None}
+    return {row.result_id for row in rows
+            if framing(row) and (_token(row.metric_name), _number(row.raw_value)) in elsewhere}
+
+
+def _figure_source(row, document):
+    return any(document.blocks.get(source, {}).get("kind") in {"picture", "chart"}
+               or document.blocks.get(source, {}).get("chart_values") for source in _sources(row))
+
+
+def _chart_copies_of_printed(rows, document):
+    """Отсчёты с графика («~324»), повторяющие напечатанное значение той же метрики (рисунок по данным таблицы)."""
+    printed = defaultdict(list)
+    for row in rows:
+        value = _number(row.raw_value)
+        if value is not None and not _APPROX.match(str(row.raw_value)) and not _figure_source(row, document):
+            printed[_token(row.metric_name)].append(value)
+    out = set()
+    for row in rows:
+        raw = str(row.raw_value or "")
+        if not (_APPROX.match(raw) and _figure_source(row, document)):
+            continue
+        match = _DIGITS.search(raw)
+        value = _number(match.group()) if match else None
+        if value is None or value == 0:
+            continue
+        candidates = printed.get(_token(row.metric_name), [])
+        if any(abs(other - value) <= abs(value) * Decimal("0.02") or abs(other - value * 100) <= abs(value) * 2
+               or abs(other * 100 - value) <= abs(value) * Decimal("0.02") for other in candidates):
+            out.add(row.result_id)
+    return out
+
+
 def _non_result(row, domain, document):
     name = _token(row.metric_name)
     if domain == "solar" and _MATERIAL_PROPERTIES.fullmatch(name):
         return "material_property"
     if domain == "solar" and name and not _SOLAR_DEVICE_METRIC.search(name):
         return "not_device_metric"  # характеристика материала или плёнки, а не параметр прибора
+    if (domain == "solar" and row.raw_value and row.metric_value is None
+            and not re.search(r"\d", str(row.raw_value))):
+        # словесное «значение» («highest efficiency») без числа; пустое значение с missing_reason — по контракту
+        return "no_numeric_value"
+    if domain == "solar" and _cell_text_off_page(row, document):
+        return "cell_text_not_in_pdf"
+    if domain == "solar" and _sources(row) and all(
+            _CONCLUSION.search(document.sections.get(source) or "") for source in _sources(row)):
+        return "conclusion_repeat"  # итоги в заключении повторяют результаты; в эталоне Solar их нет
     if domain == "rag" and _RAG_SETTINGS.fullmatch(name):
         return "configuration_or_split_setting"
     if domain == "rag" and name in {"highestrecall", "bestrecall", "maximumrecall"}:
@@ -153,6 +240,12 @@ def refine_results(rows, domain, document):
             if len(peers) == 1 and (explicit in peers or abstract):
                 replacements[key] = next(iter(peers))
                 removals[key] = "abstract_or_duplicate_with_table_source"
+
+    if domain == "solar":
+        for key in _chart_copies_of_printed([row for key, row in valid.items() if key not in removals], document):
+            removals[key] = "chart_reading_of_printed_value"
+        for key in _framing_repeats([row for key, row in valid.items() if key not in removals], document):
+            removals[key] = "repeat_in_introduction_or_discussion"
 
     retained = []
     for key, row in valid.items():
