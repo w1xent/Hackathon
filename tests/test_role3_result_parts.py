@@ -3,9 +3,62 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from core.extract import Extractor
+from core.extract import ExtractionResult, Extractor, _Document
 from core.llm import LLMClient, LLMError
 from tests.test_role3_extract import answers, decision, document
+
+
+def test_rag_result_parts_scope_previous_entities_and_resume(tmp_path, monkeypatch):
+    extractor = Extractor("rag", cache_dir=tmp_path)
+    spec, response, prompt = extractor.stages[-1]
+    tables = [{"block_id": f"table-{page}", "page": page, "kind": "table"} for page in (2, 10)]
+    parsed = {"blocks": tables}
+    document = _Document(parsed)
+    monkeypatch.setattr(extractor, "_part_requests", lambda *args: ([[table] for table in tables], []))
+    prior = {"Configuration": [
+        {"config_id": "C1", "evidence_scope": {"source_page": 2}},
+        {"config_id": "C2", "evidence_scope": {"source_page": 9}},
+    ]}
+    requests = []
+
+    def transport(_model, messages, _schema, _options):
+        requests.append(json.loads(messages[-1]["content"]))
+        return '{"Result": []}'
+
+    client = LLMClient("mock", transport)
+
+    def extract():
+        result = ExtractionResult("rag", "D015", "completed")
+        extractor._extract_parts(parsed, document, spec, response, prompt, {"prior": prior}, result, client, None, 2)
+        return result.parts
+
+    first = extract()
+    assert [[row["config_id"] for row in request["prior"]["Configuration"]] for request in requests] == [["C1"], ["C2"]]
+    assert [part["status"] for part in first] == ["completed", "completed"]
+    requests.clear()
+    resumed = extract()
+    assert [part["status"] for part in resumed] == ["cached", "cached"]
+    assert [part["key"] for part in resumed] == [part["key"] for part in first]
+    assert not requests
+
+
+def test_scoped_result_prior_keeps_label_and_caption_matches_and_fallbacks():
+    blocks = [{"block_id": "table", "page": 2, "captions": [{"block_id": "caption"}],
+               "cells": [{"text_pdf": "bAsE (RAG)+ performed like ABROADER."}]}]
+    unknown = [{"config_id": f"unknown-{i}"} for i in range(10)]
+    longer_label = {"config_id": "C0", "rag_variant": "BROAD", "evidence_scope": {"source_page": 9}}
+    by_label = {"config_id": "C1", "rag_variant": "Base (RAG)+", "evidence_scope": {"source_page": 9}}
+    by_caption = {"config_id": "C2", "evidence_scope": {"source_page": 9, "source_block_ids": ["caption"]}}
+    prior = {"Configuration": [longer_label, *unknown, by_label, by_caption],
+             "Experiment": [{"experiment_id": "E1", "evidence_scope": {"source_page": 9}}],
+             "Dataset": [{"dataset_id": "DS1", "evidence_scope": {"source_page": 9}}],
+             "Task": [{"task_id": "T1", "evidence_scope": {"source_page": 9}}]}
+    scoped = Extractor._result_part_prior(prior, blocks, {"table", "caption"})
+    assert scoped == {**prior, "Configuration": [*unknown, by_label, by_caption]}
+
+    prior["Configuration"].insert(1, {"config_id": "unknown-extra"})
+    scoped = Extractor._result_part_prior(prior, blocks, {"table", "caption"})
+    assert scoped["Configuration"] == [by_label, by_caption]
 
 
 class ResultPartsTest(unittest.TestCase):

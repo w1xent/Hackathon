@@ -207,6 +207,23 @@ def test_table_with_numbers_kept_in_results_context():
     assert "p6_t1" in blocks
 
 
+def test_decimal_and_percentage_paragraphs_reach_results_without_keywords():
+    parsed = document()
+    parsed["blocks"].extend([
+        {"block_id": "decimal", "kind": "paragraph", "page": 6, "section": "Error analysis",
+         "text_pdf": "Cohen's kappa between the judge and humans was 0.71."},
+        {"block_id": "percent", "kind": "list_item", "page": 6, "section": "Error analysis",
+         "text_pdf": "84% of participants agreed."},
+        {"block_id": "year", "kind": "text", "page": 6, "section": "Error analysis",
+         "text_pdf": "The dataset was released in 2023."},
+        {"block_id": "thanks", "kind": "text", "page": 7, "section": "Acknowledgements",
+         "text_pdf": "Supported under grant 2.03."},
+    ])
+    blocks = [b["block_id"] for request in _results_request(parsed) for b in request["blocks"]]
+    assert {"decimal", "percent"} <= set(blocks)
+    assert {"year", "thanks"}.isdisjoint(blocks)
+
+
 def test_no_chart_values_key_without_charts():
     blocks = [b for request in _results_request(document()) for b in request["blocks"]]
     assert not any("chart_values" in b for b in blocks)
