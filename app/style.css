@@ -1,54 +1,38 @@
-:root {
-  --se-canvas: #0d090d;
-  --se-frame: linear-gradient(120deg, #4a414a, #352d34 60%, #302a2f);
-  --se-nav: #120e12;
-  --se-panel: radial-gradient(70% 120% at 45% 20%, #241b24, #181418 90%);
-  --se-control: #2a222a;
-  --se-text: #f2eef1;
-  --se-muted: #c6b9c4;
-  --se-line: #ffffff25;
-  --se-hover: #ffffff0d;
-  --se-active: linear-gradient(90deg, #8f6e88, #4a3a47 60%, #231a23);
-  --se-button: linear-gradient(110deg, #a17b98, #60495a);
-  --se-focus: #e3c4d9;
-  --se-ok: #c7f0d8;
-  --se-ok-bg: #214133;
-  --se-warn: #ffe2aa;
-  --se-warn-bg: #573c16;
-  --se-error: #ffd8e0;
-  --se-error-bg: #6b3141;
-  --se-font: Poppins, "Segoe UI", system-ui, sans-serif;
-}
-
-body:has(#sciextract-light) {
-  --se-canvas: #e9e0e6;
-  --se-frame: linear-gradient(120deg, #f4ebf1, #efe5ed 60%, #e5d8e2);
-  --se-nav: #faf4f8;
-  --se-panel: radial-gradient(70% 120% at 45% 20%, #fff9fc, #f8f0f6 90%);
-  --se-control: #f1e7ef;
-  --se-text: #271c26;
-  --se-muted: #62515f;
-  --se-line: #35213329;
-  --se-hover: #5c3f5912;
-  --se-active: linear-gradient(90deg, #ddbdd4, #f1ddeb);
-  --se-focus: #845b7d;
-  --se-ok: #1b5235;
-  --se-ok-bg: #d5ecde;
-  --se-warn: #624180;
-  --se-warn-bg: #eedff9;
-  --se-error: #802941;
-  --se-error-bg: #f6dce4;
-}
-
+/* Streamlit sets color-scheme on stApp when the native theme changes. */
 .stApp {
+  --se-canvas: light-dark(#e9e0e6, #0d090d);
+  --se-frame: linear-gradient(120deg, light-dark(#f4ebf1, #4a414a),
+    light-dark(#efe5ed, #352d34) 60%, light-dark(#e5d8e2, #302a2f));
+  --se-nav: light-dark(#faf4f8, #120e12);
+  --se-panel: radial-gradient(70% 120% at 45% 20%, light-dark(#fff9fc, #241b24),
+    light-dark(#f8f0f6, #181418) 90%);
+  --se-control: light-dark(#f1e7ef, #2a222a);
+  --se-text: light-dark(#271c26, #f2eef1);
+  --se-muted: light-dark(#62515f, #c6b9c4);
+  --se-line: light-dark(#35213329, #ffffff25);
+  --se-hover: light-dark(#5c3f5912, #ffffff0d);
+  --se-active: linear-gradient(90deg, light-dark(#ddbdd4, #74566d),
+    light-dark(#f1ddeb, #4a3a47) 65%, light-dark(#f1ddeb, #231a23));
+  --se-active-text: light-dark(#271c26, #fff);
+  --se-button: linear-gradient(110deg, light-dark(#78516e, #805c76),
+    light-dark(#58384c, #60495a));
+  --se-focus: light-dark(#845b7d, #e3c4d9);
+  --se-ok: light-dark(#1b5235, #c7f0d8);
+  --se-ok-bg: light-dark(#d5ecde, #214133);
+  --se-warn: light-dark(#624180, #ffe2aa);
+  --se-warn-bg: light-dark(#eedff9, #573c16);
+  --se-error: light-dark(#802941, #ffd8e0);
+  --se-error-bg: light-dark(#f6dce4, #6b3141);
+  --se-font: Poppins, "Segoe UI", system-ui, sans-serif;
+
   background: radial-gradient(75% 90% at 40% 50%, var(--se-hover), transparent), var(--se-canvas);
   color: var(--se-text);
 }
 
-[data-testid="stHeader"] { display: none; }
+.stApp [data-testid="stHeader"] { background: transparent; }
 .stMainBlockContainer {
   max-width: 1530px;
-  padding: clamp(22px, 6.5vh, 60px) clamp(12px, 2.35vw, 36px);
+  padding: clamp(48px, 6.5vh, 60px) clamp(12px, 2.35vw, 36px);
 }
 
 .st-key-shell {
@@ -121,10 +105,12 @@ body:has(#sciextract-light) {
   border-color: transparent;
   background: transparent;
 }
-.st-key-nav [class*="st-key-navlink_"] button[kind="primary"] { background: var(--se-active); }
-#sciextract-light { display: none; }
-body:has(#sciextract-light) .st-key-nav [class*="st-key-navlink_"] button[kind="primary"] p {
-  color: var(--se-text);
+.st-key-nav [class*="st-key-navlink_"] button[kind="primary"] {
+  background: var(--se-active);
+}
+.st-key-nav [class*="st-key-navlink_"] button[kind="primary"],
+.st-key-nav [class*="st-key-navlink_"] button[kind="primary"] p {
+  color: var(--se-active-text);
 }
 
 .st-key-shell [data-testid="stTextInputRootElement"],
@@ -136,6 +122,7 @@ body:has(#sciextract-light) .st-key-nav [class*="st-key-navlink_"] button[kind="
   border-color: var(--se-line);
 }
 .st-key-shell input { color: var(--se-text); }
+.st-key-shell input::placeholder { color: var(--se-muted); opacity: 1; }
 .st-key-shell [data-baseweb="select"] [role="combobox"] { color: var(--se-text); }
 .st-key-shell [data-testid="stCheckbox"] p { font-size: 12px; }
 .st-key-shell :is([data-testid="stExpander"], [data-testid="stRadio"]) { color: var(--se-text); }
@@ -213,6 +200,32 @@ body:has(#sciextract-light) .st-key-nav [class*="st-key-navlink_"] button[kind="
 }
 .st-key-upload:has(.se-upload-selected) [data-testid="stFileUploaderDropzone"] {
   min-height: 0;
+}
+
+.se-upload-progress {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--se-line);
+}
+.se-upload-progress::before {
+  content: "";
+  display: block;
+  width: 38%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--se-focus);
+  animation: se-upload-sweep 1.5s ease-in-out infinite;
+}
+@keyframes se-upload-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(264%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .se-upload-progress::before {
+    animation: none;
+    margin-inline: auto;
+  }
 }
 
 @media (max-width: 780px) {

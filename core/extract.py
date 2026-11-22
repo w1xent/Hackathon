@@ -1,5 +1,6 @@
 """Run configurable extraction passes over the existing PDF parser output."""
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from hashlib import sha256
 import json
@@ -28,8 +29,26 @@ def _tolerant() -> bool:
     return os.environ.get("VINITI_TOLERANT") == "1"
 
 
+def _no_think_stages() -> set[str]:
+    """Этапы без рассуждений модели (KIE_NO_THINK_STAGES=publication_materials,configurations,...)."""
+    return {name.strip() for name in os.environ.get("KIE_NO_THINK_STAGES", "").split(",") if name.strip()}
+
+
+def _part_workers() -> int:
+    """Сколько частей одного этапа отправлять модели одновременно (VINITI_PART_WORKERS, по умолчанию 1 —
+    строго по очереди). Ответы всё равно принимаются в порядке частей, поэтому результат тот же."""
+    try:
+        return max(1, int(os.environ.get("VINITI_PART_WORKERS", "1")))
+    except ValueError:
+        return 1
+
+
 _FIGURE_REFERENCE = re.compile(r"\b(?:fig\.?|figure)\s*(\d+)\b", re.I)
+CHART_VALUES_PER_PART = 15  # больше значений графика в одной части — длинный ответ; рисунок режется на части
+MIN_PART_BLOCK_BYTES = 8000  # минимум байт под блоки в одной части этапа
 _FIGURE_KINDS = {"picture", "chart", "figure"}
+_RESULT_NUMBER = re.compile(r"(?<![\w.,])(?:\d+(?:[.,]\d+)?\s?%|\d*[.,]\d+(?!\w|[.,]\d))")
+_PRIOR_LABEL_FIELDS = ("rag_variant", "baseline_name", "dataset_name", "device_label", "material_name_raw")
 _CHART_INSTRUCTIONS = (
     "\nchart_values are readings from the figure image. For a result from chart_values, set source_figure "
     "to the figure label and cite only its block_id in provenance.source_block_ids. Copy value to raw_value, "
@@ -59,7 +78,6 @@ class PassSpec(BaseModel):
     part_input_bytes: int | None = Field(default=None, gt=0)
     table_rows_per_part: int | None = Field(default=None, gt=0)
     part_selection: Literal["context"] | None = None
-    table_rows_per_part: int | None = Field(default=None, gt=0)  # используется в _split_table, не было объявлено
     max_output_tokens: int | None = Field(default=None, gt=0)
     part_prior_entities: list[str] | None = None
     input_prior_fields: dict[str, list[str]] | None = None
@@ -141,7 +159,7 @@ class ExtractionResult:
         for item in self.diagnostics:
             if item.code in source_codes or (item.stage == "ground" and item.code in {"needs_review", "visual_only"}):
                 source_review.append(asdict(item))
-            elif item.code not in {"cache_write", "table_copy", "dangling_link_dropped"}:
+            elif item.code not in {"cache_write", "table_copy", "dangling_link_dropped", "recall_failed"}:
                 failures.append(asdict(item))
         incomplete = self.status != "skipped" and (
             not self.links_valid or bool(failures or unprocessed)
@@ -254,9 +272,12 @@ class _Document:
             score += sum(bool(re.search(pattern, searchable, re.I)) for pattern in spec.terms)
             if spec.part_selection == "context" and block["kind"] == "table":
                 score += 1
-            captioned_figure = spec.include_captioned_figures and block["kind"] in {"picture", "chart"} and captions
+            captioned_figure = spec.include_captioned_figures and block["kind"] in _FIGURE_KINDS and captions
             if "Result" in spec.entities and block.get("kind") == "table" and re.search(r"\d", searchable):
                 score = max(score, 1)  # таблица с числами без ключевых слов не выпадает из контекста результатов
+            if ("Result" in spec.entities and block.get("kind") in {"text", "paragraph", "list_item"}
+                    and not re.search(r"\backnowledg", section, re.I) and _RESULT_NUMBER.search(searchable)):
+                score = max(score, 1)
             if not chart_values and (not (score or priority_table or captioned_figure) or not searchable.strip()):
                 continue
             if block.get("kind") == "table":
@@ -415,10 +436,14 @@ class Extractor:
         local_responses = local_responses or {}
         if local_responses.keys() - {spec.id for spec, _, _ in self.stages}:
             raise ValueError("Unknown stage in local responses.")
+        halt_requests = False
         for spec, response, prompt in self.stages:
             stage_options = (pass_options or {}).get(spec.id, options)
             if stage_options is None and spec.max_output_tokens is not None:
-                stage_options = GenerationOptions(max_tokens=spec.max_output_tokens)
+                # настройки клиента (в т. ч. think=False при KIE_REASONING=none) сохраняются, меняется только лимит
+                stage_options = llm.generation_options().model_copy(update={"max_tokens": spec.max_output_tokens})
+            if spec.id in _no_think_stages():
+                stage_options = llm.generation_options(stage_options).model_copy(update={"think": False})
             prior = self._prior(result)
             schema = response.model_json_schema()
             local = local_responses.get(spec.id)
@@ -436,12 +461,14 @@ class Extractor:
             blocks, allowed_ids, omitted = self._stage_context(
                 document, spec, schema, instructions, request, omitted_ids,
             )
-            if split and local is None and (omitted or any(self._table_over_limit(b, spec) for b in blocks)):
-                self._extract_parts(parsed, document, spec, response, instructions, request, result,
-                                    llm, stage_options, part_limit, retry=retry,
-                                    max_gateway_retries=max_gateway_retries)
-                if result.passes[spec.id] != "completed":
-                    break
+            if split and local is None and (omitted or any(self._table_over_limit(b, spec) or self._chart_over_limit(b)
+                                                            for b in blocks)):
+                halt_requests = self._extract_parts(
+                    parsed, document, spec, response, instructions, request, result, llm, stage_options,
+                    part_limit, retry=retry, max_gateway_retries=max_gateway_retries,
+                )
+                if halt_requests or (result.passes[spec.id] != "completed" and not _tolerant()):
+                    break  # в терпимом режиме неполный этап не обрывает следующие этапы
                 continue
             omitted_ids = [item for item in omitted_ids if item not in allowed_ids]
             if omitted_ids and local is None:
@@ -527,9 +554,12 @@ class Extractor:
                                                       response_model=response, options=stage_options, **kwargs)
                                 break
                             except LLMError as retry_exc:
-                                retryable = (retry_exc.status in _GATEWAY_STATUS if max_gateway_retries is not None
-                                             else retry_exc.code in {"service_unavailable", "timeout", "network_error"})
-                                if attempt == attempts - 1 or not retryable:
+                                retryable = retry_exc.status in _GATEWAY_STATUS or (
+                                    max_gateway_retries is None
+                                    and retry_exc.code in {"service_unavailable", "timeout", "network_error"}
+                                )
+                                if (attempt == attempts - 1 or not retryable
+                                        or retry_exc.code in _STOP_REQUESTS or retry_exc.status in {401, 402, 403}):
                                     raise
                                 result.requests_used += 1
                                 request_event["requests"] += 1
@@ -555,7 +585,8 @@ class Extractor:
                             }))
                         except OSError:
                             result.diagnostics.append(Diagnostic(spec.id, "cache_write", "Could not save rejected response."))
-                    if stop_on_llm_error or exc.code in {"billing_required", "authorization", "missing_token", "rate_limit"}:
+                    halt_requests = exc.code in _STOP_REQUESTS or exc.status in {401, 402, 403}
+                    if stop_on_llm_error or halt_requests:
                         break
                     continue
                 finally:
@@ -583,6 +614,10 @@ class Extractor:
                 result.unprocessed_blocks[spec.id] = sorted(allowed_ids | set(omitted_ids))
                 break
 
+        from core import recall as _recall_mod
+        if (not halt_requests and _recall_mod.enabled() and "results" in result.passes
+                and result.passes["results"] != "skipped"):
+            self._recall(publication_id, document, result, llm, max_requests)
         if self.domain == "solar":
             self._include_reported_table_records(document, result)
         elif self.domain == "rag" and result.records.get("Result"):
@@ -607,6 +642,96 @@ class Extractor:
         if result.diagnostics or result.processing(spec.id for spec, _, _ in self.stages)["incomplete"]:
             result.status = "partial"
         return result
+
+    _RECALL_INSTRUCTIONS = (
+        "\nRECALL PASS. Earlier passes already extracted results from these blocks. The focus list names numbers "
+        "in these blocks that no extracted result contains. For each focus number decide whether it is a reported "
+        "result (measurement, evaluation score, count or statistic reported as an observation) and return a Result "
+        "for it, citing its block or cell ID; skip identifiers, years, citations, settings and constants. Use new "
+        "result_ids starting with recall_. Return an empty Result array if none qualify."
+    )
+
+    def _recall(self, publication_id, document, result, llm, max_requests):
+        """Добор после этапа results (VINITI_RECALL=1): результаты из непокрытых ячеек таблиц со столбцом-метрикой
+        (без модели) и короткий второй запрос по числам, которые были у модели, но не попали в результаты."""
+        from core import recall
+        found = [(spec, response, prompt) for spec, response, prompt in self.stages if "Result" in spec.entities]
+        if not found:
+            return
+        spec, response, prompt = found[0]
+        rows = result.records.setdefault("Result", [])
+        known = {row.result_id for row in rows}
+        for data in recall.table_fill_records(document, result, self.domain):
+            if data["result_id"] in known:
+                continue
+            try:
+                rows.append(self.models.validate_record("Result", data))
+                known.add(data["result_id"])
+                result.refinements.append(Diagnostic("results", "table_fill", "Result from an uncovered metric cell.",
+                                                     data["result_id"]))
+            except ValidationError:
+                continue
+        candidates = recall.uncovered_candidates(document, result)
+        options = llm.generation_options()
+        if spec.max_output_tokens is not None:
+            options = options.model_copy(update={"max_tokens": spec.max_output_tokens})
+        schema = response.model_json_schema()
+        step = recall.MAX_RECALL_CANDIDATES
+        for start in range(0, min(len(candidates), step * recall.MAX_RECALL_REQUESTS), step):
+            if max_requests is not None and result.requests_used >= max_requests:
+                break
+            chunk = candidates[start:start + step]
+            blocks, allowed = [], set()
+            for block_id in dict.fromkeys(c["block_id"] for c in chunk):
+                block = document.blocks.get(block_id)
+                if block is None:
+                    continue
+                payload = {key: block[key] for key in ("block_id", "page", "kind", "label") if key in block}
+                payload["section"] = document.sections.get(block_id)
+                allowed.add(block_id)
+                if block.get("cells"):
+                    wanted = {c["source_id"] for c in chunk if c["block_id"] == block_id}
+                    rows_needed = {cell["row"] for cell in block["cells"] if cell["cell_id"] in wanted}
+                    payload["cells"] = [
+                        {k: cell[k] for k in ("cell_id", "row", "col", "header", "text_pdf") if k in cell}
+                        for cell in block["cells"]
+                        if cell["cell_id"] in wanted or cell.get("header") or (cell["col"] == 0 and cell["row"] in rows_needed)
+                    ]
+                    allowed |= {cell["cell_id"] for cell in payload["cells"]}
+                else:
+                    payload["text_pdf"] = block.get("text_pdf") or block.get("text")
+                blocks.append(payload)
+            prior = self._request_prior(spec, self._prior(result), result.records)
+            instructions, request = self._stage_request(spec, prompt, publication_id, prior)
+            instructions += self._RECALL_INSTRUCTIONS
+            request = {**request, "blocks": blocks,
+                       "focus": [{"source_id": c["source_id"], "value": c["value"]} for c in chunk]}
+            key = _digest({"version": 1, "recall": True, "namespace": self.cache_namespace, "domain": self.domain,
+                           "model": llm.model, "options": options.model_dump(mode="json"), "prompt": instructions,
+                           "schema": schema, "request": request})
+            path = self.cache_dir / f"{key}.json" if self.cache_dir is not None else None
+            answer = _read_cache(path, response)
+            if answer is None:
+                try:
+                    result.requests_used += 1
+                    answer = llm.generate(system_prompt=instructions, user_prompt=_json(request),
+                                          response_model=response, options=options)
+                except LLMError as exc:
+                    result.diagnostics.append(Diagnostic("results", "recall_failed", exc.code))
+                    continue
+                if path is not None:
+                    try:
+                        _write_cache(path, answer)
+                    except OSError:
+                        pass
+            existing = list(result.records.get("Result", []))
+            self._accept(spec, answer, document, allowed, result)
+            ids = {row.result_id for row in existing}
+            added = [row if row.result_id not in ids else row.model_copy(update={"result_id": "recall_" + row.result_id})
+                     for row in result.records.get("Result", [])]
+            result.records["Result"] = existing + added
+            result.refinements.extend(Diagnostic("results", "recall", "Result added by the recall pass.", row.result_id)
+                                      for row in added)
 
     @staticmethod
     def _stage_request(spec, prompt, publication_id, prior, identity_reference=None):
@@ -643,7 +768,12 @@ class Extractor:
         base = len((instructions + json.dumps(response.model_json_schema(), ensure_ascii=False)
                     + _json(request)).encode("utf-8")) + 512
         budget = (spec.part_input_bytes or self.config.max_input_bytes) - base - 512
+        # Сущности прошлых этапов (конфигурации, эксперименты) входят в каждую часть; у статей с десятками
+        # конфигураций они занимали весь лимит, и этап results пропускался («no_context»). Место под блоки
+        # не опускается ниже MIN_PART_BLOCK_BYTES — часть становится больше, контекст модели это позволяет.
+        budget = max(budget, MIN_PART_BLOCK_BYTES)
         groups = self._figure_evidence_groups(candidates, budget, spec.include_captioned_figures)
+        groups = [part for group in groups for part in self._split_chart_group(group)]
         grouped = {block["block_id"] for group in groups for block in group}
         oversized = []
         current, cost = [], 0
@@ -657,6 +787,12 @@ class Extractor:
                 fragments, omitted_rows = self._split_table(block, budget, spec.table_rows_per_part)
                 groups.extend([fragment] for fragment in fragments)
                 oversized.extend(f"{block['block_id']} (row {row})" for row in omitted_rows)
+                continue
+            if self._chart_over_limit(block):
+                if current:
+                    groups.append(current)
+                    current, cost = [], 0
+                groups.extend([chunk] for chunk in self._chart_chunks(block))
                 continue
             if len(_json(block).encode("utf-8")) + 1 <= budget:
                 fragments = [block]
@@ -693,6 +829,33 @@ class Extractor:
         if current:
             groups.append(current)
         return groups, oversized
+
+    @staticmethod
+    def _chart_over_limit(block):
+        return len(block.get("chart_values") or []) > CHART_VALUES_PER_PART
+
+    @staticmethod
+    def _chart_chunks(block):
+        """Рисунок с большим числом значений графика — несколько фрагментов по CHART_VALUES_PER_PART значений
+        (тот же block_id и подписи; `chart_part` — номер фрагмента), чтобы ответ части оставался коротким."""
+        values = block.get("chart_values") or []
+        if len(values) <= CHART_VALUES_PER_PART:
+            return [block]
+        step = CHART_VALUES_PER_PART
+        total = (len(values) + step - 1) // step
+        return [{**block, "chart_values": values[i:i + step], "chart_part": f"{i // step + 1}/{total}"}
+                for i in range(0, len(values), step)]
+
+    @classmethod
+    def _split_chart_group(cls, group):
+        """Группа «рисунок + абзацы со ссылкой на него»: первый фрагмент большого рисунка остаётся с абзацами,
+        остальные фрагменты — отдельными частями (абзацы не повторяются)."""
+        big = [block for block in group if cls._chart_over_limit(block)]
+        if not big:
+            return [group]
+        chunks = {id(block): cls._chart_chunks(block) for block in big}
+        first = [chunks[id(block)][0] if id(block) in chunks else block for block in group]
+        return [first] + [[chunk] for block in big for chunk in chunks[id(block)][1:]]
 
     @staticmethod
     def _figure_evidence_groups(blocks, budget, include_captioned=True):
@@ -762,6 +925,30 @@ class Extractor:
         rows, headers = cls._table_rows(block)
         return len(rows.keys() - headers) > spec.table_rows_per_part
 
+    @staticmethod
+    def _row_headers(headers, row):
+        """Строки заголовков для строки данных: верхняя шапка и ближайший предшествующий непрерывный блок заголовков.
+
+        У таблицы из нескольких подтаблиц ((a)…(e), у каждой своя шапка) все заголовки вместе занимали весь лимит
+        части, и ни одна строка данных не помещалась (D018 RAG, Table 3). У таблицы с одной шапкой ничего не меняется."""
+        ordered = sorted(headers)
+        before = [h for h in ordered if h < row]
+        if not before:
+            return ordered
+
+        def run_ending(index_row, pool):
+            run = [index_row]
+            for h in reversed([x for x in pool if x < index_row]):
+                if h != run[-1] - 1:
+                    break
+                run.append(h)
+            return run
+
+        top = run_ending(ordered[0], [])
+        while top[-1] + 1 in headers:
+            top.append(top[-1] + 1)
+        return sorted(set(top) | set(run_ending(before[-1], before)))
+
     @classmethod
     def _split_table(cls, block, budget, row_limit=None):
         """Fit an oversized table by whole rows while retaining source cell IDs."""
@@ -776,6 +963,11 @@ class Extractor:
             cells = [cell for number in sorted(headers) for cell in rows[number]] + inherited + (
                 rows[row] if row not in headers else [])
             candidate = {**template, "cells": cells}
+            if len(_json(candidate).encode("utf-8")) + 1 > budget:
+                # все шапки не помещаются: верхняя шапка и ближайшая к строке (таблица из подтаблиц)
+                cells = [cell for number in cls._row_headers(headers, row) for cell in rows[number]] + inherited + (
+                    rows[row] if row not in headers else [])
+                candidate = {**template, "cells": cells}
             if len(_json(candidate).encode("utf-8")) + 1 > budget:
                 omitted.append(row)
                 continue
@@ -812,6 +1004,38 @@ class Extractor:
             }}
         return instructions, request
 
+    @staticmethod
+    def _result_part_prior(prior, blocks, allowed):
+        pages = {block["page"] + offset for block in blocks for offset in (-1, 0, 1)}
+        text = " ".join(
+            item.get(field) or ""
+            for block in blocks for item in (block, *block.get("captions", ()), *block.get("cells", ()))
+            for field in ("text", "text_pdf", "markdown", "reviewed_context")
+        )
+        text = " ".join(text.casefold().split())
+
+        def matches(row):
+            scope = row.get("evidence_scope") or {}
+            if scope.get("source_page") in pages or not allowed.isdisjoint(scope.get("source_block_ids", ())):
+                return True
+            for field in _PRIOR_LABEL_FIELDS:
+                label = " ".join((row.get(field) or "").casefold().split())
+                if label and re.search(rf"(?<!\w){re.escape(label)}(?!\w)", text):
+                    return True
+            return False
+
+        scoped = {}
+        for entity, rows in prior.items():
+            if entity in {"Dataset", "Task"}:
+                scoped[entity] = rows
+                continue
+            matched = [matches(row) for row in rows]
+            unknown = sum(not match and not row.get("evidence_scope") for row, match in zip(rows, matched))
+            selected = [row for row, match in zip(rows, matched)
+                        if match or (unknown <= 10 and not row.get("evidence_scope"))]
+            scoped[entity] = selected or rows
+        return scoped
+
     def _extract_parts(self, parsed, document, spec, response, instructions, request, result,
                        llm, options, limit, *, retry=False, max_gateway_retries=None):
         instructions, request = self._part_inputs(spec, instructions, request)
@@ -822,33 +1046,23 @@ class Extractor:
             result.diagnostics.append(Diagnostic(spec.id, "oversized_blocks", ", ".join(oversized),
                                                  block_ids=tuple(sorted(oversized_ids))))
         if not groups:
+            if oversized_ids:
+                result.unprocessed_blocks[spec.id] = sorted(oversized_ids)
             result.passes[spec.id] = "skipped"
             result.diagnostics.append(Diagnostic(spec.id, "no_context", "No evidence blocks fit a part."))
-            return
+            return False
         accepted = {entity: {} for entity in spec.entities}
         halt_requests = False
         retries_left = None if max_gateway_retries is None else max_gateway_retries - _retries_used(result)
         first_part = len(result.parts)
+        prefetched = {}
+        if (_part_workers() > 1 and limit is None and max_gateway_retries is None
+                and not retry and self.cache_dir is not None and len(groups) > 1):
+            prefetched = self._prefetch_parts(parsed, spec, request, instructions, groups, llm, response,
+                                              options, schema, result, _part_workers())
         for number, blocks in enumerate(groups, 1):
-            payload = {**request, "blocks": blocks}
-            part_instructions = instructions
-            if any(block.get("chart_values") for block in blocks):
-                part_instructions += _CHART_INSTRUCTIONS
-            if "part" in request:
-                payload["part"] = {"number": number}
-            allowed = set()
-            for block in blocks:
-                allowed.add(block["block_id"])
-                allowed.update(cell["cell_id"] for cell in block.get("cells", []))
-                allowed.update(caption["block_id"] for caption in block.get("captions", []))
-            key = _digest({
-                "version": 1, "namespace": self.cache_namespace, "stage": spec.id,
-                "domain": self.domain, "parser_version": parsed.get("parser_version"),
-                "text_version": parsed.get("text_version"), "sha256": parsed.get("sha256"),
-                "model": llm.model, "options": llm.generation_options(options).model_dump(mode="json"),
-                "prompt": part_instructions, "schema": schema, "payload": payload,
-                "replayed_requests": result.replayed_requests,
-            })
+            payload, part_instructions, allowed, key = self._part_payload(
+                parsed, spec, request, instructions, number, blocks, llm, options, schema, result)
             entry = {
                 "stage": spec.id, "part": number, "key": key, "block_ids": [block["block_id"] for block in blocks],
                 "cell_ids": [cell["cell_id"] for block in blocks for cell in block.get("cells", [])],
@@ -861,7 +1075,14 @@ class Extractor:
             result.parts.append(entry)
             path = self.cache_dir / f"{key}.part.json" if self.cache_dir is not None else None
             answer, invalid_cache = None, None
-            if not retry and path is not None and path.is_file():
+            if key in prefetched:
+                answer, fetched = prefetched[key]
+                entry.update(fetched)
+                result.requests_used += fetched.get("requests", 0)
+                if answer is None:
+                    halt_requests |= fetched.get("error") in _STOP_REQUESTS or fetched.get("http_status") in {401, 402, 403}
+                    continue
+            elif not retry and path is not None and path.is_file():
                 try:
                     invalid_cache = path.read_bytes()
                     cached = json.loads(invalid_cache)
@@ -895,6 +1116,7 @@ class Extractor:
                     answer, halt_requests = self._request_part(
                         path, entry, llm, response, options, part_instructions, payload, schema, limit,
                         retry_gateway=retries_left is None or retries_left > 0,
+                        retry_tolerant=max_gateway_retries is None,
                     )
                 except OSError:
                     entry.update(status="failed", error="cache_write")
@@ -935,10 +1157,86 @@ class Extractor:
         result.passes[spec.id] = "completed" if completed else "partial"
         if not completed:
             result.diagnostics.append(Diagnostic(spec.id, "parts_incomplete", "Some parts or records require recovery."))
+        return halt_requests
+
+    def _part_payload(self, parsed, spec, request, instructions, number, blocks, llm, options, schema, result):
+        """Запрос одной части: payload, инструкции, допустимые id источников и ключ кэша."""
+        payload = {**request, "blocks": blocks}
+        part_instructions = instructions
+        if any(block.get("chart_values") for block in blocks):
+            part_instructions += _CHART_INSTRUCTIONS
+        if "part" in request:
+            payload["part"] = {"number": number}
+        allowed = set()
+        for block in blocks:
+            allowed.add(block["block_id"])
+            allowed.update(cell["cell_id"] for cell in block.get("cells", []))
+            allowed.update(caption["block_id"] for caption in block.get("captions", []))
+        if "Result" in spec.entities:
+            payload["prior"] = self._result_part_prior(request["prior"], blocks, allowed)
+        key = _digest({
+            "version": 1, "namespace": self.cache_namespace, "stage": spec.id,
+            "domain": self.domain, "parser_version": parsed.get("parser_version"),
+            "text_version": parsed.get("text_version"), "sha256": parsed.get("sha256"),
+            "model": llm.model, "options": llm.generation_options(options).model_dump(mode="json"),
+            "prompt": part_instructions, "schema": schema, "payload": payload,
+            "replayed_requests": result.replayed_requests,
+        })
+        return payload, part_instructions, allowed, key
+
+    def _prefetch_parts(self, parsed, spec, request, instructions, groups, llm, response, options, schema,
+                        result, workers):
+        """Отправить модели все некэшированные части этапа одновременно (до `workers` запросов).
+
+        Запросы частей не зависят друг от друга. Ответы пишутся в кэш частей как обычно и возвращаются
+        по ключу; принимает и сливает их основной цикл в порядке частей, так что записи те же, что и при
+        последовательной отправке. Часть, занятая другим процессом (lock), остаётся основному циклу."""
+        jobs = []
+        for number, blocks in enumerate(groups, 1):
+            payload, part_instructions, allowed, key = self._part_payload(
+                parsed, spec, request, instructions, number, blocks, llm, options, schema, result)
+            path = self.cache_dir / f"{key}.part.json"
+            if path.is_file():
+                continue
+            jobs.append((key, path, part_instructions, payload, blocks, allowed))
+        if len(jobs) < 2:
+            return {}
+
+        def run(job):
+            key, path, part_instructions, payload, blocks, allowed = job
+            entry = {"key": key, "block_ids": [block["block_id"] for block in blocks],
+                     "source_ids": sorted(allowed), "requests": 0, "status": "pending"}
+            lock = path.with_suffix(".lock")
+            try:
+                lock.parent.mkdir(parents=True, exist_ok=True)
+                with lock.open("x", encoding="utf-8") as handle:
+                    handle.write(key)
+            except OSError:
+                return key, None, None
+            answer = None
+            try:
+                answer, _halt = self._request_part(path, entry, llm, response, options, part_instructions,
+                                                   payload, schema, None)
+            except OSError:
+                entry.update(status="failed", error="cache_write")
+            except Exception as exc:  # noqa: BLE001 - сбой одного потока не должен ронять остальные части
+                entry.update(status="failed", error="prefetch_error", issues=[{"message": str(exc)[:300]}])
+            finally:
+                lock.unlink(missing_ok=True)
+            fetched = {name: entry[name] for name in ("status", "requests", "attempts", "usage", "seconds",
+                                                      "error", "http_status", "issues") if name in entry}
+            return key, answer, fetched
+
+        out = {}
+        with ThreadPoolExecutor(max_workers=min(workers, len(jobs))) as pool:
+            for key, answer, fetched in pool.map(run, jobs):
+                if fetched is not None:
+                    out[key] = (answer, fetched)
+        return out
 
     @staticmethod
     def _request_part(path, entry, llm, response, options, instructions, payload, schema, limit,
-                      *, retry_gateway=True):
+                      *, retry_gateway=True, retry_tolerant=True):
         """Retry one explicit transient gateway response, accounting for both sends."""
         for field in ("error", "issues", "http_status"):
             entry.pop(field, None)
@@ -987,7 +1285,8 @@ class Extractor:
                     **entry, "raw_response": raw if raw is not None else error.raw_response, "model": llm.model,
                     "source_block_ids": entry["source_ids"],
                 }))
-            if halt or error.status not in _GATEWAY_STATUS:
+            transient = retry_tolerant and _tolerant() and error.code in {"timeout", "service_unavailable", "network_error"}
+            if halt or (error.status not in _GATEWAY_STATUS and not transient):
                 return None, halt
         return None, False
 

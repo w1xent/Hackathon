@@ -52,6 +52,7 @@ def check_highlight(page: Page) -> None:
 
 
 def check_solar(page: Page) -> None:
+    expect(page.get_by_role("button", name="SOLAR", exact=True)).to_be_visible()
     page.get_by_role("button", name=re.compile("Открыть демо")).click()
     search = page.get_by_placeholder("Поиск по публикации или показателю")
     search.fill("вымышленный показатель")
@@ -68,6 +69,46 @@ def check_solar(page: Page) -> None:
     expect(page.get_by_text("Для проверки PCE в примере не заданы Jsc и FF.", exact=True)).to_be_visible()
     page.get_by_role("button", name="Открыть запись S1").click()
     expect(page.get_by_text("D001 · S1", exact=True)).to_be_visible()
+
+
+def check_theme_contrast(page: Page) -> None:
+    def select_theme(name: str) -> None:
+        page.get_by_test_id("stMainMenuButton").click()
+        option = page.get_by_role("menuitemradio", name=re.compile(rf"\b{name}\b", re.IGNORECASE))
+        option.click()
+        expect(page.get_by_test_id("stApp")).to_have_css("color-scheme", name.lower())
+        if option.is_visible():
+            page.keyboard.press("Escape")
+            expect(option).to_be_hidden()
+
+    def median_table_brightness() -> int:
+        canvas = page.get_by_test_id("stDataFrame").locator("canvas").first
+        with Image.open(BytesIO(canvas.screenshot())) as image:
+            histogram = image.convert("L").histogram()
+        midpoint = sum(histogram) / 2
+        cumulative = 0
+        for lightness, pixels in enumerate(histogram):
+            cumulative += pixels
+            if cumulative > midpoint:
+                return lightness
+        raise AssertionError("The data table canvas is empty")
+
+    select_theme("Light")
+    expect(page.get_by_role("heading", name="Подключить корпус")).to_have_css("color", "rgb(39, 28, 38)")
+    expect(page.get_by_placeholder(r"C:\Проект\data\viniti.sqlite")).to_have_css("color", "rgb(39, 28, 38)")
+    active_label = page.locator(".st-key-navlink_records button p")
+    expect(active_label).to_have_css("color", "rgb(39, 28, 38)")
+    page.get_by_role("button", name=re.compile("Открыть демо")).click()
+    assert median_table_brightness() > 180, "The data table kept its dark palette in the light theme"
+    select_theme("Dark")
+    expect(active_label).to_have_css("color", "rgb(255, 255, 255)")
+    assert median_table_brightness() < 100, "The data table did not return to the dark palette"
+    select_theme("Light")
+    page.locator(".st-key-navlink_upload button").click()
+    dropzone = page.get_by_test_id("stFileUploaderDropzone")
+    expect(dropzone).to_have_css("background-color", "rgb(250, 244, 248)")
+    expect(dropzone).to_have_css("color", "rgb(39, 28, 38)")
+    select_theme("Dark")
 
 
 def check_rag(page: Page) -> None:
@@ -128,6 +169,7 @@ def submit_pdf(page, label):
 
 def successful_upload(page):
     expect(page.get_by_text("Обработка завершена. Данные сохранены в SQLite.")).to_be_visible(timeout=300000)
+    expect(page.get_by_role("progressbar", name="Обработка PDF")).to_have_count(0)
     page.get_by_role("button", name="Открыть записи", exact=True).click()
     expect(page.get_by_role("button", name="Открыть PDF")).to_be_visible(timeout=20000)
 
@@ -178,6 +220,7 @@ def check_portable_upload(page, mock, user_dir):
     set_key(page, "synthetic-test-key")
     assert 'KIE_API_KEY="synthetic-test-key"' in (user_dir / "SciExtract" / ".env").read_text(encoding="utf-8")
     submit_pdf(page, "Повторить обработку")
+    expect(page.get_by_role("progressbar", name="Обработка PDF")).to_be_visible(timeout=15000)
     successful_upload(page)
     expect(page.get_by_text("Источник подтверждён", exact=True)).to_be_visible()
     expect(page.get_by_text("22.4%", exact=False).first).to_be_visible()
@@ -285,6 +328,7 @@ def verify_browser(executable, directory, output):
                 try:
                     for name, check in (
                         ("solar_demo", check_solar), ("rag_demo", check_rag),
+                        ("theme_contrast", check_theme_contrast),
                         ("portable_upload", lambda page: check_portable_upload(page, mock, profile)),
                     ):
                         page = context.new_page()

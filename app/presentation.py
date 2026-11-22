@@ -8,7 +8,7 @@ from pathlib import Path
 import streamlit as st
 
 
-DOMAINS = {"solar": "Солнечные", "rag": "RAG"}
+DOMAINS = {"solar": "SOLAR", "rag": "RAG"}
 EXTRACTION = {
     "extracted": ("Извлечено", "ok"),
     "present_not_extractable": ("Есть в статье, не извлечено", "warning"),

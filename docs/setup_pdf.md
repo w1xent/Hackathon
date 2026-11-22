@@ -71,6 +71,31 @@ data/packs/solar/{dev,dev_gold,test,tools,submission_template}
 
 Тесты, которым нужны PDF или кэш разбора, пропускаются, если данных нет.
 
+### Боевой прогон через KIE (рекомендуемый режим)
+
+Лучший режим включён по умолчанию: `cli.py`, запущенный как программа (вручную, скриптом или из интерфейса), задаёт недостающие переменные из `core/defaults.py` (таблица ниже). Любую можно переопределить в окружении; `VINITI_DEFAULTS=off` — все флаги выключены, как раньше.
+
+```bash
+VINITI_PYTHON=D:/Projects/viniti-venv/Scripts/python.exe scripts/run_round.sh final2 solar:D021 rag:D002
+```
+
+Статьи идут параллельно (`MAXJ`, по умолчанию 4), у каждой своя БД и отчёт в `data/runs/<имя>/`; `run_info.txt` —
+время, коммит и режим. По умолчанию — режим «C» из финала (`docs/verification/summary_2026-11-22.md`: 89 % найденного,
+≈ 10 мин на статью):
+
+| Переменная | По умолчанию | Что делает |
+|---|---|---|
+| `VINITI_PART_WORKERS` | 4 | части одного этапа отправляются модели одновременно (1 — по очереди) |
+| `KIE_NO_THINK_STAGES` | `publication_materials,publication_datasets_tasks,configurations` | этапы без рассуждений модели (пусто — рассуждения везде) |
+| `VINITI_RECALL` | 1 | результаты из непокрытых ячеек таблиц и проход добора пропущенных чисел |
+| `VINITI_TOLERANT` | 1 | сбой части или этапа не останавливает статью |
+| `VINITI_CHARTS` | on | чтение значений с графиков (кэш `data/cache/charts/`) |
+| `VINITI_PRESUME_SCOPE` | 1 | статья, отправленная фильтром на ручную проверку только из-за признаков `presumed` (Solar: «изготовлен прибор», «однопереходный»), принимается с явной причиной; без этого на dev Solar 10 из 19 статей в теме не попадали в выгрузку |
+| `VINITI_CHART_COMPLETE` | 1 | второй проход «дочитать» для плотных рисунков RAG (≥ 20 значений) |
+| `MAXJ`, `SET`, `REVIEWS` | 4, dev, — | процессов одновременно; набор; JSON ручных решений об отборе (`cli --reviews`) |
+
+Итог по эталону: `python -m eval.quality_report --domain solar --db data/runs/<имя>/solar_D021.sqlite`.
+
 **Порядок для нового набора:** `core.parse` → (для dev) `eval.convert_gold` → `core.batch` на записях роли 3.
 
 Время разбора на CPU: ~1 с/стр. для текстовых PDF, ~6 с/стр. со сканами (OCR). Solar test (90 PDF,
@@ -93,7 +118,7 @@ Unicode); `image_little_text` — картинка на большей част�
 
 Без `--ocr` чекер RAG не читает страницы-сканы, и **все** цитаты на них остаются неподтверждёнными — это не
 ошибка привязки. Для сравнимых цифр запускайте `check_submission.py … --ocr --tesseract "<путь к tesseract>"`
-или `eval.checker_agreement … --ocr` (Tesseract — см. выше). Стык с ядром и интерфейсом — `docs/integration_role2.md`.
+или `eval.checker_agreement … --ocr` (Tesseract — см. выше). Стык с ядром и интерфейсом — `docs/pdf_contract.md`.
 
 ## Python API
 

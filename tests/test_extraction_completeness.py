@@ -144,10 +144,10 @@ def test_rag_validator_receives_linked_protocol_and_evidence():
         Record("datasets", "DS", {"dataset_name": "Corpus", "dataset_version": "2", "data_split": "test"}),
         Record("configurations", "C", {"tokenizer": "cl100k_base"}),
         Record("experiments", "E", {"evaluation_protocol": "retrieval test", "query_set_id": "queries-v2",
-                                   "relevance_definition": "reviewer labels"}),
+                                   "relevance_definition": "reviewer labels", "sample_size": 120}),
         Record("results", "R", {"dataset_id": "DS", "config_id": "C", "experiment_id": "E",
                                "task_id": "T", "metric_name": "Recall@5", "metric_k": 5, "raw_value": "80",
-                               "result_origin": "primary", "scale": "percent",
+                               "result_origin": "primary", "sample_size": None, "scale": "percent",
                                "scale_evidence_kind": "header", "scale_evidence_text": "Recall (%)"}),
     )
     (result,) = adapter._validation_input(Document(Article("rag", Path("DUMMY.pdf")), (), ()), rows)
@@ -155,7 +155,7 @@ def test_rag_validator_receives_linked_protocol_and_evidence():
         "dataset_id": "DS", "dataset_version": "2", "dataset_split": "test", "configuration_id": "C",
         "experiment_id": "E", "task_id": "T", "protocol_id": "retrieval test", "k": 5,
         "tokenizer": "cl100k_base", "query_set_id": "queries-v2",
-        "relevance_definition": "reviewer labels", "result_origin": "primary",
+        "relevance_definition": "reviewer labels", "result_origin": "primary", "sample_size": 120,
     }
     assert result["scale_evidence"] == {"kind": "header", "text": "Recall (%)"}
 
@@ -237,3 +237,21 @@ def test_solar_prefers_device_cell_to_identical_abstract_result():
     assert [r.result_id for r in kept] == ["T", "other", "conflict"]
     assert dropped == {"A": "abstract_or_duplicate_with_table_source", "wavelength": "material_property",
                        "orbital": "material_property", "gap": "material_property"}
+
+
+def test_solar_prefers_cell_result_with_device_id_and_preserves_conflicting_context():
+    models = DomainModels("solar")
+    doc = _Document({"blocks": [
+        {"block_id": "table", "kind": "table", "page": 2, "cells": [{"cell_id": "cell", "row": 2, "col": 3}]},
+    ]})
+
+    def row(key, **changes):
+        fields = dict(publication_id="D", result_id=key, metric_name="PCE", raw_value="22.4", raw_unit="%",
+                      result_origin="primary", aggregation="champion", measurement_id="M1", time_point=0,
+                      provenance={"source_block_ids": ["cell"], "context": ["one sun"]})
+        return models.validate_record("Result", {**fields, **changes})
+
+    full = row("full", device_id="D1")
+    assert refine_results([row("poor"), full], "solar", doc) == ([full], {"poor": "incomplete_copy_same_source"})
+    distinct = [full, row("mean", device_id="D1", aggregation="mean"), row("later", device_id="D1", time_point=2)]
+    assert refine_results(distinct, "solar", doc) == (distinct, {})

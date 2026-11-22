@@ -29,7 +29,7 @@ passes:
     table_boost: 12
     kinds: [title, section_header, text, paragraph, caption, table, list_item]
   - id: devices_layers
-    part_input_bytes: 32000
+    part_input_bytes: 20000
     max_output_tokens: 12288
     prompt: devices_layers.md
     entities: [Device, Layer]
@@ -53,7 +53,8 @@ passes:
     max_output_tokens: 8192
     prompt: results.md
     entities: [Result]
-    part_input_bytes: 22000
+    part_input_bytes: 30000
+    table_rows_per_part: 3
     part_prior_entities: [Material, Device, Measurement]
     input_prior_sources: [Device, Measurement]
     input_prior_fields:

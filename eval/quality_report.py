@@ -67,20 +67,22 @@ def load_scope(gold_dir: Path) -> dict[str, str]:
         return {r["publication_id"]: r["in_scope"] for r in csv.DictReader(f)}
 
 
-def from_db(path: Path) -> dict[str, dict]:
-    """{publication_id: {preds, parts, status, in_scope}} из SQLite штатного прогона."""
+def from_db(path: Path, domain: str | None = None) -> dict[str, dict]:
+    """{publication_id: {preds, parts, status, in_scope}} из SQLite штатного прогона (только домен domain, если задан)."""
     con = sqlite3.connect(path)
+    where = " and domain = ?" if domain else ""
+    args = (domain,) if domain else ()
     out: dict[str, dict] = {}
-    for pid, status, processing in con.execute("select publication_id, status, processing from attempts"):
+    for pid, status, processing in con.execute("select publication_id, status, processing from attempts where 1=1" + where, args):
         proc = json.loads(processing) if processing else {}
         out.setdefault(pid, {"preds": [], "parts": [], "status": None, "in_scope": None})
         out[pid].update(status=status, parts=proc.get("parts", []) or out[pid]["parts"])
     sources = {}
     for pid, rid, position, page, payload in con.execute(
-            "select publication_id, record_id, position, page, payload from sources where table_name='results'"):
+            "select publication_id, record_id, position, page, payload from sources where table_name='results'" + where, args):
         if position == 0:
             sources[(pid, rid)] = (page, (json.loads(payload) if payload else {}).get("status"))
-    for pid, rid, fields in con.execute("select publication_id, record_id, fields from records where table_name='results'"):
+    for pid, rid, fields in con.execute("select publication_id, record_id, fields from records where table_name='results'" + where, args):
         f = json.loads(fields)
         page, status = sources.get((pid, rid), (None, None))
         out.setdefault(pid, {"preds": [], "parts": [], "status": None, "in_scope": None})
@@ -267,7 +269,7 @@ def main(argv=None) -> int:
     def load(dbs, archives):
         run = {}
         for db in dbs:
-            run.update(from_db(db))
+            run.update(from_db(db, args.domain))
         run.update(from_archives(archives) if archives else {})
         return run
 

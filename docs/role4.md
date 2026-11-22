@@ -382,6 +382,44 @@ Voc·Jsc·FF/100. Pin берётся из метрики Pin или из light_i
 `checker_ok=true` у visual_only относится к подписи и в `sources` замечания не попадает.
 Записи с предупреждениями не удаляются.
 
-## Проверка после интеграции main
+## Сохранение чисел и контекст метрик
 
-Исправления освещённости, сохранения числовой подсказки, экспорта RAG и результаты проверки D001/D021/D020 описаны в [отчёте роли 4](verification/role4/README.md). Там же — команда воспроизведения размеченной оценки и ограничения диагностических прогонов.
+При успешной нормализации `metric_value/unit` равны `normalized_value/unit`. Если шкала неизвестна, адаптер
+сохраняет однозначное конечное исходное число (включая 0) и исходную единицу, а `normalized_*` остаются
+пустыми. `raw_*`, `normalization_input`, `normalization_note` и `numeric_preservation_reason` позволяют
+восстановить причину решения. Конфликт единиц, неоднозначное число, NaN, Infinity и нечисловой ответ не
+превращаются в придуманное число. Повторная нормализация использует исходный ввод.
+
+Словарь метрик находится в `domains/rag/rules.yaml`; его получают и промпт извлечения, и нормализатор.
+`F1-Score → F1`, `Mean Reciprocal Rank → MRR`, `Normalized Discounted Cumulative Gain → nDCG` — алиасы
+написания. `Classification accuracy → Accuracy` разрешён только при явных classification-задаче и варианте
+метрики. `Evaluation score` и `Evaluator accuracy` приводятся к канонической метрике только при определении
+в источнике; совпадения названия или диапазона чисел недостаточно. Cutoff, вариант, агрегация и
+конфигурация сохраняются; разные известные агрегации (mean и median) не объединяются.
+
+Для определения метрики Extractor передаёт в `provenance.validation`: `metric_canonical`,
+`metric_definition_kind` (`text`/`header`), `metric_definition_text`; для шкалы отдельно `scale`,
+`scale_evidence_kind`, `scale_evidence_text`. Цитата, которой нет среди доступных источников, отбрасывается.
+Это не присвоение статуса `verified`: проверка источника и политика экспорта не меняются. Адаптер передаёт
+также `Task.task_type`; карточка хранит `canonical_metric`, исходное `metric_name` остаётся доступным.
+Ручная аннотация определения метрики: `eval/cases/rag_d021_metric_review.json`, применение —
+`python -m eval.review_metric_evidence --records … --pdf … --review … --output …`.
+
+## Оценка валидатора
+
+```sh
+python -m eval.score_validation --cases eval/cases/role4_validation.json --output docs/verification/role4/validation_score.json
+python -m pytest -q -rs
+```
+
+Размеченный набор: 22 примера, TP=11, FP=0, FN=2, precision=1, recall≈0,85, ложных замечаний на чистых
+примерах 0/9. Оба FN намеренно оставлены в наборе: неизвестная шкала FF и отсутствие контекста у RAG D020
+(`dataset_version`, `dataset_split`, `query_set_id`, `relevance_definition`). Набор маленький и не
+характеризует качество на всём dev/test; реальные и синтетические примеры разделены в JSON.
+
+Диагностические артефакты в `docs/verification/role4/`: `validation_score.json` (результат оценки),
+`solar-D001-trace.json`, `solar-D021-trace.json`, `rag-D020-trace.json` (путь записей до SQLite: исходный и
+сохранённый контекст, причины `not_evaluable`, источники замечаний), `pytest.txt` (журнал тестов).
+Воспроизведение трассы: `python -m eval.trace_validation solar|rag --pdf <PDF> --records <records.json>
+--db <sqlite> --output <trace.json> --csv-output <папка>`. Исходные PDF и большие архивы в Git не хранятся.
+Эталонные CSV не используются для заполнения данных.

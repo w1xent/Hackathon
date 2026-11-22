@@ -60,6 +60,10 @@ def fixture_stages(domain, directory):
 
 class UploadQueueTest(unittest.TestCase):
     def setUp(self):
+        # механика очереди проверяется в строгом режиме; лучший режим cli.py (core/defaults.py) здесь выключен
+        env = patch.dict(os.environ, {"VINITI_DEFAULTS": "off"})
+        env.start()
+        self.addCleanup(env.stop)
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.queue = UploadQueue(Path(folder.name), options=("--adapter", "tests.test_ui_ingest:fixture_stages"))
@@ -111,6 +115,17 @@ class UploadQueueTest(unittest.TestCase):
         outcome = job.future.result(timeout=15)
         self.assertEqual(outcome, UploadOutcome("ok", "complete", True, review_count=1))
         self.assertEqual(recorded_outcome(corpus, "rag", job.publication_id), outcome)
+
+    def test_tolerant_run_preserves_partial_status_and_billing_error(self):
+        with patch.dict(os.environ, {"VINITI_TOLERANT": "1"}):
+            job = self.queue.submit("rag", "partial.pdf", pdf_bytes(b"billing"))
+            outcome = job.future.result(timeout=15)
+
+        self.assertEqual(outcome.status, "ok")
+        self.assertTrue(outcome.incomplete)
+        self.assertEqual((outcome.error_code, outcome.failed_pass, outcome.pending_count),
+                         ("billing_required", "results", 1))
+        self.assertEqual(recorded_outcome(self.queue.corpus("rag"), "rag", job.publication_id), outcome)
 
     def test_repeated_click_cannot_start_a_second_job_in_the_same_domain(self):
         started, release = Event(), Event()

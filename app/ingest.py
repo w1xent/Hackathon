@@ -253,8 +253,12 @@ def run_cli(engine: UploadEngine, corpus: Corpus, domain: str, publication_id: s
         if not isinstance(event, dict) or event.get("publication_id") != publication_id or event.get("domain") != domain:
             continue
         status = event.get("status")
-        if (status == "ok" and worker.returncode == 0
-                or status in ("needs_review", "failed", "incomplete") and worker.returncode == 1):
+        if status == "ok":
+            outcome = _outcome(event)
+            # Tolerant runs can persist partial records and still exit with code 1.
+            if worker.returncode == int(outcome.incomplete):
+                return outcome
+        elif status in ("needs_review", "failed", "incomplete") and worker.returncode == 1:
             return _outcome(event)
     for code in ("missing_token", "configuration", "missing_dependency"):
         if re.search(rf"(?m)^viniti: {code}:", stderr):
