@@ -339,10 +339,14 @@ def upload_preview(name: str, data: bytes, publication_id: str) -> bool:
 
 
 def wait_for_upload(job):
-    st.text(job.name)
     if job.future.done():
         st.rerun()
-    st.info("PDF обрабатывается. Можно перейти в другой раздел и вернуться сюда позже.")
+    st.text(job.name)
+    st.html("""
+        <p>Обрабатываем PDF…</p>
+        <div class="se-upload-progress" role="progressbar" aria-label="Обработка PDF"></div>
+    """)
+    st.caption("Можно перейти в другой раздел и вернуться сюда позже.")
 
 
 def upload_status(domain, corpus, publication_id, outcome, open_corpus) -> None:
