@@ -119,6 +119,20 @@ class KieTests(unittest.TestCase):
             self.call()
         self.assertEqual(e.exception.code, "schema_validation")
 
+    def test_stream_request_can_return_a_json_envelope(self):
+        import httpx
+
+        def respond(request):
+            self.assertTrue(json.loads(request.content)["stream"])
+            envelope = {"status": "completed", "output": [
+                {"type": "message", "content": [{"type": "output_text", "text": json.dumps(RESULT)}]},
+            ]}
+            return httpx.Response(200, headers={"Content-Type": "application/json"},
+                                  stream=httpx.ByteStream(json.dumps(envelope).encode()))
+
+        self.mock_http(respond)
+        self.assertEqual(self.call().raw_value, "22.4")
+
     def test_configuration_errors(self):
         for name, value, code in (
             ("KIE_API_KEY", "", "missing_token"),

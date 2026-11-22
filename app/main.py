@@ -156,8 +156,7 @@ def render_workspace(domain, screen, corpus, store):
     heading, action = st.columns([2.5, 1], gap="small")
     with heading:
         title(SCREENS[screen][0], 1)
-        domain_label = "Солнечные элементы" if domain == "solar" else DOMAINS[domain]
-        st.caption(domain_label)
+        st.caption(DOMAINS[domain])
     if corpus is None or store is None or st.session_state.get("show_connect"):
         connect_form(domain, corpus)
         return

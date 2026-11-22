@@ -346,13 +346,15 @@ def _kie_client(model: str | None, timeout: float, *, offline=False) -> "LLMClie
         try:
             # Inspect the raw envelope before the SDK coerces it into a success model.
             raw = call(**params).http_response
-            if stream and "text/event-stream" in raw.headers.get("content-type", ""):
-                try:
+            try:
+                if stream and "text/event-stream" in raw.headers.get("content-type", ""):
                     body = _collect_kie_stream(raw.iter_lines())
-                finally:
-                    raw.close()
-            else:
-                body = raw.json()
+                else:
+                    # A streaming request can still receive a plain JSON envelope.
+                    raw.read()
+                    body = raw.json()
+            finally:
+                raw.close()
         except APITimeoutError:
             raise LLMError("timeout", "The KIE request timed out.") from None
         except httpx.TimeoutException:

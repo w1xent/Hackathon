@@ -52,6 +52,7 @@ def check_highlight(page: Page) -> None:
 
 
 def check_solar(page: Page) -> None:
+    expect(page.get_by_role("button", name="SOLAR", exact=True)).to_be_visible()
     page.get_by_role("button", name=re.compile("Открыть демо")).click()
     search = page.get_by_placeholder("Поиск по публикации или показателю")
     search.fill("вымышленный показатель")
@@ -128,6 +129,7 @@ def submit_pdf(page, label):
 
 def successful_upload(page):
     expect(page.get_by_text("Обработка завершена. Данные сохранены в SQLite.")).to_be_visible(timeout=300000)
+    expect(page.get_by_role("progressbar", name="Обработка PDF")).to_have_count(0)
     page.get_by_role("button", name="Открыть записи", exact=True).click()
     expect(page.get_by_role("button", name="Открыть PDF")).to_be_visible(timeout=20000)
 
@@ -178,6 +180,7 @@ def check_portable_upload(page, mock, user_dir):
     set_key(page, "synthetic-test-key")
     assert 'KIE_API_KEY="synthetic-test-key"' in (user_dir / "SciExtract" / ".env").read_text(encoding="utf-8")
     submit_pdf(page, "Повторить обработку")
+    expect(page.get_by_role("progressbar", name="Обработка PDF")).to_be_visible(timeout=15000)
     successful_upload(page)
     expect(page.get_by_text("Источник подтверждён", exact=True)).to_be_visible()
     expect(page.get_by_text("22.4%", exact=False).first).to_be_visible()

@@ -215,6 +215,32 @@ body:has(#sciextract-light) .st-key-nav [class*="st-key-navlink_"] button[kind="
   min-height: 0;
 }
 
+.se-upload-progress {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--se-line);
+}
+.se-upload-progress::before {
+  content: "";
+  display: block;
+  width: 38%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--se-focus);
+  animation: se-upload-sweep 1.5s ease-in-out infinite;
+}
+@keyframes se-upload-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(264%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .se-upload-progress::before {
+    animation: none;
+    margin-inline: auto;
+  }
+}
+
 @media (max-width: 780px) {
   .st-key-shell > [data-testid="stVerticalBlock"] > [data-testid="stHorizontalBlock"] {
     flex-wrap: wrap;
