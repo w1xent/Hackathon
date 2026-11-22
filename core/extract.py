@@ -29,6 +29,7 @@ def _tolerant() -> bool:
 
 
 _FIGURE_REFERENCE = re.compile(r"\b(?:fig\.?|figure)\s*(\d+)\b", re.I)
+MIN_PART_BLOCK_BYTES = 8000  # минимум байт под блоки в одной части этапа
 _FIGURE_KINDS = {"picture", "chart", "figure"}
 _RESULT_NUMBER = re.compile(r"(?<![\w.,])(?:\d+(?:[.,]\d+)?\s?%|\d*[.,]\d+(?!\w|[.,]\d))")
 _PRIOR_LABEL_FIELDS = ("rag_variant", "baseline_name", "dataset_name", "device_label", "material_name_raw")
@@ -56,7 +57,6 @@ class PassSpec(BaseModel):
     part_input_bytes: int | None = Field(default=None, gt=0)
     table_rows_per_part: int | None = Field(default=None, gt=0)
     part_selection: Literal["context"] | None = None
-    table_rows_per_part: int | None = Field(default=None, gt=0)  # используется в _split_table, не было объявлено
     max_output_tokens: int | None = Field(default=None, gt=0)
     part_prior_entities: list[str] | None = None
     input_prior_fields: dict[str, list[str]] | None = None
@@ -251,8 +251,7 @@ class _Document:
             score += sum(bool(re.search(pattern, searchable, re.I)) for pattern in spec.terms)
             if spec.part_selection == "context" and block["kind"] == "table":
                 score += 1
-            captioned_figure = spec.include_captioned_figures and block["kind"] in {"picture", "chart"} and captions
-            captioned_figure = captioned_figure or bool(block.get("chart_values") and "Result" in spec.entities)
+            captioned_figure = spec.include_captioned_figures and block["kind"] in _FIGURE_KINDS and captions
             if "Result" in spec.entities and block.get("kind") == "table" and re.search(r"\d", searchable):
                 score = max(score, 1)  # таблица с числами без ключевых слов не выпадает из контекста результатов
             if ("Result" in spec.entities and block.get("kind") in {"text", "paragraph", "list_item"}
@@ -290,10 +289,6 @@ class _Document:
                     {key: caption[key] for key in ("block_id", "text", "text_pdf") if key in caption}
                     for caption in captions
                 ]
-            if block.get("chart_values") and "Result" in spec.entities:
-                # Read from the figure image by role 2 (core.charts); printed=false means estimated from the axes.
-                payload["chart_values"] = [{key: value for key, value in item.items() if value is not None}
-                                           for item in block["chart_values"]]
             cost = len(_json(payload).encode("utf-8")) + 1
             if cost > budget:
                 omitted += 1
@@ -420,7 +415,8 @@ class Extractor:
         for spec, response, prompt in self.stages:
             stage_options = (pass_options or {}).get(spec.id, options)
             if stage_options is None and spec.max_output_tokens is not None:
-                stage_options = GenerationOptions(max_tokens=spec.max_output_tokens)
+                # настройки клиента (в т. ч. think=False при KIE_REASONING=none) сохраняются, меняется только лимит
+                stage_options = llm.generation_options().model_copy(update={"max_tokens": spec.max_output_tokens})
             prior = self._prior(result)
             schema = response.model_json_schema()
             local = local_responses.get(spec.id)
@@ -441,8 +437,8 @@ class Extractor:
             if split and local is None and (omitted or any(self._table_over_limit(b, spec) for b in blocks)):
                 self._extract_parts(parsed, document, spec, response, instructions, request, result,
                                     llm, stage_options, part_limit, retry=retry)
-                if result.passes[spec.id] != "completed":
-                    break
+                if result.passes[spec.id] != "completed" and not _tolerant():
+                    break  # в терпимом режиме неполный этап не обрывает следующие этапы
                 continue
             omitted_ids = [item for item in omitted_ids if item not in allowed_ids]
             if omitted_ids and local is None:
@@ -518,15 +514,16 @@ class Extractor:
                             }))
 
                         kwargs = {"on_response": save_raw} if path is not None else {}
-                        attempts = 2 if _tolerant() else 1
+                        attempts = 2 if _tolerant() and remaining != 1 else 1
                         for attempt in range(attempts):
                             try:
                                 answer = llm.generate(system_prompt=instructions, user_prompt=_json(request),
                                                       response_model=response, options=stage_options, **kwargs)
                                 break
                             except LLMError as retry_exc:
-                                if attempt == attempts - 1 or retry_exc.code not in {"service_unavailable", "timeout",
-                                                                                     "network_error"}:
+                                if (attempt == attempts - 1 or retry_exc.status in {401, 402, 403}
+                                        or retry_exc.status not in _GATEWAY_STATUS
+                                        and retry_exc.code not in {"service_unavailable", "timeout", "network_error"}):
                                     raise
                                 result.requests_used += 1
                         request_event["status"] = "completed"
@@ -551,7 +548,7 @@ class Extractor:
                             }))
                         except OSError:
                             result.diagnostics.append(Diagnostic(spec.id, "cache_write", "Could not save rejected response."))
-                    if stop_on_llm_error or exc.code in {"billing_required", "authorization", "missing_token", "rate_limit"}:
+                    if stop_on_llm_error or exc.code in _STOP_REQUESTS or exc.status in {401, 402, 403}:
                         break
                     continue
                 finally:
@@ -639,6 +636,10 @@ class Extractor:
         base = len((instructions + json.dumps(response.model_json_schema(), ensure_ascii=False)
                     + _json(request)).encode("utf-8")) + 512
         budget = (spec.part_input_bytes or self.config.max_input_bytes) - base - 512
+        # Сущности прошлых этапов (конфигурации, эксперименты) входят в каждую часть; у статей с десятками
+        # конфигураций они занимали весь лимит, и этап results пропускался («no_context»). Место под блоки
+        # не опускается ниже MIN_PART_BLOCK_BYTES — часть становится больше, контекст модели это позволяет.
+        budget = max(budget, MIN_PART_BLOCK_BYTES)
         groups = self._figure_evidence_groups(candidates, budget, spec.include_captioned_figures)
         grouped = {block["block_id"] for group in groups for block in group}
         oversized = []
@@ -850,6 +851,8 @@ class Extractor:
             result.diagnostics.append(Diagnostic(spec.id, "oversized_blocks", ", ".join(oversized),
                                                  block_ids=tuple(sorted(oversized_ids))))
         if not groups:
+            if oversized_ids:
+                result.unprocessed_blocks[spec.id] = sorted(oversized_ids)
             result.passes[spec.id] = "skipped"
             result.diagnostics.append(Diagnostic(spec.id, "no_context", "No evidence blocks fit a part."))
             return
@@ -890,11 +893,11 @@ class Extractor:
             result.parts.append(entry)
             path = self.cache_dir / f"{key}.part.json" if self.cache_dir is not None else None
             answer, invalid_cache = None, None
-            if path is not None and path.is_file():
+            if not retry and path is not None and path.is_file():
                 try:
                     invalid_cache = path.read_bytes()
                     cached = json.loads(invalid_cache)
-                    if cached["key"] != key:
+                    if not isinstance(cached, dict) or cached.get("key") != key:
                         raise ValueError("Cache key mismatch")
                     answer = validate_answer(cached["raw_response"], response)
                     entry.update(status="cached", cached=True, usage=cached.get("usage", {}),
@@ -915,14 +918,14 @@ class Extractor:
                         entry.update(status="failed", error="part_locked")
                         continue
                 try:
-                    if path is not None and path.exists():
+                    if not retry and path is not None and path.exists():
                         if invalid_cache is None or path.read_bytes() != invalid_cache:
                             entry.update(status="failed", error="cache_written_concurrently")
                             continue
                         _atomic_write(path.with_suffix(".invalid-cache.json"),
                                       _json({"raw_cache": invalid_cache.decode("utf-8", errors="replace")}))
                     answer, halt_requests = self._request_part(
-                        path, entry, llm, response, options, instructions, payload, schema, limit,
+                        path, entry, llm, response, options, part_instructions, payload, schema, limit,
                     )
                 except OSError:
                     entry.update(status="failed", error="cache_write")
@@ -1011,7 +1014,8 @@ class Extractor:
                     **entry, "raw_response": raw if raw is not None else error.raw_response, "model": llm.model,
                     "source_block_ids": entry["source_ids"],
                 }))
-            if halt or error.status not in _GATEWAY_STATUS:
+            transient = _tolerant() and error.code in {"timeout", "service_unavailable", "network_error"}
+            if halt or (error.status not in _GATEWAY_STATUS and not transient):
                 return None, halt
         return None, False
 

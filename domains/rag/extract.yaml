@@ -59,6 +59,7 @@ passes:
     priority_table_terms: ['recall|precision|f1|mrr|ndcg|accuracy|performance|ablation|roc[-\s–]*auc']
     table_boost: 12
     part_input_bytes: 24000
+    table_rows_per_part: 3
     include_captioned_figures: true
     part_prior_entities: [Dataset, Task, Configuration, Experiment]
     input_prior_sources: [Dataset, Configuration, Experiment]

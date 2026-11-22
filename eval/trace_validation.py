@@ -39,7 +39,7 @@ def trace(domain, pdf, bundle, db, csv_output=None):
     normalized = adapter._normalize(document, records)
     issues = adapter._validate(document, normalized)
     normalized_fields = {r.record_id: r.fields for r in normalized if r.table == 'results'}
-    result = ArticleResult(document, Decision(True, 'Offline review of supplied extraction'), Review(normalized, issues))
+    result = ArticleResult(document, Decision(True, review_reason='Offline review of supplied extraction'), Review(normalized, issues))
     rows = []
     with Store(db) as store:
         store.replace_article(result, 'role4-saved-extraction-trace-v1', 'pipeline')
