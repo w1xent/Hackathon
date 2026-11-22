@@ -5,9 +5,16 @@ address = "127.0.0.1"
 gatherUsageStats = false
 
 [theme]
-base = "dark"
+font = "sans-serif"
+
+[theme.light]
+primaryColor = "#78516e"
+backgroundColor = "#fff9fc"
+secondaryBackgroundColor = "#f1e7ef"
+textColor = "#271c26"
+
+[theme.dark]
 primaryColor = "#a67ca0"
 backgroundColor = "#181418"
 secondaryBackgroundColor = "#2a222a"
 textColor = "#f2eef1"
-font = "sans-serif"
